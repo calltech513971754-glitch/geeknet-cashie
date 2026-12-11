@@ -1,26 +1,29 @@
-import logoUrl from "./assets/geeknet-logo.png";
-import { BarChart3, Bell, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, User, Users } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, User, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
 import { ProviderGlyph } from "./components/common";
+import { LoopGuard } from "./components/LoopGuard";
+import { AutoUpdater } from "./components/AutoUpdater";
 import { dirOf, LangCtx, providerTab, tFor, type Key, type Lang } from "./i18n";
 import { Accounts } from "./pages/Accounts";
 import { Agents } from "./pages/Agents";
 import { Alerts } from "./pages/Alerts";
 import { Budgets } from "./pages/Budgets";
+import { Guide } from "./pages/Guide";
 import { Home } from "./pages/Home";
 import { Computers, Projects } from "./pages/Inventory";
 import { Reports } from "./pages/Reports";
 import { Settings } from "./pages/Settings";
 import { Updates } from "./pages/Updates";
 import type { AppInfo } from "./types";
+import logoUrl from "./assets/geeknet-logo.png";
 
-type Page = "home" | "accounts" | "agents" | "computers" | "projects" | "budgets" | "alerts" | "reports" | "updates" | "settings";
+type Page = "home" | "accounts" | "agents" | "computers" | "projects" | "budgets" | "alerts" | "reports" | "updates" | "settings" | "guide";
 
 const nav: [Page, Key, typeof HomeIcon][] = [
   ["home", "nav_overview", HomeIcon], ["accounts", "nav_accounts", Database], ["agents", "nav_agents", Users], ["computers", "nav_computers", Monitor],
   ["projects", "nav_projects", FolderKanban], ["budgets", "nav_budgets", PieChart], ["alerts", "nav_alerts", ShieldAlert], ["reports", "nav_reports", BarChart3],
-  ["updates", "nav_updates", RefreshCw], ["settings", "nav_settings", SettingsIcon],
+  ["updates", "nav_updates", RefreshCw], ["settings", "nav_settings", SettingsIcon], ["guide", "nav_guide", BookOpen],
 ];
 
 export default function App() {
@@ -88,6 +91,7 @@ export default function App() {
         </nav>
 
         <main className="main">
+          <AutoUpdater info={info} />
           {info?.demo && page !== "home" && <div className="banner demo">{info.preview ? T("previewPill") : T("demoPill")} — הנתונים במסך זה אינם אמיתיים</div>}
           {(page === "home" || page === "accounts") && (
             <div className="card tabs" role="tablist" aria-label="ספקים">
@@ -109,8 +113,10 @@ export default function App() {
           {page === "reports" && <Reports />}
           {page === "updates" && <Updates info={info} />}
           {page === "settings" && <Settings info={info} reload={reload} />}
+          {page === "guide" && <Guide />}
         </main>
 
+        <LoopGuard />
         <footer className="footer">
           <nav className="bottombar" aria-label="ניווט מהיר">
             <button onClick={() => setPage("reports")}><BarChart3 size={20} />{T("bottom_reports")}</button>

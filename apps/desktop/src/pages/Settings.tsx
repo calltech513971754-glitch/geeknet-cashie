@@ -1,20 +1,31 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Card } from "../components/common";
+import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
 import type { AppInfo } from "../types";
 
 type Plan = Awaited<ReturnType<typeof api.claudeTelemetryPlan>>;
+type CodexPlan = Awaited<ReturnType<typeof api.codexTelemetryPlan>>;
 
 export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [codex, setCodex] = useState<CodexPlan | null>(null);
   const [planErr, setPlanErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [days, setDays] = useState("180");
+  const [loop, setLoop] = useState<LoopSettings>(loadLoopSettings);
+  const setL = (p: Partial<LoopSettings>) => { const n = { ...loop, ...p }; setLoop(n); saveLoopSettings(n); };
+  const num = (v: string) => (/^\d+$/.test(v) ? Number(v) : 0);
   const run = async (f: () => Promise<unknown>, ok: (r: unknown) => string) => {
     try { setMsg(ok(await f())); } catch (e) { setMsg("שגיאה: " + String(e)); }
     reload();
   };
-  useEffect(() => { if (info && !info.preview) api.claudeTelemetryPlan().then((p) => { setPlan(p); setPlanErr(null); }).catch((e) => setPlanErr(String(e))); }, [info]);
+  useEffect(() => {
+    if (info && !info.preview) {
+      api.claudeTelemetryPlan().then((p) => { setPlan(p); setPlanErr(null); }).catch((e) => setPlanErr(String(e)));
+      api.codexTelemetryPlan().then(setCodex).catch((e) => setMsg(String(e)));
+    }
+  }, [info]);
 
   return (
     <>
@@ -61,6 +72,35 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
             <p className="hint">נכתבים רק בלוק env ו־hook של SessionStart (לזיהוי תיקיית הפרויקט) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). תוכן prompts נשאר כבוי. הפעל מחדש את Claude Code לאחר השינוי.</p>
           </>
         ) : planErr ? <div className="err">לא ניתן לקרוא את הגדרות Claude Code: {planErr}</div> : <p className="hint">{info?.preview ? "זמין באפליקציה בלבד" : "טוען..."}</p>}
+      </Card>
+      <Card title="OpenAI Codex CLI (GPT) — טלמטריה רשמית">
+        {codex ? (
+          <>
+            <p className="hint ltr">{codex.path}</p>
+            {codex.conflict ? <div className="err">ב־Codex מוגדר יעד טלמטריה אחר (<span className="ltr">{codex.conflict}</span>). לא נחליף אותו בשקט.</div>
+              : !codex.changed ? <div className="okmsg">כבר מוגדר</div> : <div>יתווסף בלוק <span className="ltr">[otel]</span> שמפנה ל־collector המקומי</div>}
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn primary" disabled={!!codex.conflict || !codex.changed || !codex.token_persisted} onClick={() => run(() => api.codexTelemetryApply(false), (r) => `עודכן. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
+              {codex.conflict && <button className="btn danger" onClick={() => run(() => api.codexTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים (עם גיבוי)</button>}
+            </div>
+            <p className="hint">כך נספרים טוקנים של GPT מ־Codex CLI (גם בחשבון ChatGPT וגם במפתח API). תוכן prompts נשאר כבוי. הפעל מחדש את Codex לאחר השינוי. שימוש באתר או באפליקציית ChatGPT אינו מדווח טוקנים: הוא נמדד רק דרך התוסף לדפדפן (חלקי) או דרך ה־gateway / ייבוא חיוב של מפתח Admin.</p>
+          </>
+        ) : <p className="hint">זמין באפליקציה בלבד</p>}
+      </Card>
+      <Card title="התראת לולאה (סוכן ששורף טוקנים)">
+        <div className="form">
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.enabled} onChange={(e) => setL({ enabled: e.target.checked })} /> התראה פעילה</label>
+          <label>אורך הסירנה (שניות)<input className="ltr" style={{ width: 90 }} value={loop.sirenSecs} onChange={(e) => setL({ sirenSecs: Math.min(60, num(e.target.value)) })} /></label>
+          <label>עצירה אוטומטית אחרי (שניות, 0 = לעולם לא)<input className="ltr" style={{ width: 90 }} value={loop.autoStopSecs} onChange={(e) => setL({ autoStopSecs: Math.min(3600, num(e.target.value)) })} /></label>
+          <label>סף טוקנים ב־5 דקות (0 = כבוי)<input className="ltr" style={{ width: 130 }} value={loop.burnTokens} onChange={(e) => setL({ burnTokens: num(e.target.value) })} /></label>
+          <label>אחרי "זה בסדר", לא להתריע שוב (דקות)<input className="ltr" style={{ width: 90 }} value={loop.snoozeMins} onChange={(e) => setL({ snoozeMins: Math.max(1, num(e.target.value)) })} /></label>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.dnd} onChange={(e) => setL({ dnd: e.target.checked })} /> נא לא להפריע (DND): בלי סירנה, החלון והספירה נשארים</label>
+          <div className="row">
+            <button className="btn" onClick={() => playSiren(loop.sirenSecs)} disabled={loop.sirenSecs === 0}>השמע סירנה לבדיקה</button>
+            <button className="btn" onClick={() => { setLoop(defaultLoopSettings); saveLoopSettings(defaultLoopSettings); }}>ברירת מחדל</button>
+          </div>
+        </div>
+        <p className="hint">סוכן נחשב "בלולאה" כשאותה בקשה נשלחת 4 פעמים או יותר ב־5 דקות, כשיש 5 שגיאות או ניסיונות חוזרים, או כשהוא עובר את סף הטוקנים. יופיע חלון קופץ עם סירנה וספירה לאחור, ובסופה הסוכן נעצר מייד. אפשר ללחוץ "עצור מייד" או "זה בסדר, שימשיך". חל על סוכנים שהופעלו מתוך האפליקציה (רק אותם ניתן לעצור).</p>
       </Card>
       <Card title="עצירה כללית">
         <div className="row">

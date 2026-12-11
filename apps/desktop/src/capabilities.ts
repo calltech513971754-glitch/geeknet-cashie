@@ -32,6 +32,8 @@ export const capabilities: CapRow[] = [
     note: "דרך ה־gateway המקומי (אופציונלי, ANTHROPIC_BASE_URL): שימוש מהתשובה האמיתית כולל זרם SSE; נבדק מול שרת דמה מקומי, לא מול הספק החי. חסם תקציב קשיח ומתג עצירה נבדקים לפני שליחה. עלות = אומדן ממחירון רשמי מתוארך." },
   { provider: "anthropic", channel: "claude.ai (דפדפן)", measure: "unverified", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "planned", hardBudget: "unsupported",
     note: "תוסף Chrome קורא רק שם מודל מוצג בעמודים מאושרים. אין טוקנים, אין cookies." },
+  { provider: "openai", channel: "Codex CLI (GPT)", measure: "fixture", actualModel: "fixture", billing: "unverified", subscription: "unsupported", history: "unsupported", destination: "planned", stop: "unverified", hardBudget: "unsupported",
+    note: "טלמטריה רשמית של Codex (OTLP/http-json, אירוע codex.sse_event / response.completed) ל־collector מקומי, מוגדרת בהגדרות. נבדק מול נתוני דוגמה בלבד, לא מול Codex אמיתי. עלות = אומדן ממחירון. היסטוריה רק מרגע ההגדרה." },
   { provider: "openai", channel: "API", measure: "fixture", actualModel: "fixture", billing: "unverified", subscription: "unsupported", history: "planned", destination: "fixture", stop: "planned", hardBudget: "fixture",
     note: "דרך ה־gateway (OPENAI_BASE_URL): Chat ו־Responses. בזרם Chat השימוש ידוע רק עם stream_options.include_usage, אחרת \"לא ידוע\". נבדק מול נתוני דוגמה בלבד." },
   { provider: "openai", channel: "ChatGPT (דפדפן)", measure: "unverified", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "planned", hardBudget: "unsupported",

@@ -26,6 +26,10 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
     } catch (e) { setMsg(String(e)); }
     load();
   };
+  const stopNow = async (id: string) => {
+    try { setMsg(`נעצר מייד: ${await api.stopRunNow(id)}. כל עץ התהליכים של הסוכן הופסק בלי המתנה. בקשה שכבר נשלחה לספק עשויה להיות מחויבת.`); } catch (e) { setMsg(String(e)); }
+    load();
+  };
   const stop = async (id: string) => {
     try { setMsg(`תוצאה: ${await api.stopRun(id)}. זו עצירה מקומית; בקשה שכבר נשלחה לספק עשויה להמשיך ולהיות מחויבת.`); } catch (e) { setMsg(String(e)); }
     load();
@@ -73,7 +77,12 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
                     <td className="ltr">{r.pid ?? "—"}</td>
                     <td><StateBadge state={r.state} /></td>
                     <td>{new Date(r.updated_at).toLocaleTimeString("he-IL")}</td>
-                    <td>{r.state === "running" ? <button className="btn danger" onClick={() => stop(r.id)}><Square size={14} /> עצור</button> : <button className="btn ghost-muted" disabled title="הריצה אינה פעילה">—</button>}</td>
+                    <td>{r.state === "running" ? (
+                      <span className="row" style={{ gap: 6 }}>
+                        <button className="btn danger" onClick={() => stopNow(r.id)} title="עוצר מייד את כל עץ התהליכים של הסוכן, בלי המתנה"><Square size={14} /> עצור מייד</button>
+                        <button className="btn" onClick={() => stop(r.id)} title="מבקש מהסוכן להיסגר בצורה מסודרת, ואחרי 10 שניות עוצר בכוח">עצירה מסודרת</button>
+                      </span>
+                    ) : <button className="btn ghost-muted" disabled title="הריצה אינה פעילה">—</button>}</td>
                   </tr>
                 ))}
               </tbody>

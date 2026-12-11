@@ -2,6 +2,19 @@
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [0.1.3] - 2026-12-11
+### Added
+- Owner's GeekNet logo in the header; "Overview" renamed to "Main Cashier" (קופה ראשית).
+- "Stop now" next to every running managed agent (Home and Agents): no grace period, the agent's whole process tree
+  (and its Docker container / WSL process group) is terminated at once. Stop-all, tray stop and the kill switch are immediate.
+- Loop guard: per-agent loop detection (same request repeated, retry storm, token burn above a threshold) opens a popup with
+  a synthesised siren (default 5 s), a countdown to automatic stop (default 60 s, 0 = never), "Stop now", "It's fine, let it
+  continue" (snooze) and Do Not Disturb (no siren). Decisions go to the audit log.
+- GPT usage from OpenAI Codex CLI: collector maps `codex.sse_event` / `response.completed` token counts; Settings card
+  writes an `[otel]` section to `~/.codex/config.toml` (backup first, never replaces another exporter silently).
+- In-app user guide in Hebrew and English.
+- Automatic updates: every push to `main` builds, signs and publishes a release with an automatically bumped patch
+  version; the app checks on start and every 6 hours and installs signed updates when no managed agent runs.
+- Upgrade safety: the database is snapshotted to `backups/` before any schema migration.
 ### Fixed
 - Claude Code settings pointing at our own collector with an old token (e.g. from an earlier install) were reported as a
   "conflict" and left stale, so the collector rejected the data (401). The token is now refreshed for our own endpoint.

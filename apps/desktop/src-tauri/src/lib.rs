@@ -5,7 +5,7 @@ mod demo;
 mod env_probe;
 mod providers;
 
-use geeknet_collector::claude_settings;
+use geeknet_collector::{claude_settings, codex_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -361,6 +361,51 @@ fn scan_anomalies(state: State<AppState>) -> CmdResult<usize> {
     })
 }
 
+/// Loop guard: for each RUNNING managed agent, check its own recent telemetry for loop evidence.
+/// Only runs this app owns are returned, because only those can be stopped honestly.
+#[tauri::command]
+fn loop_check(state: State<AppState>, burn_tokens: Option<u64>) -> CmdResult<Vec<Value>> {
+    let ids: Vec<String> = state.runs.lock().map_err(err)?.keys().cloned().collect();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let rules = geeknet_core::anomaly::LoopRules { burn_tokens: burn_tokens.unwrap_or(1_000_000), ..Default::default() };
+    let now = chrono::Utc::now().timestamp();
+    state.store(|s| {
+        let runs = s.list_runs()?;
+        let mut out = vec![];
+        for r in runs.iter().filter(|r| ids.contains(&r.id) && r.state == "running") {
+            let facts = s.run_facts(&r.id, rules.window_secs)?;
+            let signals = geeknet_core::anomaly::detect_loop(&rules, now, &facts);
+            if !signals.is_empty() {
+                out.push(json!({ "run_id": r.id, "label": r.label, "provider": r.provider, "project": r.project, "signals": signals }));
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// Record what happened to a loop alert (continue / stop now / auto stop) in the audit log.
+#[tauri::command]
+fn loop_decision(state: State<AppState>, run_id: String, decision: String) -> CmdResult<()> {
+    let d = match decision.as_str() {
+        "continue" | "stop_now" | "auto_stop" => decision,
+        _ => return Err("unknown decision".into()),
+    };
+    state.store(|s| s.audit("user", "loop_alert", &run_id, &d, None))
+}
+
+/// Bring the main window to the front (loop alert popup).
+#[tauri::command]
+fn focus_main_window(app: tauri::AppHandle) -> CmdResult<()> {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn price_catalog(state: State<AppState>) -> CmdResult<Vec<geeknet_core::pricing::PriceEntry>> {
     state.store(|s| s.price_catalog())
@@ -416,6 +461,14 @@ fn launch_managed(
         for (k, v) in claude_settings::wanted_env(c.port, &token) {
             env.push((k.to_string(), v));
         }
+        let mut res = format!("geeknet.run_id={id}");
+        if let Some(p) = &project {
+            res.push_str(&format!(",geeknet.project={}", p.replace([',', '='], "_")));
+        }
+        env.push(("OTEL_RESOURCE_ATTRIBUTES".into(), res));
+    } else if provider.as_deref() == Some("openai") && c.running {
+        // Codex CLI reads its exporter from ~/.codex/config.toml (set up in Settings); the standard
+        // resource variable only tags this run so the loop guard and projects can attribute it.
         let mut res = format!("geeknet.run_id={id}");
         if let Some(p) = &project {
             res.push_str(&format!(",geeknet.project={}", p.replace([',', '='], "_")));
@@ -478,6 +531,7 @@ fn launch_managed(
     Ok(id)
 }
 
+/// `grace_secs == 0` is "stop now": the owned tree is force-terminated with no polite signal.
 fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResult<String> {
     let proc_opt = state.runs.lock().map_err(err)?.remove(id);
     let Some(mut p) = proc_opt else {
@@ -485,7 +539,8 @@ fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResu
         return Err("הפעילות אינה בבעלות המערכת בהפעלה זו, ולכן לא נעצרה".into());
     };
     state.store(|s| s.transition_run(id, RunState::StopRequested, actor))?;
-    let grace = std::time::Duration::from_secs(grace_secs.clamp(1, 60));
+    let immediate = grace_secs == 0;
+    let grace = std::time::Duration::from_secs(grace_secs.min(60));
     // Inside Docker/WSL: stop exactly our container / process group first, then the CLI process.
     let rt = state.run_runtimes.lock().map_err(err)?.remove(id);
     let inner = match &rt {
@@ -500,10 +555,11 @@ fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResu
         };
         state.store(|s| s.audit(actor, "run_stop_inner", id, res, Some(&detail)))?;
     }
-    let outcome = p.stop(grace).map_err(err)?;
+    let outcome = if immediate { p.kill_now() } else { p.stop(grace) }.map_err(err)?;
     let (next, label) = match outcome {
         StopOutcome::AlreadyExited(_) => (RunState::Completed, "already_exited"),
         StopOutcome::Graceful(_) => (RunState::CancelledLocally, "graceful"),
+        StopOutcome::Forced if immediate => (RunState::CancelledLocally, "stopped_now"),
         StopOutcome::Forced => (RunState::CancelledLocally, "forced"),
     };
     state.store(|s| s.transition_run(id, next, actor))?;
@@ -517,6 +573,13 @@ async fn stop_run(state: State<'_, AppState>, id: String, grace_secs: Option<u64
     stop_one(&state, &id, grace_secs.unwrap_or(10), "user")
 }
 
+/// "Stop now" button next to each agent: no grace period, the run's whole process tree
+/// (and its Docker container / WSL process group) is terminated immediately.
+#[tauri::command]
+async fn stop_run_now(state: State<'_, AppState>, id: String) -> CmdResult<String> {
+    stop_one(&state, &id, 0, "user_stop_now")
+}
+
 #[tauri::command]
 async fn stop_all_managed(state: State<'_, AppState>) -> CmdResult<usize> {
     stop_all(&state, "user")
@@ -526,7 +589,8 @@ fn stop_all(state: &AppState, actor: &str) -> CmdResult<usize> {
     let ids: Vec<String> = state.runs.lock().map_err(err)?.keys().cloned().collect();
     let mut n = 0;
     for id in ids {
-        if stop_one(state, &id, 10, actor).is_ok() {
+        // Stop-all and the kill switch are "stop now": no grace period.
+        if stop_one(state, &id, 0, actor).is_ok() {
             n += 1;
         }
     }
@@ -583,6 +647,41 @@ fn claude_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
     let backup = claude_settings::apply(&path, &plan).map_err(err)?;
     state.store(|s| s.audit("user", "claude_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys}))
+}
+
+/// OpenAI Codex CLI: same idea as Claude Code, in `~/.codex/config.toml` `[otel]`.
+#[tauri::command]
+fn codex_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
+    let path = codex_settings::default_config_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let plan = codex_settings::plan(&existing, c.port, &token, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn codex_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let path = codex_settings::default_config_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let plan = codex_settings::plan(&existing, c.port, &token, force)?;
+    if plan.conflict.is_some() {
+        return Err("קיים יעד טלמטריה אחר ב־Codex. לא בוצע שינוי".into());
+    }
+    let backup = if plan.changed { codex_settings::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "codex_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
 }
 
 #[tauri::command]
@@ -835,9 +934,15 @@ pub fn run() {
             launch_managed,
             stop_run,
             stop_all_managed,
+            stop_run_now,
+            loop_check,
+            loop_decision,
+            focus_main_window,
             set_kill_switch,
             claude_telemetry_plan,
             claude_telemetry_apply,
+            codex_telemetry_plan,
+            codex_telemetry_apply,
             probe_environment
         ])
         .run(ctx)

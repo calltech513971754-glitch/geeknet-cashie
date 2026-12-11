@@ -388,7 +388,23 @@ pub struct AuditRow {
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
         let conn = Connection::open(path)?;
+        Self::backup_before_migration(&conn, path)?;
         Self::init(conn)
+    }
+
+    /// Upgrades never overwrite user data: before an existing database is migrated to a newer
+    /// schema, a consistent snapshot is written next to it in `backups/`. Migrations only add.
+    fn backup_before_migration(conn: &Connection, path: &Path) -> Result<Option<std::path::PathBuf>> {
+        let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if current == 0 || current as usize >= MIGRATIONS.len() {
+            return Ok(None); // brand-new file, or already current (or newer: refused later)
+        }
+        let dir = path.parent().unwrap_or(Path::new(".")).join("backups");
+        std::fs::create_dir_all(&dir).map_err(|e| StoreError::Invalid(format!("backup dir: {e}")))?;
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("db");
+        let dest = dir.join(format!("{stem}-pre-migration-v{current}-{}.sqlite", Utc::now().format("%Y%m%dT%H%M%SZ")));
+        conn.execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()])?;
+        Ok(Some(dest))
     }
 
     pub fn open_in_memory() -> Result<Self> {
@@ -1236,9 +1252,23 @@ impl Store {
 
     /// Facts for the anomaly engine over the last `secs` seconds.
     pub fn recent_facts(&self, secs: i64) -> Result<Vec<crate::anomaly::ReqFact>> {
+        self.facts_where(secs, None)
+    }
+
+    /// Facts for one managed run (requests whose telemetry carries `geeknet.run_id`).
+    pub fn run_facts(&self, run_id: &str, secs: i64) -> Result<Vec<crate::anomaly::ReqFact>> {
+        self.facts_where(secs, Some(run_id))
+    }
+
+    fn facts_where(&self, secs: i64, run_id: Option<&str>) -> Result<Vec<crate::anomaly::ReqFact>> {
         let since = (Utc::now() - chrono::Duration::seconds(secs)).to_rfc3339();
-        let mut st = self.conn.prepare("SELECT first_seen_at, session_id, status, input_total, cache_read, COALESCE(provider,'')||'|'||COALESCE(model_reported,model_requested,'')||'|'||COALESCE(input_total,'') FROM requests WHERE first_seen_at >= ?1")?;
-        let rows = st.query_map([since], |r| {
+        let mut st = self.conn.prepare(
+            "SELECT first_seen_at, session_id, status, input_total, cache_read, COALESCE(provider,'')||'|'||COALESCE(model_reported,model_requested,'')||'|'||COALESCE(input_total,''), output_total
+             FROM requests WHERE first_seen_at >= ?1 AND (?2 IS NULL OR parent_agent = ?2)",
+        )?;
+        let rows = st.query_map(params![since, run_id], |r| {
+            let input: Option<i64> = r.get(3)?;
+            let output: Option<i64> = r.get(6)?;
             let ts: String = r.get(0)?;
             Ok(crate::anomaly::ReqFact {
                 ts: DateTime::parse_from_rfc3339(&ts).map(|d| d.timestamp()).unwrap_or(0),
@@ -1247,6 +1277,10 @@ impl Store {
                 input_total: r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
                 cache_read: r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
                 fingerprint: Some(crate::redact::key_fingerprint(&r.get::<_, String>(5)?)),
+                tokens_total: match (input, output) {
+                    (Some(i), Some(o)) => Some((i + o).max(0) as u64),
+                    _ => None,
+                },
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -1395,5 +1429,38 @@ impl CumulativeTracker {
         };
         self.last.insert(series.to_string(), value);
         d
+    }
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::*;
+
+    #[test]
+    fn upgrade_backs_up_and_keeps_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cashier.sqlite");
+        {
+            // an install that is one schema version behind, with user data in it
+            let conn = Connection::open(&path).unwrap();
+            let old = MIGRATIONS.len() - 1;
+            for sql in &MIGRATIONS[..old] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.pragma_update(None, "user_version", old as i64).unwrap();
+            conn.execute("INSERT INTO settings(key, value) VALUES('kept', 'yes')", []).unwrap();
+        }
+        let s = Store::open(&path).unwrap();
+        assert_eq!(s.schema_version().unwrap() as usize, MIGRATIONS.len());
+        assert_eq!(s.get_setting("kept").unwrap().as_deref(), Some("yes"));
+        let backups: Vec<_> = std::fs::read_dir(dir.path().join("backups")).unwrap().map(|e| e.unwrap().path()).collect();
+        assert_eq!(backups.len(), 1);
+        let b = Connection::open(&backups[0]).unwrap();
+        let v: String = b.query_row("SELECT value FROM settings WHERE key='kept'", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, "yes");
+        drop(s);
+        // already current: no new backup on the next start
+        let _ = Store::open(&path).unwrap();
+        assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1);
     }
 }

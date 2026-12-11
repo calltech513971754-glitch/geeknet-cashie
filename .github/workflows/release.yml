@@ -1,7 +1,12 @@
-# Signed release: builds the Windows installer with updater artifacts and creates a DRAFT GitHub Release.
-# Nothing reaches users until the owner publishes the draft by hand (updater endpoint = latest *published* release).
+# Automatic signed release on every push to main: build the Windows installer with updater
+# artifacts, sign the update, and PUBLISH a GitHub Release. Installed apps pick it up by themselves
+# (they check on start and every few hours, and install only signed updates over the existing app).
+# The owner's OK is the merge to main: nothing on feature branches is ever released.
 #
-# Required (owner action, see docs/RELEASE_AND_UPDATE.md):
+# Version: MAJOR.MINOR come from tauri.conf.json; PATCH is bumped automatically above the highest
+# existing vMAJOR.MINOR.* tag, so every push produces a newer version without a manual bump.
+#
+# Required (see docs/RELEASE_AND_UPDATE.md):
 #   secrets.TAURI_SIGNING_PRIVATE_KEY, secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (updater signing key)
 #   vars.GEEKNET_UPDATER_PUBKEY                                                  (matching public key)
 # Optional (Windows Authenticode; without it the installer stays unsigned and SmartScreen warns):
@@ -10,18 +15,19 @@ name: release
 
 on:
   push:
-    tags: ["v*"]
+    branches: ["main"]
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-main
   cancel-in-progress: false
 
 jobs:
   windows:
-    name: Signed Windows release (draft)
+    name: Signed Windows release (automatic)
     runs-on: windows-latest
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -33,16 +39,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Preconditions (tag on main, signing key present, version matches tag)
+      - name: Preconditions (on main, signing key present)
         shell: pwsh
         run: |
-          git fetch origin main --quiet
-          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
-          if ($LASTEXITCODE -ne 0) { throw "Release tags must point at a commit on main (owner-approved merge)." }
+          if ($env:GITHUB_REF -ne "refs/heads/main") { throw "Releases are built only from main." }
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "Missing secret TAURI_SIGNING_PRIVATE_KEY: updater artifacts cannot be signed." }
           if (-not $env:UPDATER_PUBKEY) { throw "Missing variable GEEKNET_UPDATER_PUBKEY." }
-          $v = (Get-Content apps/desktop/src-tauri/tauri.conf.json | ConvertFrom-Json).version
-          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match app version v$v." }
+      - name: Next version (automatic patch bump)
+        id: ver
+        shell: pwsh
+        run: |
+          $conf = "apps/desktop/src-tauri/tauri.conf.json"
+          $j = Get-Content $conf -Raw | ConvertFrom-Json
+          $p = $j.version.Split(".")
+          $maj = [int]$p[0]; $min = [int]$p[1]; $patch = [int]$p[2]
+          git fetch --tags --quiet
+          foreach ($t in (git tag -l "v$maj.$min.*")) {
+            if ($t -match "^v$maj\.$min\.(\d+)$") { $n = [int]$Matches[1]; if ($n -ge $patch) { $patch = $n + 1 } }
+          }
+          $v = "$maj.$min.$patch"
+          $j.version = $v
+          $j | ConvertTo-Json -Depth 32 | Set-Content -Encoding utf8 $conf
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Releasing v$v"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -86,17 +105,18 @@ jobs:
         run: |
           $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
           $sig = Get-Content "$($exe.FullName).sig" -Raw
-          $v = (Get-Content apps/desktop/src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $v = "${{ steps.ver.outputs.version }}"
           $name = $exe.Name -replace ' ', '.'
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$name"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v/$name"
           @{ version = $v; notes = "See CHANGELOG.md"; pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
              platforms = @{ "windows-x86_64" = @{ signature = $sig.Trim(); url = $url } } } |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 latest.json
-      - name: Create DRAFT release (owner publishes manually)
+      - name: Publish release (installed apps update from it)
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $v = "${{ steps.ver.outputs.version }}"
           $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
-          gh release create $env:GITHUB_REF_NAME --draft --title "GeekNet_Cashier $env:GITHUB_REF_NAME" --notes "Draft. Review, then publish to offer this update to installed apps." `
+          gh release create "v$v" --target $env:GITHUB_SHA --latest --title "GeekNet_Cashier v$v" --notes "Automatic release from main ($env:GITHUB_SHA). See CHANGELOG.md." `
             "$($exe.FullName)" "$($exe.FullName).sig" latest.json

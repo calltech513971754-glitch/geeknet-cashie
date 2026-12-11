@@ -24,6 +24,8 @@ pub struct ReqFact {
     pub status: Option<String>,
     pub input_total: Option<u64>,
     pub cache_read: Option<u64>,
+    /// input + output tokens when both are known; `None` when unknown (never counted as 0).
+    pub tokens_total: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -118,11 +120,75 @@ pub fn evaluate(rules: &Rules, now: i64, facts: &[ReqFact]) -> Vec<AnomalyAlert>
     out
 }
 
+/// Runaway / loop detection for ONE agent run (the popup with the siren).
+/// Deterministic: a loop is flagged only on concrete evidence in the window.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LoopSignal {
+    pub rule: String,
+    pub evidence_he: String,
+    pub evidence_en: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LoopRules {
+    pub window_secs: i64,
+    /// identical request fingerprint (provider|model|input size) this many times = loop
+    pub repeat_threshold: usize,
+    /// failed / retried requests in the window
+    pub error_threshold: usize,
+    /// known tokens burned in the window; 0 disables the rule
+    pub burn_tokens: u64,
+}
+
+impl Default for LoopRules {
+    fn default() -> Self {
+        LoopRules { window_secs: 300, repeat_threshold: 4, error_threshold: 5, burn_tokens: 1_000_000 }
+    }
+}
+
+pub fn detect_loop(rules: &LoopRules, now: i64, facts: &[ReqFact]) -> Vec<LoopSignal> {
+    let mut out = vec![];
+    let recent: Vec<&ReqFact> = facts.iter().filter(|f| now - f.ts <= rules.window_secs && f.ts <= now).collect();
+    let mins = (rules.window_secs / 60).max(1);
+    let mut counts = std::collections::HashMap::<&str, usize>::new();
+    for f in &recent {
+        if let Some(fp) = f.fingerprint.as_deref() {
+            *counts.entry(fp).or_default() += 1;
+        }
+    }
+    if let Some(n) = counts.values().copied().filter(|n| *n >= rules.repeat_threshold).max() {
+        out.push(LoopSignal {
+            rule: "repeated_request".into(),
+            evidence_he: format!("אותה בקשה נשלחה {n} פעמים ב־{mins} הדקות האחרונות"),
+            evidence_en: format!("The same request was sent {n} times in the last {mins} min"),
+        });
+    }
+    let errs = recent.iter().filter(|f| matches!(f.status.as_deref(), Some("error") | Some("retry") | Some("failed"))).count();
+    if errs >= rules.error_threshold {
+        out.push(LoopSignal {
+            rule: "retry_storm".into(),
+            evidence_he: format!("{errs} בקשות נכשלו או נוסו מחדש ב־{mins} הדקות האחרונות"),
+            evidence_en: format!("{errs} failed or retried requests in the last {mins} min"),
+        });
+    }
+    if rules.burn_tokens > 0 {
+        let burned: u64 = recent.iter().filter_map(|f| f.tokens_total).sum();
+        if burned >= rules.burn_tokens {
+            out.push(LoopSignal {
+                rule: "token_burn".into(),
+                evidence_he: format!("{burned} טוקנים ב־{mins} הדקות האחרונות (סף {})", rules.burn_tokens),
+                evidence_en: format!("{burned} tokens in the last {mins} min (threshold {})", rules.burn_tokens),
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     fn f(ts: i64, status: &str, fp: Option<&str>) -> ReqFact {
-        ReqFact { ts, session: None, fingerprint: fp.map(Into::into), status: Some(status.into()), input_total: None, cache_read: None }
+        ReqFact { ts, session: None, fingerprint: fp.map(Into::into), status: Some(status.into()), input_total: None, cache_read: None, tokens_total: None }
     }
     #[test]
     fn detects_retry_storm_and_repeats() {
@@ -136,6 +202,33 @@ mod tests {
         let facts = vec![f(1000, "ok", Some("a")), f(1001, "ok", Some("b"))];
         assert!(evaluate(&Rules::default(), 1010, &facts).is_empty());
     }
+    #[test]
+    fn loop_detection_rules() {
+        let r = LoopRules::default();
+        // quiet run: nothing
+        assert!(detect_loop(&r, 1010, &[f(1000, "ok", Some("a")), f(1001, "ok", Some("b"))]).is_empty());
+        // same request 4 times = loop
+        let rep: Vec<_> = (0..4).map(|i| f(1000 + i, "ok", Some("same"))).collect();
+        assert_eq!(detect_loop(&r, 1010, &rep)[0].rule, "repeated_request");
+        // old events outside the window are ignored
+        assert!(detect_loop(&r, 1000 + 301 + 3, &rep).is_empty());
+        // token burn counts only known tokens; unknown is not 0-filled into a fake total
+        let mut big = f(1000, "ok", Some("x"));
+        big.tokens_total = Some(600_000);
+        let mut unk = f(1001, "ok", Some("y"));
+        unk.tokens_total = None;
+        assert!(detect_loop(&r, 1010, &[big.clone(), unk.clone()]).is_empty());
+        let mut big2 = big.clone();
+        big2.fingerprint = Some("z".into());
+        let s = detect_loop(&r, 1010, &[big, big2, unk]);
+        assert!(s.iter().any(|x| x.rule == "token_burn"));
+        // burn rule can be disabled
+        let off = LoopRules { burn_tokens: 0, ..LoopRules::default() };
+        let mut b = f(1000, "ok", None);
+        b.tokens_total = Some(5_000_000);
+        assert!(detect_loop(&off, 1010, &[b]).is_empty());
+    }
+
     #[test]
     fn low_cache_needs_cache_data() {
         let mut a = f(1000, "ok", None);

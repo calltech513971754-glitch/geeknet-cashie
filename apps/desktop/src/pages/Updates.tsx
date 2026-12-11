@@ -2,11 +2,13 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card } from "../components/common";
 import type { AppInfo } from "../types";
+import { autoUpdateOn, setAutoUpdate } from "../components/AutoUpdater";
 
 export function Updates({ info }: { info: AppInfo | null }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [avail, setAvail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState(autoUpdateOn);
   const configured = info?.updater_configured ?? false;
   const check = async () => {
     setBusy(true); setMsg(null);
@@ -40,10 +42,13 @@ export function Updates({ info }: { info: AppInfo | null }) {
           {avail && <button className="btn primary" disabled={busy} onClick={install}>התקן גרסה {avail}</button>}
           {configured ? <span className="badge ok">מוגדר (עדכונים חתומים בלבד)</span> : <span className="badge bad">לא מוגדר</span>}
         </div>
+        <label className="row" style={{ gap: 8, marginTop: 8 }}>
+          <input type="checkbox" checked={auto} onChange={(e) => { setAutoUpdate(e.target.checked); setAuto(e.target.checked); }} /> התקן עדכונים אוטומטית (בהפעלה וכל 6 שעות, רק כשאין סוכן מנוהל פעיל)
+        </label>
         {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
         <p className="hint">
           {configured
-            ? "עדכון מוצע רק מ־release שפורסם ידנית ב־GitHub. החתימה נבדקת לפני התקנה, ועדכון לא יותקן בזמן שיש ריצות מנוהלות פעילות. האפליקציה לא מופעלת מחדש בלי אישורך."
+            ? "כל דחיפה לענף הראשי ב־GitHub בונה ומפרסמת גרסה חתומה, והאפליקציה מתקינה אותה לבד. החתימה נבדקת לפני התקנה, ועדכון לא יותקן בזמן שיש ריצות מנוהלות פעילות. ההתקנה נעשית מעל הגרסה הקיימת: החשבונות, המפתחות, ההגדרות וההיסטוריה נשמרים, ולפני שדרוג מסד הנתונים נשמר גיבוי."
             : "גרסה זו נבנתה בלי מפתח חתימה לעדכונים, לכן אין עדכון אוטומטי. כדי להפעיל: בעל המאגר יוצר מפתח חתימה ומוסיף אותו ל־GitHub Secrets (ראה docs/RELEASE_AND_UPDATE.md). עד אז מורידים גרסה חדשה מ־GitHub Actions."}
           {" "}ה־installer אינו חתום ב־Authenticode עד שיתווסף תעודת חתימת קוד, ולכן Windows SmartScreen עשוי להזהיר.
         </p>

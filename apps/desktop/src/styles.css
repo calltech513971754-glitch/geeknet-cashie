@@ -158,3 +158,12 @@ dl.kv dd { margin: 0; }
   .kpis, .connections { grid-template-columns: repeat(2, 1fr); }
   .grid-main { grid-template-columns: 1fr; }
 }
+
+/* loop guard popup */
+.loop-bg { background: rgba(120, 10, 30, 0.35); z-index: 50; }
+.loop-alert { border: 2px solid var(--danger); width: min(560px, 92vw); }
+.loop-alert h3 { color: var(--danger); margin: 0 0 8px; }
+.loop-countdown { font-size: 20px; font-weight: 800; }
+.siren-icon { animation: siren-blink 0.6s steps(2, start) infinite; }
+@keyframes siren-blink { to { visibility: hidden; } }
+.guide-steps { margin: 0; padding-inline-start: 22px; line-height: 1.8; }

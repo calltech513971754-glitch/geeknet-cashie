@@ -48,6 +48,15 @@ All runs use synthetic fixtures/mocks. **No live provider call was made** (no ke
   collector answered 401 on 127.0.0.1:47821. Artifact id 16528102842 (14-day retention). Linux bundles built; macOS not built.
 - Not run: install/upgrade over 0.1.0 on the owner's PC, live provider calls, live billing import, update install.
 
+## v0.1.3 — Round A (local Linux container, 2026-12-11)
+- `cargo test --workspace --release`: all passed (new: `kill_now_terminates_tree_without_grace`, `loop_detection_rules`,
+  `maps_codex_completed_response_tokens`, `codex_settings::*` (3), `upgrade_backs_up_and_keeps_data`).
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean.
+- `npx tsc`, `npx vitest run`: 11 passed (new loop guard: continue / auto-stop after countdown / stop-now; guide HE/EN). `vite build` ok.
+- Not run: Windows "Stop now" on a real PC, real Codex CLI export (fixture only), siren audio on Windows WebView2, release
+  workflow (needs signing secrets + a push to `main`), real auto-update install over 0.1.x.
+- Rounds B/C (CI) pending for this commit.
+
 ## Not run / open
 Install + upgrade + uninstall on a real Windows 11 PC; tray menu interaction on Windows; DPI 150% on Windows; keyboard-only and screen-reader pass;
 live connection checks; Chrome extension on live sites; update flow (not implemented); CPU/RAM idle/soak measurement; disk-full and sleep/wake tests.

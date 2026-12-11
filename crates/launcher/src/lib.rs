@@ -218,6 +218,18 @@ impl ManagedProcess {
         Ok(StopOutcome::Forced)
     }
 
+    /// "Stop now": no polite signal and no grace period. The whole owned tree (process group on
+    /// Unix, Job Object on Windows) is force-terminated at once.
+    pub fn kill_now(&mut self) -> Result<StopOutcome, LaunchError> {
+        if let Some(s) = self.try_wait()? {
+            self.force_tree();
+            return Ok(StopOutcome::AlreadyExited(s.code()));
+        }
+        self.force_tree();
+        let _ = self.wait_for(Duration::from_secs(5))?;
+        Ok(StopOutcome::Forced)
+    }
+
     #[cfg(unix)]
     fn polite(&mut self) {
         unsafe {
@@ -311,6 +323,17 @@ mod tests {
             Err(e) => panic!("unexpected error {e}"),
             Ok(_) => panic!("must not start"),
         }
+    }
+
+    #[test]
+    fn kill_now_terminates_tree_without_grace() {
+        // The child ignores SIGTERM; kill_now must not wait for a grace period.
+        let mut p = ManagedProcess::spawn("sh", &["-c".into(), "trap '' TERM; sleep 30 & wait".into()], None, &[]).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let t = Instant::now();
+        assert_eq!(p.kill_now().unwrap(), StopOutcome::Forced);
+        assert!(t.elapsed() < Duration::from_secs(3), "took {:?}", t.elapsed());
+        assert!(p.try_wait().unwrap().is_some());
     }
 
     #[test]

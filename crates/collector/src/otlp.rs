@@ -1,5 +1,9 @@
-//! Map OTLP/HTTP JSON log records from Claude Code into observations.
-//! Event names and attributes follow https://code.claude.com/docs/en/monitoring-usage (checked 2026-12-11).
+//! Map OTLP/HTTP JSON log records from Claude Code and OpenAI Codex CLI into observations.
+//! Claude Code: https://code.claude.com/docs/en/monitoring-usage (checked 2026-12-11).
+//! Codex CLI: `codex.sse_event` with `event.kind = response.completed` carries
+//! `input_token_count` (includes cached), `cached_token_count`, `output_token_count`
+//! (includes reasoning), `reasoning_token_count`; session = `conversation.id`
+//! (developers.openai.com/codex/config-advanced, checked 2026-12-11). Fixture-tested only.
 
 use geeknet_core::model::Observation;
 use geeknet_core::usage::from_claude_code_event;
@@ -82,6 +86,16 @@ pub fn observations_from_logs(body: &Value, default_machine: &str) -> (Vec<Obser
                 st.records += 1;
                 let attrs = flatten_attrs(rec.get("attributes"));
                 let name = event_name(rec, &attrs);
+                if name.as_deref().is_some_and(|n| n.starts_with("codex.")) {
+                    match codex_observation(rec, &attrs, &res, default_machine) {
+                        Some(o) => {
+                            out.push(o);
+                            st.mapped += 1;
+                        }
+                        None => st.ignored += 1,
+                    }
+                    continue;
+                }
                 let kind = match name.as_deref() {
                     Some("api_request") => "ok",
                     Some("api_error") => "error",
@@ -150,6 +164,83 @@ pub fn observations_from_logs(body: &Value, default_machine: &str) -> (Vec<Obser
     (out, st)
 }
 
+fn record_hash(rec: &Value) -> String {
+    let mut h = Sha256::new();
+    h.update(rec.to_string().as_bytes());
+    format!("hash:{}", &hex::encode(h.finalize())[..32])
+}
+
+fn n(attrs: &Map<String, Value>, k: &str) -> Option<u64> {
+    match attrs.get(k)? {
+        Value::Number(x) => x.as_u64().or_else(|| x.as_f64().filter(|f| *f >= 0.0).map(|f| f as u64)),
+        Value::String(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+/// OpenAI Codex CLI: only completed responses carry token counts; everything else is ignored.
+fn codex_observation(rec: &Value, attrs: &Map<String, Value>, res: &Map<String, Value>, default_machine: &str) -> Option<Observation> {
+    let name = attrs.get("event.name").and_then(|v| v.as_str()).or_else(|| rec.get("body").and_then(|b| b.get("stringValue")).and_then(|s| s.as_str()))?;
+    if name != "codex.sse_event" {
+        return None;
+    }
+    let kind = s(attrs, "event.kind");
+    if kind.as_deref().is_some_and(|k| k != "response.completed") {
+        return None;
+    }
+    let input = n(attrs, "input_token_count");
+    let output = n(attrs, "output_token_count");
+    if input.is_none() && output.is_none() {
+        return None;
+    }
+    // Same shape as the Responses API usage object, so the documented subset rules apply.
+    let mut u = Map::new();
+    if let Some(i) = input {
+        u.insert("input_tokens".into(), i.into());
+    }
+    if let Some(c) = n(attrs, "cached_token_count") {
+        u.insert("input_tokens_details".into(), serde_json::json!({ "cached_tokens": c }));
+    }
+    if let Some(o) = output {
+        u.insert("output_tokens".into(), o.into());
+    }
+    if let Some(r) = n(attrs, "reasoning_token_count") {
+        u.insert("output_tokens_details".into(), serde_json::json!({ "reasoning_tokens": r }));
+    }
+    let usage_v = Value::Object(u);
+    let time = nanos_to_rfc3339(rec.get("timeUnixNano")).or_else(|| nanos_to_rfc3339(rec.get("observedTimeUnixNano")));
+    Some(Observation {
+        source: "codex_otel".into(),
+        source_event_id: record_hash(rec),
+        provider: Some("openai".into()),
+        provider_request_id: s(attrs, "response.id").or_else(|| s(attrs, "response_id")),
+        correlation_id: None,
+        channel: Some("cli".into()),
+        machine: s(res, "host.name").or_else(|| Some(default_machine.to_string())),
+        os_user: None,
+        account_id: s(attrs, "user.account_id"),
+        project: s(res, "geeknet.project"),
+        session_id: s(attrs, "conversation.id"),
+        agent: Some("Codex CLI".into()),
+        parent_agent: s(res, "geeknet.run_id"),
+        pid: None,
+        model_requested: None,
+        model_reported: s(attrs, "model").or_else(|| s(attrs, "slug")),
+        model_displayed: None,
+        started_at: None,
+        ended_at: time.clone(),
+        latency_ms: n(attrs, "duration_ms"),
+        status: Some("ok".into()),
+        usage: geeknet_core::usage::from_openai_responses(&usage_v),
+        raw_usage: Some(usage_v.to_string()),
+        source_cost_usd: None,
+        destination_host: None,
+        event_time: time,
+        is_final: true,
+        demo: false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,5 +276,42 @@ mod tests {
         assert_eq!(o.usage.output_total, Some(40));
         assert_eq!(o.source_cost_usd.as_deref(), Some("0.0042"));
         assert!(!serde_json::to_string(&obs).unwrap().contains("SECRET PROMPT"));
+    }
+
+    #[test]
+    fn maps_codex_completed_response_tokens() {
+        let body = json!({"resourceLogs":[{"resource":{"attributes":[{"key":"host.name","value":{"stringValue":"CLIENT-PC"}}]},
+          "scopeLogs":[{"logRecords":[
+            {"timeUnixNano":"1765437000000000000","body":{"stringValue":"codex.sse_event"},
+             "attributes":[{"key":"event.name","value":{"stringValue":"codex.sse_event"}},
+               {"key":"event.kind","value":{"stringValue":"response.completed"}},
+               {"key":"conversation.id","value":{"stringValue":"conv-1"}},
+               {"key":"model","value":{"stringValue":"gpt-5-codex"}},
+               {"key":"input_token_count","value":{"intValue":"1200"}},
+               {"key":"cached_token_count","value":{"intValue":"1000"}},
+               {"key":"output_token_count","value":{"intValue":"300"}},
+               {"key":"reasoning_token_count","value":{"intValue":"200"}}]},
+            {"timeUnixNano":"1765437000000000001","body":{"stringValue":"codex.sse_event"},
+             "attributes":[{"key":"event.name","value":{"stringValue":"codex.sse_event"}},
+               {"key":"event.kind","value":{"stringValue":"response.output_text.delta"}}]},
+            {"timeUnixNano":"1765437000000000002","body":{"stringValue":"codex.user_prompt"},
+             "attributes":[{"key":"event.name","value":{"stringValue":"codex.user_prompt"}},{"key":"prompt","value":{"stringValue":"SECRET"}}]}
+          ]}]}]});
+        let (obs, st) = observations_from_logs(&body, "fallback");
+        assert_eq!(st, ParseStats { records: 3, mapped: 1, ignored: 2 });
+        let o = &obs[0];
+        assert_eq!(o.provider.as_deref(), Some("openai"));
+        assert_eq!(o.agent.as_deref(), Some("Codex CLI"));
+        assert_eq!(o.model_reported.as_deref(), Some("gpt-5-codex"));
+        assert_eq!(o.session_id.as_deref(), Some("conv-1"));
+        assert_eq!(o.machine.as_deref(), Some("CLIENT-PC"));
+        assert_eq!(o.usage.input_total, Some(1200));
+        assert_eq!(o.usage.cache_read, Some(1000));
+        assert_eq!(o.usage.output_total, Some(300));
+        assert_eq!(o.usage.reasoning, Some(200));
+        assert!(!serde_json::to_string(&obs).unwrap().contains("SECRET"));
+        // replaying the same export is idempotent (same event id)
+        let (again, _) = observations_from_logs(&body, "fallback");
+        assert_eq!(again[0].source_event_id, o.source_event_id);
     }
 }
