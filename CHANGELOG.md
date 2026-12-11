@@ -15,6 +15,8 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 - Signed auto-update pipeline: Tauri updater enabled only in builds with an updater public key; `release.yml` (tag on main →
   tests → signed NSIS + `latest.json` → draft release; optional Authenticode). Install refused during active managed runs,
   signature verified, no silent restart. Blocked until the owner adds the signing key (see docs/RELEASE_AND_UPDATE.md).
+- Managed runs inside Docker (labelled container, stop only that container) and WSL (own process group via `setsid`,
+  stop only that group). Never stops all of Docker or WSL.
 
 ## [0.1.1] - 2026-12-11
 ### Fixed

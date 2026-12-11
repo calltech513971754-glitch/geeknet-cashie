@@ -21,7 +21,11 @@ xAI `GET /v1/api-key`; admin scopes: Anthropic usage report, OpenAI `/v1/organiz
 mapping; never run against live providers in this environment — no keys were provided).
 
 Other:
-- WSL, Docker: detection only (**U**); no control. No global shutdown of WSL/Docker is ever issued.
+- Docker managed run (**U**, Docker not available in CI here): container started with `--label geeknet.managed=<run_id>` and a unique
+  name; stop = `docker stop` of the ids carrying exactly that label. Argument builder unit-tested (**F**).
+- WSL managed run (**F** for the shell logic under plain `sh` on Linux; **U** on real WSL): command runs via `setsid`, pgid recorded in
+  `/tmp/geeknet-<run_id>.pgid`; stop = TERM then KILL to that process group only. No `wsl --shutdown`/`--terminate`, no Docker-wide stop.
+- Telemetry from inside Docker/WSL is not wired (their loopback is not the host's).
 - Windows Job Object stop: compiled for Windows; Windows CI test `job_object_stops_child_and_grandchild_only` — see QA_REPORT for result.
   Known gap: a child that spawns descendants before `AssignProcessToJobObject` runs could leave them outside the job.
 - Graceful stop on Windows (CTRL_BREAK) is best effort; GUI host may not share a console → bounded wait then forced job termination.

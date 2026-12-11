@@ -14,12 +14,14 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
   const [provider, setProvider] = useState("anthropic");
   const [msg, setMsg] = useState<string | null>(null);
   const [viaGateway, setViaGateway] = useState(false);
+  const [runtime, setRuntime] = useState<"host" | "docker" | "wsl">("host");
+  const [target, setTarget] = useState("");
   const load = () => api.listRuns().then(setRuns).catch((e) => setMsg(String(e)));
   useEffect(() => { load(); }, [refreshKey]);
 
   const launch = async () => {
     try {
-      await api.launchManaged({ label, program, args: args.trim() ? args.trim().split(/\s+/) : [], provider, project: project || undefined, cwd: cwd || undefined, viaGateway });
+      await api.launchManaged({ label, program, args: args.trim() ? args.trim().split(/\s+/) : [], provider, project: project || undefined, cwd: cwd || undefined, viaGateway: runtime === "host" && viaGateway, runtime, target: target.trim() || undefined });
       setMsg("הופעל תחת בקרה. רק עץ התהליכים הזה יעצר בלחיצה על עצור.");
     } catch (e) { setMsg(String(e)); }
     load();
@@ -44,12 +46,18 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
           </label>
           <label>פרויקט<input value={project} onChange={(e) => setProject(e.target.value)} /></label>
           <label>תיקייה<input className="ltr" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="C:\Projects\..." /></label>
-          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }} title="הבקשות עוברות דרך ה־gateway המקומי: חסם תקציב קשיח ומתג עצירה חלים לפני השליחה">
-            <input type="checkbox" checked={viaGateway} onChange={(e) => setViaGateway(e.target.checked)} /> דרך ה־gateway (חסם תקציב קשיח)
+          <label>סביבה
+            <select value={runtime} onChange={(e) => setRuntime(e.target.value as "host" | "docker" | "wsl")}>
+              <option value="host">המחשב הזה</option><option value="docker">קונטיינר Docker</option><option value="wsl">WSL</option>
+            </select>
           </label>
-          <button className="btn primary" onClick={launch} disabled={!program.trim() || !label.trim()}><Play size={15} /> הפעל</button>
+          {runtime !== "host" && <label>{runtime === "docker" ? "Image" : "הפצה (ריק = ברירת מחדל)"}<input className="ltr" value={target} onChange={(e) => setTarget(e.target.value)} placeholder={runtime === "docker" ? "python:3.12-slim" : "Ubuntu"} /></label>}
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }} title="הבקשות עוברות דרך ה־gateway המקומי: חסם תקציב קשיח ומתג עצירה חלים לפני השליחה">
+            <input type="checkbox" checked={viaGateway && runtime === "host"} disabled={runtime !== "host"} onChange={(e) => setViaGateway(e.target.checked)} /> דרך ה־gateway (חסם תקציב קשיח)
+          </label>
+          <button className="btn primary" onClick={launch} disabled={!label.trim() || (runtime === "docker" ? !target.trim() : !program.trim())} title={!label.trim() ? "חסר שם" : runtime === "docker" && !target.trim() ? "חסר image" : !program.trim() && runtime !== "docker" ? "חסרה תוכנית" : undefined}><Play size={15} /> הפעל</button>
         </div>
-        <p className="hint">ב־Claude Code המערכת מזריקה משתני טלמטריה לריצה זו בלבד ומשייכת אותה לפרויקט. ב־Windows התהליך משויך ל־Job Object; עצירה פונה רק אליו ולצאצאיו.</p>
+        <p className="hint">ב־Claude Code המערכת מזריקה משתני טלמטריה לריצה זו בלבד ומשייכת אותה לפרויקט. ב־Windows התהליך משויך ל־Job Object; עצירה פונה רק אליו ולצאצאיו. ב־Docker הקונטיינר מסומן בתווית ייחודית לריצה ונעצר רק הוא; ב־WSL נעצרת רק קבוצת התהליכים של הריצה. לעולם לא נעצרים כל Docker או כל WSL. טלמטריה מתוך Docker/WSL עדיין לא מחוברת.</p>
         {msg && <div className="hint" role="status">{msg}</div>}
       </Card>
       <Card title={`ריצות (${runs.length})`}>

@@ -8,6 +8,7 @@ mod providers;
 use geeknet_collector::claude_settings;
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
+use geeknet_launcher::runtime::Runtime;
 use geeknet_launcher::{ManagedProcess, StopOutcome};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -55,6 +56,7 @@ pub struct AppState {
     collector_token: Mutex<String>,
     gateway: Mutex<GatewayInfo>,
     gateway_stats: Mutex<Option<Arc<geeknet_collector::gateway::GatewayStats>>>,
+    run_runtimes: Mutex<HashMap<String, Runtime>>,
     runs: Arc<Mutex<HashMap<String, ManagedProcess>>>,
 }
 
@@ -381,11 +383,32 @@ fn list_runs(state: State<AppState>) -> CmdResult<Vec<geeknet_core::store::Manag
 /// Start a tool under management. For Claude Code we inject telemetry env vars pointing at the
 /// local collector and tag the run's project, so its usage is attributed without editing settings.
 #[tauri::command]
-fn launch_managed(state: State<AppState>, label: String, program: String, args: Vec<String>, provider: Option<String>, project: Option<String>, cwd: Option<String>, via_gateway: Option<bool>) -> CmdResult<String> {
+fn launch_managed(
+    state: State<AppState>,
+    label: String,
+    program: String,
+    args: Vec<String>,
+    provider: Option<String>,
+    project: Option<String>,
+    cwd: Option<String>,
+    via_gateway: Option<bool>,
+    runtime: Option<String>,
+    target: Option<String>,
+) -> CmdResult<String> {
     if state.store(|s| s.kill_switch())? {
         return Err("מתג העצירה הכללי פעיל. כבה אותו כדי להפעיל כלים".into());
     }
     let id = uuid::Uuid::new_v4().to_string();
+    // Docker / WSL: the program and its args run inside the container / distro.
+    let rt = match runtime.as_deref() {
+        None | Some("") | Some("host") => Runtime::Host,
+        Some("docker") => Runtime::Docker { image: target.clone().unwrap_or_default().trim().to_string() },
+        Some("wsl") => Runtime::Wsl { distro: target.clone().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) },
+        Some(other) => return Err(format!("סביבת הרצה לא מוכרת: {other}")),
+    };
+    if rt != Runtime::Host && via_gateway.unwrap_or(false) {
+        return Err("ניתוב דרך ה־gateway זמין כרגע רק להרצה ישירה במחשב (לא בתוך Docker/WSL)".into());
+    }
     let c = state.collector.lock().map_err(err)?.clone();
     let token = state.collector_token.lock().map_err(err)?.clone();
     let mut env: Vec<(String, String)> = vec![];
@@ -419,6 +442,23 @@ fn launch_managed(state: State<AppState>, label: String, program: String, args: 
             env.push(("GEEKNET_PROJECT".into(), p.clone()));
         }
     }
+    let (program, args, env) = match &rt {
+        Runtime::Host => (program, args, env),
+        // Telemetry env is not forwarded into containers/distros: their loopback is not the host's.
+        Runtime::Docker { image } => {
+            let mut cmd = vec![];
+            if !program.trim().is_empty() {
+                cmd.push(program.clone());
+            }
+            cmd.extend(args);
+            ("docker".to_string(), geeknet_launcher::runtime::docker_run_args(&id, image, &[], &cmd)?, vec![])
+        }
+        Runtime::Wsl { distro } => {
+            let mut cmd = vec![program.clone()];
+            cmd.extend(args);
+            ("wsl.exe".to_string(), geeknet_launcher::runtime::wsl_run_args(&id, distro.as_deref(), &cmd)?, vec![])
+        }
+    };
     // Interactive tools (Claude Code is a TUI) get their own console window on Windows.
     let p = ManagedProcess::spawn_opts(&program, &args, cwd.as_deref().map(std::path::Path::new), &env, cfg!(windows)).map_err(|e| match e {
         geeknet_launcher::LaunchError::NotFound(prog, _) if prog.eq_ignore_ascii_case("claude") => {
@@ -432,6 +472,9 @@ fn launch_managed(state: State<AppState>, label: String, program: String, args: 
     let cmdline = format!("{program} {}", args.join(" "));
     state.store(|s| s.create_run(&id, &label, provider.as_deref(), project.as_deref(), &cmdline, Some(pid)))?;
     state.runs.lock().map_err(err)?.insert(id.clone(), p);
+    if rt != Runtime::Host {
+        state.run_runtimes.lock().map_err(err)?.insert(id.clone(), rt);
+    }
     Ok(id)
 }
 
@@ -442,7 +485,22 @@ fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResu
         return Err("הפעילות אינה בבעלות המערכת בהפעלה זו, ולכן לא נעצרה".into());
     };
     state.store(|s| s.transition_run(id, RunState::StopRequested, actor))?;
-    let outcome = p.stop(std::time::Duration::from_secs(grace_secs.clamp(1, 60))).map_err(err)?;
+    let grace = std::time::Duration::from_secs(grace_secs.clamp(1, 60));
+    // Inside Docker/WSL: stop exactly our container / process group first, then the CLI process.
+    let rt = state.run_runtimes.lock().map_err(err)?.remove(id);
+    let inner = match &rt {
+        Some(Runtime::Docker { .. }) => Some(geeknet_launcher::runtime::docker_stop(id, grace).map(|n| format!("docker containers stopped: {n}"))),
+        Some(Runtime::Wsl { distro }) => Some(geeknet_launcher::runtime::wsl_stop(id, distro.as_deref(), grace).map(|found| format!("wsl process group found: {found}"))),
+        _ => None,
+    };
+    if let Some(r) = &inner {
+        let (res, detail) = match r {
+            Ok(d) => ("ok", d.clone()),
+            Err(e) => ("error", e.clone()),
+        };
+        state.store(|s| s.audit(actor, "run_stop_inner", id, res, Some(&detail)))?;
+    }
+    let outcome = p.stop(grace).map_err(err)?;
     let (next, label) = match outcome {
         StopOutcome::AlreadyExited(_) => (RunState::Completed, "already_exited"),
         StopOutcome::Graceful(_) => (RunState::CancelledLocally, "graceful"),
@@ -659,6 +717,7 @@ pub fn run() {
                 collector_token: Mutex::new(token.clone()),
                 gateway: Mutex::new(GatewayInfo { running: false, port: geeknet_collector::gateway::DEFAULT_GATEWAY_PORT, error: None }),
                 gateway_stats: Mutex::new(None),
+                run_runtimes: Mutex::new(HashMap::new()),
                 runs: runs.clone(),
             });
 
@@ -722,6 +781,11 @@ pub fn run() {
                     }
                     for (id, _) in &finished {
                         m.remove(id);
+                    }
+                }
+                if let Ok(mut rr) = st.run_runtimes.lock() {
+                    for (id, _) in &finished {
+                        rr.remove(id);
                     }
                 }
                 for (id, ok) in finished {

@@ -10,6 +10,8 @@
 //!
 //! Never kills by process name. Never touches processes outside the owned tree.
 
+pub mod runtime;
+
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
