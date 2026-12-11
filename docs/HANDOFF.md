@@ -21,7 +21,7 @@ See `docs/QA_REPORT.md` (round A local incl. real Docker daemon test; rounds B/C
 1. Install Claude Code CLI on the PC, then press "enable project detection" on Home (adds the hook) and restart Claude Code.
 2. API / Admin keys for live checks and billing import (entered in the app only, never in chat).
 3. Updater signing key (+ optional Authenticode cert) as GitHub Secrets/Variable (docs/RELEASE_AND_UPDATE.md).
-4. Original GeekNet logo file (UI shows a marked temporary text logo).
+4. (done) Original GeekNet logo received 2026-12-11: `apps/desktop/brand/geeknet-logo-original.png`; UI uses a trimmed transparent copy; app icon = the logo's connector mark on a white tile.
 5. Merge to `main` / tag a release — only with the owner's OK.
 
 ## Next steps

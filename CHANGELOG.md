@@ -3,6 +3,8 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [0.1.2] - 2026-12-11
 ### Added
+- Original GeekNet logo (supplied by the owner) in the header, replacing the marked temporary text logo; app/installer icon made
+  from the logo's own connector mark (no new artwork).
 - Local API gateway on 127.0.0.1:47822 (opt-in per client via base-URL overrides) for Anthropic, OpenAI, Gemini and xAI:
   forwards only to the official API hosts, meters usage from real JSON and SSE responses, enforces the kill switch and
   hard budgets *before* sending (all applicable budgets reserved atomically; unknown price with a hard budget = refused).

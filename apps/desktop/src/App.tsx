@@ -1,3 +1,4 @@
+import logoUrl from "./assets/geeknet-logo.png";
 import { BarChart3, Bell, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, User, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
@@ -53,12 +54,8 @@ export default function App() {
     <LangCtx.Provider value={lang}>
       <div className={`shell ${collapsed ? "collapsed" : ""}`} dir={dirOf(lang)}>
         <header className="topbar">
-          <div className="brand" aria-label="GeekNet logo placeholder">
-            <div>
-              <div className="brand-logo">GEEKNET</div>
-              <div className="brand-sub">NETWORK OF THINGS</div>
-            </div>
-            <span className="temp-tag" title="הלוגו המקורי לא נמצא בקבצים שנמסרו; זהו סימון טקסט זמני">לוגו זמני</span>
+          <div className="brand">
+            <img className="brand-img" src={logoUrl} alt="GeekNet — Network of Things" />
           </div>
           <div className="title">
             <h1 className="ltr">GeekNet_Cashier</h1>
