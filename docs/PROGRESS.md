@@ -1,0 +1,12 @@
+# Progress
+
+| Step (spec §14) | State |
+|---|---|
+| 1. Survey, requirements, ADR, capability map, test plan | done |
+| 2. Windows base: UI, collector, SQLite, tray, permissions, launcher, audit | done in code; Windows verified only via CI (see QA_REPORT) |
+| 3. Connections & adapters for 4 providers; health checks | connection checks + normalization done; per-provider API traffic collection **not done** (needs gateway) |
+| 4. Chrome extension + local comms; native, WSL, Docker | extension + native host done (unverified on live sites); WSL/Docker detection only |
+| 5. Normalization, dedup, costs, budgets, stop, alerts | done (price catalog empty by design) |
+| 6. Full UI per mockup, reports, export, privacy, backups | done except PDF export and charts over time |
+| 7. CI, installer, signed update flow | CI + unsigned installer done; signing/updater blocked on keys |
+| 8. QA rounds, fixes, docs, handoff | round A done locally; B/C depend on Windows CI |
