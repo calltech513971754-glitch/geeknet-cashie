@@ -4,7 +4,8 @@ import { api } from "../api";
 import { Card } from "../components/common";
 import { capabilities, capLabel, type CapStatus } from "../capabilities";
 import { providerName } from "../i18n";
-import type { AuditRow } from "../types";
+import type { AuditRow, BillingRow } from "../types";
+import { money } from "../format";
 
 const cls: Record<CapStatus, string> = { tested: "ok", fixture: "warn", unverified: "warn", planned: "muted", unsupported: "bad" };
 const cols: [keyof (typeof capabilities)[0], string][] = [["measure", "מדידה"], ["actualModel", "מודל בפועל"], ["billing", "עלות"], ["subscription", "מנוי"], ["history", "היסטוריה"], ["destination", "יעד חיבור"], ["stop", "עצירה"], ["hardBudget", "תקציב קשיח"]];
@@ -12,7 +13,8 @@ const cols: [keyof (typeof capabilities)[0], string][] = [["measure", "מדיד�
 export function Reports() {
   const [msg, setMsg] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditRow[]>([]);
-  useEffect(() => { api.auditLog().then(setAudit).catch(() => {}); }, []);
+  const [billing, setBilling] = useState<BillingRow[]>([]);
+  useEffect(() => { api.auditLog().then(setAudit).catch(() => {}); api.billingOverview(31).then(setBilling).catch(() => {}); }, []);
   return (
     <>
       <div className="page-head"><h2>דוחות</h2></div>
@@ -22,6 +24,31 @@ export function Reports() {
           <span className="hint">ללא מפתחות, ללא תוכן שיחות; תאים שמתחילים ב־= + - @ מנוטרלים נגד הזרקת נוסחאות.</span>
         </div>
         {msg && <div className="hint ltr" role="status">{msg}</div>}
+      </Card>
+      <Card title="התאמה מול חיוב הספק">
+        {billing.length === 0 ? (
+          <p className="hint">אין נתוני חיוב מיובאים. בחשבון מסוג Admin של Anthropic או OpenAI לחץ "ייבא חיוב". הסכומים מוצגים להשוואה בלבד ואינם מתווספים לעלויות הבקשות.</p>
+        ) : (
+          <div className="table-wrap" style={{ maxHeight: 360 }}>
+            <table>
+              <thead><tr><th>תאריך</th><th>ספק</th><th>לפי הספק</th><th>אומדן מהבקשות</th><th>הפרש</th><th>בקשות ללא עלות</th></tr></thead>
+              <tbody>{billing.map((b) => {
+                const diff = b.currency === "USD" ? (Number(b.billed) - Number(b.estimated_from_requests)).toFixed(4) : null;
+                return (
+                  <tr key={b.provider + b.period_start + (b.account_id ?? "")}>
+                    <td className="ltr">{b.period_start.slice(0, 10)}</td>
+                    <td>{providerName[b.provider] ?? b.provider}</td>
+                    <td className="ltr">{b.currency === "USD" ? money(b.billed) : `${b.billed} ${b.currency}`}</td>
+                    <td className="ltr">{money(b.estimated_from_requests)}</td>
+                    <td className="ltr">{diff === null ? "לא ידוע" : money(diff)}</td>
+                    <td>{b.requests_without_cost}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+        )}
+        <p className="hint">הפרש חיובי הוא בדרך כלל פעילות שלא עברה דרך המערכת (למשל מחשב אחר או כלי לא מנוטר). דוח הספק מתעדכן באיחור של עד כמה שעות.</p>
       </Card>
       <Card title="מפת יכולות (לפי בדיקה, לא לפי כוונה)">
         <div className="table-wrap" style={{ maxHeight: 460 }}>

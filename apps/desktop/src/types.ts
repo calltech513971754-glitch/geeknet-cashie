@@ -169,3 +169,16 @@ export interface AuditRow {
   result: string;
   detail: string | null;
 }
+
+export interface BillingRow {
+  provider: string;
+  account_id: string | null;
+  period_start: string;
+  period_end: string;
+  billed: string;
+  currency: string;
+  source: string;
+  imported_at: string;
+  estimated_from_requests: string;
+  requests_without_cost: number;
+}

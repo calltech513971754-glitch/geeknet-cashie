@@ -1,5 +1,6 @@
 //! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
 
+mod billing;
 mod demo;
 mod env_probe;
 mod providers;
@@ -257,6 +258,45 @@ async fn test_account(state: State<'_, AppState>, id: String) -> CmdResult<provi
     state.store(|s| s.set_account_status(&id, res.status, &res.detail_he))?;
     state.store(|s| s.audit("user", "account_check", &id, res.status, None))?;
     Ok(res)
+}
+
+/// Import provider-reported daily costs (admin-scoped key) for reconciliation.
+#[tauri::command]
+async fn import_billing(state: State<'_, AppState>, id: String, days: u32) -> CmdResult<Value> {
+    let acc = state.store(|s| s.get_account(&id))?.ok_or("account not found")?;
+    if acc.kind != "admin" {
+        return Err("ייבוא חיוב דורש חשבון מסוג Admin (מפתח עם הרשאת קריאת עלויות)".into());
+    }
+    let key = match &acc.key_ref {
+        Some(r) => match keyring_entry(r)?.get_password() {
+            Ok(k) => k,
+            Err(keyring::Error::NoEntry) => return Err("לא הוזן מפתח לחשבון זה".into()),
+            Err(e) => return Err(err(e)),
+        },
+        None => return Err("לא הוזן מפתח לחשבון זה".into()),
+    };
+    let res = billing::fetch(&acc.provider, &key, days).await;
+    drop(key);
+    let (rows, source) = match res {
+        Ok(x) => x,
+        Err(e) => {
+            state.store(|s| s.audit("user", "billing_import", &id, "error", Some(&e)))?;
+            return Err(e);
+        }
+    };
+    // always into the live database, never the demo one
+    let mut live = state.live_store()?;
+    for r in &rows {
+        live.upsert_billing(&acc.provider, Some(&acc.id), &r.start, &r.end, r.amount, &r.currency, source).map_err(err)?;
+    }
+    live.audit("user", "billing_import", &id, "ok", Some(&format!("{} periods", rows.len()))).map_err(err)?;
+    Ok(json!({"periods": rows.len(), "source": source}))
+}
+
+#[tauri::command]
+fn billing_overview(state: State<AppState>, days: u32) -> CmdResult<Vec<Value>> {
+    let since = (chrono::Utc::now() - chrono::Duration::days(days.clamp(1, 400) as i64)).date_naive().to_string();
+    state.store(|s| s.billing_overview(&since))
 }
 
 #[tauri::command]
@@ -654,6 +694,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            import_billing,
+            billing_overview,
             set_demo_mode,
             summary,
             list_requests,

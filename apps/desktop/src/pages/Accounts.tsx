@@ -87,6 +87,10 @@ export function Accounts({ provider }: { provider: string | null }) {
               )}
               <div className="row" style={{ marginTop: 8 }}>
                 <button className="btn outline" onClick={() => act(a.id, () => api.testAccount(a.id), (r) => (r as { detail_he: string }).detail_he)}><Plug size={15} /> בדוק חיבור</button>
+                {a.kind === "admin" && (a.provider === "anthropic" || a.provider === "openai") && (
+                  <button className="btn outline" disabled={!a.key_ref} title={!a.key_ref ? "שמור קודם מפתח Admin" : "קריאת עלויות יומיות מהספק ל־30 הימים האחרונים, להשוואה בלבד"}
+                    onClick={() => act(a.id, () => api.importBilling(a.id, 30), (r) => `יובאו ${(r as { periods: number }).periods} ימים מדוח הספק. ההשוואה במסך דוחות.`)}>ייבא חיוב (30 יום)</button>
+                )}
                 <button className="btn" onClick={() => act(a.id, () => api.disconnectAccount(a.id), () => "נותק והמפתח נמחק ממאגר האישורים")} disabled={a.status === "disconnected" && !a.key_ref}>נתק</button>
                 <button className="btn danger" onClick={() => act(a.id, () => api.deleteAccount(a.id), () => "נמחק")}><Trash2 size={15} /> מחק</button>
                 <span className="hint">{a.last_check_at ? `בדיקה אחרונה: ${new Date(a.last_check_at).toLocaleString("he-IL")}` : "טרם נבדק"}</span>

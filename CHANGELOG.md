@@ -9,6 +9,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   Client keys pass through and are never stored; no prompt/response content is stored.
 - Agents screen: "via gateway" option sets the provider base URL for that managed run only.
 - Settings: gateway status, base URLs and counters.
+- Billing import (admin keys) for reconciliation only: Anthropic `/v1/organizations/analytics/cost` (daily, cents→USD,
+  checked in docs 2026-12-11) and OpenAI `/v1/organization/costs` (daily; shape unverified). Paginated, re-import replaces
+  the same day. Reports screen shows provider total vs. per-request estimate per day.
 
 ## [0.1.1] - 2026-12-11
 ### Fixed

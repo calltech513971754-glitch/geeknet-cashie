@@ -1,6 +1,6 @@
 // Thin typed bridge to the Rust host. Outside the desktop app (plain browser preview used for
 // screenshots and UI tests) a clearly-labelled demo backend answers instead.
-import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary } from "./types";
+import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary, BillingRow } from "./types";
 import { previewInvoke } from "./preview";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -37,6 +37,8 @@ export const api = {
   addAccount: (provider: string, kind: string, displayName: string) => call<Account>("add_account", { provider, kind, displayName }),
   setAccountKey: (id: string, key: string) => call<string>("set_account_key", { id, key }),
   testAccount: (id: string) => call<CheckResult>("test_account", { id }),
+  importBilling: (id: string, days: number) => call<{ periods: number; source: string }>("import_billing", { id, days }),
+  billingOverview: (days: number) => call<BillingRow[]>("billing_overview", { days }),
   disconnectAccount: (id: string) => call<void>("disconnect_account", { id }),
   deleteAccount: (id: string) => call<void>("delete_account", { id }),
   budgetStatus: () => call<BudgetStatus[]>("list_budget_status"),

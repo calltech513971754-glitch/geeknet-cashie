@@ -737,6 +737,43 @@ impl Store {
         Ok(n > 0)
     }
 
+    /// Insert or refresh a provider-reported total (today's bucket grows during the day, so a
+    /// re-import replaces the earlier value for the same provider/account/period/source).
+    pub fn upsert_billing(&mut self, provider: &str, account_id: Option<&str>, start: &str, end: &str, amount: Decimal, currency: &str, source: &str) -> Result<()> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "DELETE FROM billing_records WHERE provider=?1 AND COALESCE(account_id,'')=COALESCE(?2,'') AND period_start=?3 AND period_end=?4 AND source=?5",
+            params![provider, account_id, start, end, source],
+        )?;
+        tx.execute(
+            "INSERT INTO billing_records(provider,account_id,period_start,period_end,amount,currency,source,imported_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![provider, account_id, start, end, amount.to_string(), currency, source, now()],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Every imported period since `since` (RFC 3339) with the matching per-request estimate beside it.
+    pub fn billing_overview(&self, since: &str) -> Result<Vec<serde_json::Value>> {
+        let mut st = self.conn.prepare(
+            "SELECT provider, account_id, period_start, period_end, amount, currency, source, imported_at FROM billing_records
+             WHERE period_start >= ?1 ORDER BY period_start DESC, provider",
+        )?;
+        let rows: Vec<(String, Option<String>, String, String, String, String, String, String)> = st
+            .query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut out = vec![];
+        for (provider, account, start, end, amount, currency, source, imported) in rows {
+            let rec = self.reconcile(&provider, &start, &end)?;
+            out.push(serde_json::json!({
+                "provider": provider, "account_id": account, "period_start": start, "period_end": end,
+                "billed": amount, "currency": currency, "source": source, "imported_at": imported,
+                "estimated_from_requests": rec["estimated_from_requests"], "requests_without_cost": rec["requests_without_cost"],
+            }));
+        }
+        Ok(out)
+    }
+
     /// Reconciliation: provider-reported total vs. sum of per-request estimates for a period.
     /// The two are compared, never added together.
     pub fn reconcile(&self, provider: &str, start: &str, end: &str) -> Result<serde_json::Value> {

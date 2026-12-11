@@ -289,3 +289,15 @@ fn gateway_preflight_is_all_or_nothing_across_budgets() {
     s.set_kill_switch(true, "test").unwrap();
     assert!(matches!(s.preflight(&anth, "r5", Some(dec!(0))), Err(StoreError::KillSwitch)));
 }
+
+#[test]
+fn billing_upsert_replaces_same_period_and_overview_compares() {
+    let mut s = Store::open_in_memory().unwrap();
+    let (a, b) = ("2026-12-10T00:00:00+00:00", "2026-12-11T00:00:00+00:00");
+    s.upsert_billing("openai", Some("acc1"), a, b, dec!(1.5), "USD", "openai_costs_api").unwrap();
+    s.upsert_billing("openai", Some("acc1"), a, b, dec!(2.25), "USD", "openai_costs_api").unwrap();
+    let o = s.billing_overview("2026-12-01").unwrap();
+    assert_eq!(o.len(), 1);
+    assert_eq!(o[0]["billed"], "2.25");
+    assert_eq!(o[0]["estimated_from_requests"], "0");
+}

@@ -30,4 +30,7 @@ Other:
 - Price catalog ships with official prices checked 2026-12-11 (source URL per row, long-context tiers); user edits win. Claude Code rows use Claude Code's own cost estimate.
 - Local API gateway (127.0.0.1:47822) is opt-in per client via documented base-URL overrides. Client keys pass through and are never stored.
   Hard budgets: all applicable hard budgets are reserved atomically before sending; unknown price + hard budget in scope = refused (not guessed).
+- Billing import (**F**, never run against a live admin key here): Anthropic analytics cost API (docs-checked), OpenAI organization
+  costs API (shape from prior knowledge, **re-verify**). Gemini and xAI have no official cost API → **N**. Shown side by side with
+  per-request estimates, never summed.
 - Projects: Claude Code `SessionStart` http hook gives the session's working folder → project = repo/folder name only (**F**).

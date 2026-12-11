@@ -82,6 +82,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "claude_telemetry_plan": return { path: "~/.claude/settings.json", exists: true, changed_keys: ["CLAUDE_CODE_ENABLE_TELEMETRY"], conflicts: [], token_persisted: false };
       case "audit_log": return [];
       case "price_catalog": return [];
+      case "billing_overview": return [];
       default:
         throw new Error("זמין רק באפליקציית שולחן העבודה");
     }
