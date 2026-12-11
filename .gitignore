@@ -1,0 +1,13 @@
+target/
+node_modules/
+dist/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+.env.*
+!.env.example
+artifacts/*
+!artifacts/README.md
+apps/desktop/src-tauri/gen/
+qa-evidence/tmp/

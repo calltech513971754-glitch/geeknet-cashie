@@ -1,0 +1,1189 @@
+//! SQLite store with migrations, idempotent ingest, canonical request matching,
+//! atomic budget reservations, managed-run state and audit log.
+//!
+//! Observations (raw reports from each source) are kept separate from canonical requests
+//! and from aggregated billing records, so the same request seen by several sources is
+//! counted once, and provider billing totals are used for reconciliation only.
+
+use crate::model::{Observation, RunState};
+use crate::pricing::{self, PriceEntry};
+use crate::usage::NormalizedUsage;
+use chrono::{DateTime, NaiveDate, Utc};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::str::FromStr;
+use std::time::Duration;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("database error: {0}")]
+    Db(#[from] rusqlite::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("invalid: {0}")]
+    Invalid(String),
+    #[error("budget exceeded: {0}")]
+    BudgetExceeded(String),
+    #[error("kill switch is active")]
+    KillSwitch,
+}
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+const MIGRATIONS: &[&str] = &[
+    // v1
+    r#"
+    CREATE TABLE accounts (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('subscription','api','admin','cli')),
+        display_name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'unverified',
+        key_ref TEXT,
+        key_fingerprint TEXT,
+        last_check_at TEXT,
+        last_check_detail TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE requests (
+        id TEXT PRIMARY KEY,
+        provider TEXT,
+        provider_request_id TEXT,
+        correlation_id TEXT,
+        channel TEXT,
+        machine TEXT,
+        os_user TEXT,
+        account_id TEXT,
+        project TEXT,
+        session_id TEXT,
+        agent TEXT,
+        parent_agent TEXT,
+        pid INTEGER,
+        model_requested TEXT,
+        model_reported TEXT,
+        model_displayed TEXT,
+        started_at TEXT,
+        ended_at TEXT,
+        latency_ms INTEGER,
+        status TEXT,
+        input_total INTEGER,
+        cache_read INTEGER,
+        cache_write INTEGER,
+        output_total INTEGER,
+        reasoning INTEGER,
+        cost_amount TEXT,
+        cost_currency TEXT,
+        cost_state TEXT NOT NULL DEFAULT 'unknown',
+        cost_source TEXT,
+        match_certainty TEXT NOT NULL,
+        destination_host TEXT,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        observation_count INTEGER NOT NULL DEFAULT 1,
+        demo INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX requests_provider_req ON requests(provider, provider_request_id) WHERE provider_request_id IS NOT NULL;
+    CREATE INDEX requests_time ON requests(first_seen_at);
+    CREATE TABLE observations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source TEXT NOT NULL,
+        source_event_id TEXT NOT NULL,
+        request_id TEXT NOT NULL REFERENCES requests(id),
+        payload TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        UNIQUE(source, source_event_id)
+    );
+    CREATE TABLE billing_records (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL,
+        account_id TEXT,
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        source TEXT NOT NULL,
+        imported_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX billing_unique ON billing_records(provider, COALESCE(account_id,''), period_start, period_end, source);
+    CREATE TABLE budgets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        scope_kind TEXT NOT NULL CHECK (scope_kind IN ('all','account','provider','model','machine','project','agent')),
+        scope_value TEXT,
+        period TEXT NOT NULL CHECK (period IN ('day','month')),
+        limit_amount TEXT NOT NULL,
+        currency TEXT NOT NULL DEFAULT 'USD',
+        thresholds TEXT NOT NULL DEFAULT '[50,80,100]',
+        hard_block INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE budget_reservations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        budget_id INTEGER NOT NULL REFERENCES budgets(id),
+        request_ref TEXT NOT NULL,
+        amount TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('reserved','reconciled','released')),
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        rule TEXT NOT NULL,
+        severity TEXT NOT NULL,
+        title TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        window_secs INTEGER,
+        threshold TEXT,
+        certainty TEXT,
+        suggested_action TEXT,
+        created_at TEXT NOT NULL,
+        acknowledged INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE managed_runs (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        provider TEXT,
+        project TEXT,
+        command TEXT NOT NULL,
+        pid INTEGER,
+        state TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL,
+        result TEXT NOT NULL,
+        detail TEXT
+    );
+    CREATE TABLE price_catalog (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL,
+        model_pattern TEXT NOT NULL,
+        effective_from TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        input_per_mtok TEXT,
+        cache_read_per_mtok TEXT,
+        cache_write_per_mtok TEXT,
+        output_per_mtok TEXT,
+        source TEXT NOT NULL,
+        manual INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(provider, model_pattern, effective_from)
+    );
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    "#,
+];
+
+pub struct Store {
+    conn: Connection,
+}
+
+fn now() -> String {
+    Utc::now().to_rfc3339()
+}
+
+fn dec_opt(s: Option<String>) -> Option<Decimal> {
+    s.and_then(|v| Decimal::from_str(&v).ok())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "request_id", rename_all = "snake_case")]
+pub enum IngestOutcome {
+    Duplicate,
+    New(String),
+    Merged(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequestRow {
+    pub id: String,
+    pub provider: Option<String>,
+    pub provider_request_id: Option<String>,
+    pub channel: Option<String>,
+    pub machine: Option<String>,
+    pub account_id: Option<String>,
+    pub project: Option<String>,
+    pub session_id: Option<String>,
+    pub agent: Option<String>,
+    pub model_requested: Option<String>,
+    pub model_reported: Option<String>,
+    pub model_displayed: Option<String>,
+    pub status: Option<String>,
+    pub usage: NormalizedUsage,
+    pub cost_amount: Option<String>,
+    pub cost_currency: Option<String>,
+    pub cost_state: String,
+    pub cost_source: Option<String>,
+    pub match_certainty: String,
+    pub destination_host: Option<String>,
+    pub first_seen_at: String,
+    pub last_seen_at: String,
+    pub observation_count: i64,
+    pub demo: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Filter {
+    pub provider: Option<String>,
+    pub machine: Option<String>,
+    pub project: Option<String>,
+    pub account_id: Option<String>,
+    pub model: Option<String>,
+    pub agent: Option<String>,
+    pub since: Option<String>,
+    pub until: Option<String>,
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProviderSummary {
+    pub provider: String,
+    pub requests: i64,
+    pub cost_known: Option<String>,
+    pub requests_without_cost: i64,
+    pub tokens_known: Option<i64>,
+    pub requests_without_tokens: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Summary {
+    pub since: String,
+    pub requests: i64,
+    /// Sum of known costs (estimates). None when no request had a cost.
+    pub cost_known: Option<String>,
+    pub requests_without_cost: i64,
+    pub tokens_known: Option<i64>,
+    pub requests_without_tokens: i64,
+    pub active_runs: i64,
+    pub open_alerts: i64,
+    pub by_provider: Vec<ProviderSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Budget {
+    pub id: i64,
+    pub name: String,
+    pub scope_kind: String,
+    pub scope_value: Option<String>,
+    pub period: String,
+    pub limit_amount: String,
+    pub currency: String,
+    pub thresholds: Vec<u32>,
+    pub hard_block: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BudgetStatus {
+    pub budget: Budget,
+    pub spent_known: String,
+    pub reserved: String,
+    pub requests_without_cost: i64,
+    pub percent: Option<f64>,
+    pub crossed_thresholds: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Account {
+    pub id: String,
+    pub provider: String,
+    pub kind: String,
+    pub display_name: String,
+    pub status: String,
+    pub key_ref: Option<String>,
+    pub key_fingerprint: Option<String>,
+    pub last_check_at: Option<String>,
+    pub last_check_detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ManagedRun {
+    pub id: String,
+    pub label: String,
+    pub provider: Option<String>,
+    pub project: Option<String>,
+    pub command: String,
+    pub pid: Option<i64>,
+    pub state: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlertRow {
+    pub id: i64,
+    pub rule: String,
+    pub severity: String,
+    pub title: String,
+    pub evidence: String,
+    pub window_secs: Option<i64>,
+    pub threshold: Option<String>,
+    pub certainty: Option<String>,
+    pub suggested_action: Option<String>,
+    pub created_at: String,
+    pub acknowledged: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditRow {
+    pub id: i64,
+    pub at: String,
+    pub actor: String,
+    pub action: String,
+    pub target: String,
+    pub result: String,
+    pub detail: Option<String>,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        let conn = Connection::open(path)?;
+        Self::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.pragma_update(None, "journal_mode", "WAL").ok();
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let mut s = Store { conn };
+        s.migrate()?;
+        Ok(s)
+    }
+
+    pub fn schema_version(&self) -> Result<i64> {
+        Ok(self.conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        let current = self.schema_version()? as usize;
+        if current > MIGRATIONS.len() {
+            return Err(StoreError::Invalid(format!(
+                "database schema v{current} is newer than this app (v{}); refusing to downgrade",
+                MIGRATIONS.len()
+            )));
+        }
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+            let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    pub fn integrity_ok(&self) -> Result<bool> {
+        let r: String = self.conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        Ok(r == "ok")
+    }
+
+    // ---------------------------------------------------------------- settings
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
+        Ok(())
+    }
+
+    pub fn kill_switch(&self) -> Result<bool> {
+        Ok(self.get_setting("kill_switch")?.as_deref() == Some("on"))
+    }
+
+    pub fn set_kill_switch(&self, on: bool, actor: &str) -> Result<()> {
+        self.set_setting("kill_switch", if on { "on" } else { "off" })?;
+        self.audit(actor, if on { "kill_switch_on" } else { "kill_switch_off" }, "all_managed", "ok", None)
+    }
+
+    // ---------------------------------------------------------------- audit
+
+    pub fn audit(&self, actor: &str, action: &str, target: &str, result: &str, detail: Option<&str>) -> Result<()> {
+        let detail = detail.map(crate::redact::redact);
+        self.conn.execute(
+            "INSERT INTO audit_log(at,actor,action,target,result,detail) VALUES(?1,?2,?3,?4,?5,?6)",
+            params![now(), actor, action, target, result, detail],
+        )?;
+        Ok(())
+    }
+
+    pub fn audit_log(&self, limit: u32) -> Result<Vec<AuditRow>> {
+        let mut st = self.conn.prepare("SELECT id,at,actor,action,target,result,detail FROM audit_log ORDER BY id DESC LIMIT ?1")?;
+        let rows = st.query_map([limit], |r| {
+            Ok(AuditRow { id: r.get(0)?, at: r.get(1)?, actor: r.get(2)?, action: r.get(3)?, target: r.get(4)?, result: r.get(5)?, detail: r.get(6)? })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ---------------------------------------------------------------- price catalog
+
+    pub fn upsert_price(&self, p: &PriceEntry) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO price_catalog(provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
+             ON CONFLICT(provider,model_pattern,effective_from) DO UPDATE SET currency=excluded.currency,input_per_mtok=excluded.input_per_mtok,
+               cache_read_per_mtok=excluded.cache_read_per_mtok,cache_write_per_mtok=excluded.cache_write_per_mtok,output_per_mtok=excluded.output_per_mtok,
+               source=excluded.source,manual=excluded.manual",
+            params![
+                p.provider,
+                p.model_pattern,
+                p.effective_from.to_string(),
+                p.currency,
+                p.input_per_mtok.map(|d| d.to_string()),
+                p.cache_read_per_mtok.map(|d| d.to_string()),
+                p.cache_write_per_mtok.map(|d| d.to_string()),
+                p.output_per_mtok.map(|d| d.to_string()),
+                p.source,
+                p.manual as i64
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn price_catalog(&self) -> Result<Vec<PriceEntry>> {
+        let mut st = self.conn.prepare(
+            "SELECT provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual FROM price_catalog",
+        )?;
+        let rows = st.query_map([], |r| {
+            let d: String = r.get(2)?;
+            Ok(PriceEntry {
+                provider: r.get(0)?,
+                model_pattern: r.get(1)?,
+                effective_from: NaiveDate::parse_from_str(&d, "%Y-%m-%d").unwrap_or(NaiveDate::MIN),
+                currency: r.get(3)?,
+                input_per_mtok: dec_opt(r.get(4)?),
+                cache_read_per_mtok: dec_opt(r.get(5)?),
+                cache_write_per_mtok: dec_opt(r.get(6)?),
+                output_per_mtok: dec_opt(r.get(7)?),
+                source: r.get(8)?,
+                manual: r.get::<_, i64>(9)? != 0,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ---------------------------------------------------------------- ingest
+
+    /// Idempotent ingest. Replays of the same (source, source_event_id) never change totals.
+    /// Observations are attached to an existing canonical request only by provider request id
+    /// or explicit correlation id; otherwise a new request is created (no guessing merges).
+    pub fn ingest(&mut self, obs: &Observation) -> Result<IngestOutcome> {
+        if obs.source.is_empty() || obs.source_event_id.is_empty() {
+            return Err(StoreError::Invalid("source and source_event_id are required".into()));
+        }
+        let catalog = self.price_catalog()?;
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let dup: Option<i64> = tx
+            .query_row("SELECT id FROM observations WHERE source=?1 AND source_event_id=?2", params![obs.source, obs.source_event_id], |r| r.get(0))
+            .optional()?;
+        if dup.is_some() {
+            return Ok(IngestOutcome::Duplicate);
+        }
+
+        let existing: Option<String> = match (&obs.provider, &obs.provider_request_id, &obs.correlation_id) {
+            (Some(p), Some(rid), _) => tx.query_row("SELECT id FROM requests WHERE provider=?1 AND provider_request_id=?2", params![p, rid], |r| r.get(0)).optional()?,
+            (_, _, Some(cid)) => tx.query_row("SELECT id FROM requests WHERE correlation_id=?1", params![cid], |r| r.get(0)).optional()?,
+            _ => None,
+        };
+        let ts = now();
+        let at_date = obs
+            .event_time
+            .as_deref()
+            .and_then(|t| DateTime::parse_from_rfc3339(t).ok())
+            .map(|d| d.date_naive())
+            .unwrap_or_else(|| Utc::now().date_naive());
+
+        let outcome = if let Some(id) = existing {
+            // merge
+            let (prev_usage, prev_model_rep, prev_cost_src, prev_cost): (NormalizedUsage, Option<String>, Option<String>, Option<String>) = tx.query_row(
+                "SELECT input_total,cache_read,cache_write,output_total,reasoning,model_reported,cost_source,cost_amount FROM requests WHERE id=?1",
+                [&id],
+                |r| {
+                    Ok((
+                        NormalizedUsage {
+                            input_total: r.get::<_, Option<i64>>(0)?.map(|v| v as u64),
+                            cache_read: r.get::<_, Option<i64>>(1)?.map(|v| v as u64),
+                            cache_write: r.get::<_, Option<i64>>(2)?.map(|v| v as u64),
+                            output_total: r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+                            reasoning: r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                        },
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
+            )?;
+            let usage = prev_usage.merge_max(&obs.usage);
+            let model_rep = prev_model_rep.or(obs.model_reported.clone());
+            let (cost, cur, state, src) = compute_cost(&catalog, obs, model_rep.as_deref(), at_date, &usage, prev_cost_src, prev_cost);
+            tx.execute(
+                "UPDATE requests SET
+                   correlation_id=COALESCE(correlation_id,?2), channel=COALESCE(channel,?3), machine=COALESCE(machine,?4), account_id=COALESCE(account_id,?5),
+                   project=COALESCE(project,?6), session_id=COALESCE(session_id,?7), agent=COALESCE(agent,?8), model_requested=COALESCE(model_requested,?9),
+                   model_reported=?10, model_displayed=COALESCE(model_displayed,?11), status=COALESCE(?12,status), latency_ms=COALESCE(latency_ms,?13),
+                   input_total=?14, cache_read=?15, cache_write=?16, output_total=?17, reasoning=?18,
+                   cost_amount=?19, cost_currency=?20, cost_state=?21, cost_source=?22, destination_host=COALESCE(destination_host,?23),
+                   last_seen_at=?24, observation_count=observation_count+1, ended_at=COALESCE(?25,ended_at)
+                 WHERE id=?1",
+                params![
+                    id,
+                    obs.correlation_id,
+                    obs.channel,
+                    obs.machine,
+                    obs.account_id,
+                    obs.project,
+                    obs.session_id,
+                    obs.agent,
+                    obs.model_requested,
+                    model_rep,
+                    obs.model_displayed,
+                    obs.status,
+                    obs.latency_ms.map(|v| v as i64),
+                    usage.input_total.map(|v| v as i64),
+                    usage.cache_read.map(|v| v as i64),
+                    usage.cache_write.map(|v| v as i64),
+                    usage.output_total.map(|v| v as i64),
+                    usage.reasoning.map(|v| v as i64),
+                    cost,
+                    cur,
+                    state,
+                    src,
+                    obs.destination_host,
+                    ts,
+                    obs.ended_at
+                ],
+            )?;
+            IngestOutcome::Merged(id)
+        } else {
+            let id = uuid::Uuid::new_v4().to_string();
+            let certainty = if obs.provider_request_id.is_some() || obs.correlation_id.is_some() { "exact" } else { "unmatched" };
+            let (cost, cur, state, src) = compute_cost(&catalog, obs, obs.model_reported.as_deref().or(obs.model_requested.as_deref()), at_date, &obs.usage, None, None);
+            tx.execute(
+                "INSERT INTO requests(id,provider,provider_request_id,correlation_id,channel,machine,os_user,account_id,project,session_id,agent,parent_agent,pid,
+                   model_requested,model_reported,model_displayed,started_at,ended_at,latency_ms,status,input_total,cache_read,cache_write,output_total,reasoning,
+                   cost_amount,cost_currency,cost_state,cost_source,match_certainty,destination_host,first_seen_at,last_seen_at,demo)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?32,?33)",
+                params![
+                    id,
+                    obs.provider,
+                    obs.provider_request_id,
+                    obs.correlation_id,
+                    obs.channel,
+                    obs.machine,
+                    obs.os_user,
+                    obs.account_id,
+                    obs.project,
+                    obs.session_id,
+                    obs.agent,
+                    obs.parent_agent,
+                    obs.pid,
+                    obs.model_requested,
+                    obs.model_reported,
+                    obs.model_displayed,
+                    obs.started_at,
+                    obs.ended_at,
+                    obs.latency_ms.map(|v| v as i64),
+                    obs.status,
+                    obs.usage.input_total.map(|v| v as i64),
+                    obs.usage.cache_read.map(|v| v as i64),
+                    obs.usage.cache_write.map(|v| v as i64),
+                    obs.usage.output_total.map(|v| v as i64),
+                    obs.usage.reasoning.map(|v| v as i64),
+                    cost,
+                    cur,
+                    state,
+                    src,
+                    certainty,
+                    obs.destination_host,
+                    obs.event_time.clone().unwrap_or_else(|| ts.clone()),
+                    obs.demo as i64
+                ],
+            )?;
+            IngestOutcome::New(id)
+        };
+        let rid = match &outcome {
+            IngestOutcome::New(i) | IngestOutcome::Merged(i) => i.clone(),
+            IngestOutcome::Duplicate => unreachable!(),
+        };
+        let mut payload = serde_json::to_value(obs)?;
+        if let Some(o) = payload.as_object_mut() {
+            o.remove("raw_usage");
+        }
+        tx.execute(
+            "INSERT INTO observations(source,source_event_id,request_id,payload,received_at) VALUES(?1,?2,?3,?4,?5)",
+            params![obs.source, obs.source_event_id, rid, crate::redact::redact(&payload.to_string()), ts],
+        )?;
+        tx.commit()?;
+        Ok(outcome)
+    }
+
+    pub fn observation_count(&self) -> Result<i64> {
+        Ok(self.conn.query_row("SELECT COUNT(*) FROM observations", [], |r| r.get(0))?)
+    }
+
+    pub fn import_billing(&self, provider: &str, account_id: Option<&str>, start: &str, end: &str, amount: Decimal, currency: &str, source: &str) -> Result<bool> {
+        let n = self.conn.execute(
+            "INSERT OR IGNORE INTO billing_records(provider,account_id,period_start,period_end,amount,currency,source,imported_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![provider, account_id, start, end, amount.to_string(), currency, source, now()],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Reconciliation: provider-reported total vs. sum of per-request estimates for a period.
+    /// The two are compared, never added together.
+    pub fn reconcile(&self, provider: &str, start: &str, end: &str) -> Result<serde_json::Value> {
+        let billed: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT amount FROM billing_records WHERE provider=?1 AND period_start=?2 AND period_end=?3 ORDER BY imported_at DESC LIMIT 1",
+                params![provider, start, end],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let mut st = self.conn.prepare("SELECT cost_amount FROM requests WHERE provider=?1 AND first_seen_at>=?2 AND first_seen_at<?3")?;
+        let mut sum = Decimal::ZERO;
+        let mut missing = 0i64;
+        for c in st.query_map(params![provider, start, end], |r| r.get::<_, Option<String>>(0))? {
+            match dec_opt(c?) {
+                Some(d) => sum += d,
+                None => missing += 1,
+            }
+        }
+        Ok(serde_json::json!({
+            "provider": provider,
+            "billed": billed,
+            "estimated_from_requests": sum.to_string(),
+            "requests_without_cost": missing,
+            "difference": billed.as_deref().and_then(|b| Decimal::from_str(b).ok()).map(|b| (b - sum).to_string()),
+        }))
+    }
+
+    // ---------------------------------------------------------------- queries
+
+    pub fn list_requests(&self, f: &Filter) -> Result<Vec<RequestRow>> {
+        let mut sql = String::from(
+            "SELECT id,provider,provider_request_id,channel,machine,account_id,project,session_id,agent,model_requested,model_reported,model_displayed,status,
+                    input_total,cache_read,cache_write,output_total,reasoning,cost_amount,cost_currency,cost_state,cost_source,match_certainty,destination_host,
+                    first_seen_at,last_seen_at,observation_count,demo FROM requests WHERE 1=1",
+        );
+        let mut args: Vec<String> = vec![];
+        let mut push = |cond: &str, v: &Option<String>| {
+            if let Some(v) = v {
+                args.push(v.clone());
+                sql.push_str(&format!(" AND {cond} ?{}", args.len()));
+            }
+        };
+        push("provider =", &f.provider);
+        push("machine =", &f.machine);
+        push("project =", &f.project);
+        push("account_id =", &f.account_id);
+        push("COALESCE(model_reported, model_requested, model_displayed) =", &f.model);
+        push("agent =", &f.agent);
+        push("first_seen_at >=", &f.since);
+        push("first_seen_at <", &f.until);
+        sql.push_str(&format!(" ORDER BY first_seen_at DESC LIMIT {} OFFSET {}", f.limit.unwrap_or(200).min(1000), f.offset.unwrap_or(0)));
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            let g = |i: usize| -> rusqlite::Result<Option<u64>> { Ok(r.get::<_, Option<i64>>(i)?.map(|v| v as u64)) };
+            Ok(RequestRow {
+                id: r.get(0)?,
+                provider: r.get(1)?,
+                provider_request_id: r.get(2)?,
+                channel: r.get(3)?,
+                machine: r.get(4)?,
+                account_id: r.get(5)?,
+                project: r.get(6)?,
+                session_id: r.get(7)?,
+                agent: r.get(8)?,
+                model_requested: r.get(9)?,
+                model_reported: r.get(10)?,
+                model_displayed: r.get(11)?,
+                status: r.get(12)?,
+                usage: NormalizedUsage { input_total: g(13)?, cache_read: g(14)?, cache_write: g(15)?, output_total: g(16)?, reasoning: g(17)? },
+                cost_amount: r.get(18)?,
+                cost_currency: r.get(19)?,
+                cost_state: r.get(20)?,
+                cost_source: r.get(21)?,
+                match_certainty: r.get(22)?,
+                destination_host: r.get(23)?,
+                first_seen_at: r.get(24)?,
+                last_seen_at: r.get(25)?,
+                observation_count: r.get(26)?,
+                demo: r.get::<_, i64>(27)? != 0,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Dashboard summary. Reading it never creates or counts anything.
+    pub fn summary(&self, since: &str) -> Result<Summary> {
+        let mut by: std::collections::BTreeMap<String, ProviderSummary> = Default::default();
+        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1")?;
+        let mut total = Summary { since: since.into(), ..Default::default() };
+        let mut cost_sum: Option<Decimal> = None;
+        let mut tok_sum: Option<i64> = None;
+        let mut pcost: std::collections::HashMap<String, Option<Decimal>> = Default::default();
+        let mut ptok: std::collections::HashMap<String, Option<i64>> = Default::default();
+        for row in st.query_map([since], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<i64>>(3)?)))? {
+            let (p, c, i, o) = row?;
+            let e = by.entry(p.clone()).or_insert_with(|| ProviderSummary { provider: p.clone(), ..Default::default() });
+            e.requests += 1;
+            total.requests += 1;
+            match dec_opt(c) {
+                Some(d) => {
+                    cost_sum = Some(cost_sum.unwrap_or_default() + d);
+                    let pc = pcost.entry(p.clone()).or_default();
+                    *pc = Some(pc.unwrap_or_default() + d);
+                }
+                None => {
+                    e.requests_without_cost += 1;
+                    total.requests_without_cost += 1;
+                }
+            }
+            match (i, o) {
+                (Some(i), Some(o)) => {
+                    tok_sum = Some(tok_sum.unwrap_or(0) + i + o);
+                    let pt = ptok.entry(p.clone()).or_default();
+                    *pt = Some(pt.unwrap_or(0) + i + o);
+                }
+                _ => {
+                    e.requests_without_tokens += 1;
+                    total.requests_without_tokens += 1;
+                }
+            }
+        }
+        for (p, e) in by.iter_mut() {
+            e.cost_known = pcost.get(p).copied().flatten().map(|d| d.round_dp(4).to_string());
+            e.tokens_known = ptok.get(p).copied().flatten();
+        }
+        total.cost_known = cost_sum.map(|d| d.round_dp(4).to_string());
+        total.tokens_known = tok_sum;
+        total.by_provider = by.into_values().collect();
+        total.active_runs = self.conn.query_row("SELECT COUNT(*) FROM managed_runs WHERE state IN ('running','stop_requested')", [], |r| r.get(0))?;
+        total.open_alerts = self.conn.query_row("SELECT COUNT(*) FROM alerts WHERE acknowledged=0", [], |r| r.get(0))?;
+        Ok(total)
+    }
+
+    // ---------------------------------------------------------------- accounts
+
+    pub fn add_account(&self, provider: &str, kind: &str, display_name: &str) -> Result<Account> {
+        if crate::model::Provider::parse(provider).is_none() {
+            return Err(StoreError::Invalid(format!("unknown provider {provider}")));
+        }
+        let name = display_name.trim();
+        if name.is_empty() {
+            return Err(StoreError::Invalid("display name required".into()));
+        }
+        let id = uuid::Uuid::new_v4().to_string();
+        self.conn.execute(
+            "INSERT INTO accounts(id,provider,kind,display_name,status,created_at) VALUES(?1,?2,?3,?4,'unverified',?5)",
+            params![id, provider, kind, name, now()],
+        )?;
+        self.audit("user", "account_add", &id, "ok", Some(&format!("{provider}/{kind}")))?;
+        self.get_account(&id)?.ok_or_else(|| StoreError::Invalid("account vanished".into()))
+    }
+
+    pub fn get_account(&self, id: &str) -> Result<Option<Account>> {
+        Ok(self
+            .conn
+            .query_row("SELECT id,provider,kind,display_name,status,key_ref,key_fingerprint,last_check_at,last_check_detail FROM accounts WHERE id=?1", [id], row_account)
+            .optional()?)
+    }
+
+    pub fn list_accounts(&self) -> Result<Vec<Account>> {
+        let mut st = self.conn.prepare("SELECT id,provider,kind,display_name,status,key_ref,key_fingerprint,last_check_at,last_check_detail FROM accounts ORDER BY provider, display_name")?;
+        let rows = st.query_map([], row_account)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn set_account_key_ref(&self, id: &str, key_ref: Option<&str>, fingerprint: Option<&str>) -> Result<()> {
+        self.conn.execute("UPDATE accounts SET key_ref=?2, key_fingerprint=?3, status='unverified' WHERE id=?1", params![id, key_ref, fingerprint])?;
+        Ok(())
+    }
+
+    /// Only a real check may set `connected`.
+    pub fn set_account_status(&self, id: &str, status: &str, detail: &str) -> Result<()> {
+        const OK: &[&str] = &["unverified", "connected", "disconnected", "missing_permission", "delayed", "reauth_required", "error"];
+        if !OK.contains(&status) {
+            return Err(StoreError::Invalid(format!("bad status {status}")));
+        }
+        self.conn.execute(
+            "UPDATE accounts SET status=?2, last_check_at=?3, last_check_detail=?4 WHERE id=?1",
+            params![id, status, now(), crate::redact::redact(detail)],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_account(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM accounts WHERE id=?1", [id])?;
+        self.audit("user", "account_delete", id, "ok", None)
+    }
+
+    // ---------------------------------------------------------------- budgets
+
+    pub fn add_budget(&self, b: &Budget) -> Result<i64> {
+        Decimal::from_str(&b.limit_amount).map_err(|_| StoreError::Invalid("limit must be a decimal".into()))?;
+        self.conn.execute(
+            "INSERT INTO budgets(name,scope_kind,scope_value,period,limit_amount,currency,thresholds,hard_block,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![b.name, b.scope_kind, b.scope_value, b.period, b.limit_amount, b.currency, serde_json::to_string(&b.thresholds)?, b.hard_block as i64, now()],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        self.audit("user", "budget_add", &id.to_string(), "ok", Some(&b.name))?;
+        Ok(id)
+    }
+
+    pub fn list_budgets(&self) -> Result<Vec<Budget>> {
+        let mut st = self.conn.prepare("SELECT id,name,scope_kind,scope_value,period,limit_amount,currency,thresholds,hard_block FROM budgets ORDER BY id")?;
+        let rows = st.query_map([], |r| {
+            let th: String = r.get(7)?;
+            Ok(Budget {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                scope_kind: r.get(2)?,
+                scope_value: r.get(3)?,
+                period: r.get(4)?,
+                limit_amount: r.get(5)?,
+                currency: r.get(6)?,
+                thresholds: serde_json::from_str(&th).unwrap_or_default(),
+                hard_block: r.get::<_, i64>(8)? != 0,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn delete_budget(&self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM budget_reservations WHERE budget_id=?1", [id])?;
+        self.conn.execute("DELETE FROM budgets WHERE id=?1", [id])?;
+        self.audit("user", "budget_delete", &id.to_string(), "ok", None)
+    }
+
+    fn period_start(period: &str, at: DateTime<Utc>) -> String {
+        let d = at.date_naive();
+        let start = if period == "month" { NaiveDate::from_ymd_opt(d.year(), d.month(), 1).unwrap() } else { d };
+        format!("{}T00:00:00+00:00", start)
+    }
+
+    fn spent_in(conn: &Connection, b: &Budget, since: &str) -> Result<(Decimal, i64)> {
+        let col = match b.scope_kind.as_str() {
+            "all" => None,
+            "account" => Some("account_id"),
+            "provider" => Some("provider"),
+            "model" => Some("COALESCE(model_reported, model_requested)"),
+            "machine" => Some("machine"),
+            "project" => Some("project"),
+            "agent" => Some("agent"),
+            other => return Err(StoreError::Invalid(format!("scope {other}"))),
+        };
+        let sql = match col {
+            None => "SELECT cost_amount, cost_currency FROM requests WHERE first_seen_at >= ?1".to_string(),
+            Some(c) => format!("SELECT cost_amount, cost_currency FROM requests WHERE first_seen_at >= ?1 AND {c} = ?2"),
+        };
+        let mut st = conn.prepare(&sql)?;
+        let mut sum = Decimal::ZERO;
+        let mut missing = 0;
+        let map = |r: &rusqlite::Row| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?));
+        let rows: Vec<_> = match col {
+            None => st.query_map([since], map)?.collect::<std::result::Result<_, _>>()?,
+            Some(_) => st.query_map(params![since, b.scope_value.clone().unwrap_or_default()], map)?.collect::<std::result::Result<_, _>>()?,
+        };
+        for (amt, cur) in rows {
+            match (dec_opt(amt), cur) {
+                // never mix currencies without conversion
+                (Some(d), Some(c)) if c == b.currency => sum += d,
+                _ => missing += 1,
+            }
+        }
+        Ok((sum, missing))
+    }
+
+    fn reserved_for(conn: &Connection, budget_id: i64) -> Result<Decimal> {
+        let mut st = conn.prepare("SELECT amount FROM budget_reservations WHERE budget_id=?1 AND state='reserved'")?;
+        let mut sum = Decimal::ZERO;
+        for a in st.query_map([budget_id], |r| r.get::<_, String>(0))? {
+            sum += Decimal::from_str(&a?).unwrap_or_default();
+        }
+        Ok(sum)
+    }
+
+    pub fn budget_status(&self) -> Result<Vec<BudgetStatus>> {
+        let mut out = vec![];
+        for b in self.list_budgets()? {
+            let since = Self::period_start(&b.period, Utc::now());
+            let (spent, missing) = Self::spent_in(&self.conn, &b, &since)?;
+            let reserved = Self::reserved_for(&self.conn, b.id)?;
+            let limit = Decimal::from_str(&b.limit_amount).unwrap_or_default();
+            let pct = if limit > Decimal::ZERO { Some(((spent + reserved) / limit * Decimal::from(100)).round_dp(1).to_string().parse::<f64>().unwrap_or(0.0)) } else { None };
+            let crossed = b.thresholds.iter().copied().filter(|t| pct.map(|p| p >= *t as f64).unwrap_or(false)).collect();
+            out.push(BudgetStatus { budget: b, spent_known: spent.to_string(), reserved: reserved.to_string(), requests_without_cost: missing, percent: pct, crossed_thresholds: crossed });
+        }
+        Ok(out)
+    }
+
+    /// Atomic pre-flight reservation for requests that pass through managed control.
+    /// Uses an IMMEDIATE transaction so concurrent reservations serialize on the write lock.
+    pub fn reserve(&mut self, budget_id: i64, request_ref: &str, amount: Decimal) -> Result<i64> {
+        if self.kill_switch()? {
+            return Err(StoreError::KillSwitch);
+        }
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let b = {
+            let mut st = tx.prepare("SELECT id,name,scope_kind,scope_value,period,limit_amount,currency,thresholds,hard_block FROM budgets WHERE id=?1")?;
+            st.query_row([budget_id], |r| {
+                Ok(Budget {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    scope_kind: r.get(2)?,
+                    scope_value: r.get(3)?,
+                    period: r.get(4)?,
+                    limit_amount: r.get(5)?,
+                    currency: r.get(6)?,
+                    thresholds: vec![],
+                    hard_block: r.get::<_, i64>(8)? != 0,
+                })
+            })?
+        };
+        let since = Self::period_start(&b.period, Utc::now());
+        let (spent, _) = Self::spent_in(&tx, &b, &since)?;
+        let reserved = Self::reserved_for(&tx, b.id)?;
+        let limit = Decimal::from_str(&b.limit_amount).unwrap_or_default();
+        if b.hard_block && spent + reserved + amount > limit {
+            drop(tx);
+            self.audit("system", "budget_block", &budget_id.to_string(), "blocked", Some(&format!("spent={spent} reserved={reserved} ask={amount} limit={limit}")))?;
+            return Err(StoreError::BudgetExceeded(format!("{} {}", b.name, limit)));
+        }
+        tx.execute(
+            "INSERT INTO budget_reservations(budget_id,request_ref,amount,state,created_at) VALUES(?1,?2,?3,'reserved',?4)",
+            params![budget_id, request_ref, amount.to_string(), now()],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// After the response: the real cost is in `requests`; drop the reservation.
+    pub fn settle_reservation(&self, reservation_id: i64, reconciled: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE budget_reservations SET state=?2 WHERE id=?1 AND state='reserved'",
+            params![reservation_id, if reconciled { "reconciled" } else { "released" }],
+        )?;
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- alerts
+
+    pub fn add_alert(&self, a: &crate::anomaly::AnomalyAlert) -> Result<i64> {
+        // de-duplicate the same rule while an unacknowledged alert is open
+        let open: Option<i64> = self.conn.query_row("SELECT id FROM alerts WHERE rule=?1 AND acknowledged=0", [&a.rule], |r| r.get(0)).optional()?;
+        if let Some(id) = open {
+            self.conn.execute("UPDATE alerts SET evidence=?2, created_at=?3 WHERE id=?1", params![id, a.evidence, now()])?;
+            return Ok(id);
+        }
+        self.conn.execute(
+            "INSERT INTO alerts(rule,severity,title,evidence,window_secs,threshold,certainty,suggested_action,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![a.rule, a.severity, a.title_he, a.evidence, a.window_secs, a.threshold, a.certainty, a.suggested_action_he, now()],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_alerts(&self, include_ack: bool) -> Result<Vec<AlertRow>> {
+        let sql = if include_ack {
+            "SELECT id,rule,severity,title,evidence,window_secs,threshold,certainty,suggested_action,created_at,acknowledged FROM alerts ORDER BY id DESC LIMIT 500"
+        } else {
+            "SELECT id,rule,severity,title,evidence,window_secs,threshold,certainty,suggested_action,created_at,acknowledged FROM alerts WHERE acknowledged=0 ORDER BY id DESC"
+        };
+        let mut st = self.conn.prepare(sql)?;
+        let rows = st.query_map([], |r| {
+            Ok(AlertRow {
+                id: r.get(0)?,
+                rule: r.get(1)?,
+                severity: r.get(2)?,
+                title: r.get(3)?,
+                evidence: r.get(4)?,
+                window_secs: r.get(5)?,
+                threshold: r.get(6)?,
+                certainty: r.get(7)?,
+                suggested_action: r.get(8)?,
+                created_at: r.get(9)?,
+                acknowledged: r.get::<_, i64>(10)? != 0,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn ack_alert(&self, id: i64) -> Result<()> {
+        self.conn.execute("UPDATE alerts SET acknowledged=1 WHERE id=?1", [id])?;
+        Ok(())
+    }
+
+    /// Facts for the anomaly engine over the last `secs` seconds.
+    pub fn recent_facts(&self, secs: i64) -> Result<Vec<crate::anomaly::ReqFact>> {
+        let since = (Utc::now() - chrono::Duration::seconds(secs)).to_rfc3339();
+        let mut st = self.conn.prepare("SELECT first_seen_at, session_id, status, input_total, cache_read, COALESCE(provider,'')||'|'||COALESCE(model_reported,model_requested,'')||'|'||COALESCE(input_total,'') FROM requests WHERE first_seen_at >= ?1")?;
+        let rows = st.query_map([since], |r| {
+            let ts: String = r.get(0)?;
+            Ok(crate::anomaly::ReqFact {
+                ts: DateTime::parse_from_rfc3339(&ts).map(|d| d.timestamp()).unwrap_or(0),
+                session: r.get(1)?,
+                status: r.get(2)?,
+                input_total: r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
+                cache_read: r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                fingerprint: Some(crate::redact::key_fingerprint(&r.get::<_, String>(5)?)),
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    // ---------------------------------------------------------------- managed runs
+
+    pub fn create_run(&self, id: &str, label: &str, provider: Option<&str>, project: Option<&str>, command: &str, pid: Option<u32>) -> Result<()> {
+        if self.kill_switch()? {
+            return Err(StoreError::KillSwitch);
+        }
+        let t = now();
+        self.conn.execute(
+            "INSERT INTO managed_runs(id,label,provider,project,command,pid,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,'running',?7,?7)",
+            params![id, label, provider, project, crate::redact::redact(command), pid, t],
+        )?;
+        self.audit("user", "run_start", id, "ok", Some(label))
+    }
+
+    pub fn transition_run(&self, id: &str, next: RunState, actor: &str) -> Result<RunState> {
+        let cur: String = self.conn.query_row("SELECT state FROM managed_runs WHERE id=?1", [id], |r| r.get(0))?;
+        let cur = RunState::parse(&cur);
+        if cur == next {
+            return Ok(cur);
+        }
+        if !cur.can_transition_to(next) {
+            self.audit(actor, "run_transition", id, "rejected", Some(&format!("{} -> {}", cur.as_str(), next.as_str())))?;
+            return Err(StoreError::Invalid(format!("cannot go from {} to {}", cur.as_str(), next.as_str())));
+        }
+        self.conn.execute("UPDATE managed_runs SET state=?2, updated_at=?3 WHERE id=?1", params![id, next.as_str(), now()])?;
+        self.audit(actor, "run_transition", id, next.as_str(), Some(&format!("{} -> {}", cur.as_str(), next.as_str())))?;
+        Ok(next)
+    }
+
+    pub fn list_runs(&self) -> Result<Vec<ManagedRun>> {
+        let mut st = self.conn.prepare("SELECT id,label,provider,project,command,pid,state,created_at,updated_at FROM managed_runs ORDER BY created_at DESC LIMIT 500")?;
+        let rows = st.query_map([], |r| {
+            Ok(ManagedRun {
+                id: r.get(0)?,
+                label: r.get(1)?,
+                provider: r.get(2)?,
+                project: r.get(3)?,
+                command: r.get(4)?,
+                pid: r.get(5)?,
+                state: r.get(6)?,
+                created_at: r.get(7)?,
+                updated_at: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// After a crash/restart, runs we believed were running are no longer owned by us.
+    /// Mark them unknown; never restart them.
+    pub fn recover_after_restart(&self) -> Result<usize> {
+        let n = self.conn.execute("UPDATE managed_runs SET state='unknown', updated_at=?1 WHERE state IN ('running','stop_requested')", [now()])?;
+        if n > 0 {
+            self.audit("system", "recover_after_restart", "managed_runs", "marked_unknown", Some(&n.to_string()))?;
+        }
+        Ok(n)
+    }
+
+    // ---------------------------------------------------------------- retention / backup
+
+    pub fn purge_older_than(&self, cutoff_rfc3339: &str) -> Result<usize> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM observations WHERE request_id IN (SELECT id FROM requests WHERE first_seen_at < ?1)", [cutoff_rfc3339])?;
+        let n = tx.execute("DELETE FROM requests WHERE first_seen_at < ?1", [cutoff_rfc3339])?;
+        tx.commit()?;
+        self.audit("user", "purge", cutoff_rfc3339, "ok", Some(&n.to_string()))?;
+        Ok(n)
+    }
+
+    /// Consistent online backup (VACUUM INTO). Credentials are never in the DB (OS keychain only).
+    pub fn backup_to(&self, path: &Path) -> Result<()> {
+        if path.exists() {
+            return Err(StoreError::Invalid("backup target exists".into()));
+        }
+        self.conn.execute("VACUUM INTO ?1", [path.to_string_lossy()])?;
+        Ok(())
+    }
+}
+
+fn row_account(r: &rusqlite::Row) -> rusqlite::Result<Account> {
+    Ok(Account {
+        id: r.get(0)?,
+        provider: r.get(1)?,
+        kind: r.get(2)?,
+        display_name: r.get(3)?,
+        status: r.get(4)?,
+        key_ref: r.get(5)?,
+        key_fingerprint: r.get(6)?,
+        last_check_at: r.get(7)?,
+        last_check_detail: r.get(8)?,
+    })
+}
+
+use chrono::Datelike;
+
+/// Cost for a request. Priority: keep an earlier source cost; else a source-reported cost
+/// (e.g. Claude Code's own `cost_usd`, which is itself an estimate); else the price catalog.
+fn compute_cost(
+    catalog: &[PriceEntry],
+    obs: &Observation,
+    model: Option<&str>,
+    at: NaiveDate,
+    usage: &NormalizedUsage,
+    prev_src: Option<String>,
+    prev_cost: Option<String>,
+) -> (Option<String>, Option<String>, &'static str, Option<String>) {
+    if let Some(c) = obs.source_cost_usd.as_deref().and_then(|c| Decimal::from_str(c).ok()) {
+        // A later report from the same source with a larger cumulative cost wins; never sum.
+        let best = match prev_cost.as_deref().and_then(|p| Decimal::from_str(p).ok()) {
+            Some(p) if prev_src.as_deref() == Some(obs.source.as_str()) && p > c => p,
+            _ => c,
+        };
+        return (Some(best.to_string()), Some("USD".into()), "estimate", Some(format!("source:{}", obs.source)));
+    }
+    if let (Some(p), Some(src)) = (prev_cost.clone(), prev_src.clone()) {
+        if src.starts_with("source:") {
+            return (Some(p), Some("USD".into()), "estimate", Some(src));
+        }
+    }
+    match obs.provider.as_deref() {
+        Some(provider) => match pricing::estimate(catalog, provider, model, at, usage) {
+            Ok(e) => (Some(e.amount.to_string()), Some(e.currency), "estimate", Some(format!("catalog:{}@{}", e.price_source, e.price_effective_from))),
+            Err(_) => (None, None, "unknown", None),
+        },
+        None => (None, None, "unknown", None),
+    }
+}
+
+/// Converts cumulative counters (OTel cumulative sums) into deltas, handling resets.
+#[derive(Default)]
+pub struct CumulativeTracker {
+    last: std::collections::HashMap<String, u64>,
+}
+
+impl CumulativeTracker {
+    /// Returns the delta to add. A value lower than the previous one is a counter reset
+    /// (process restart): the new value itself is the delta. Equal value (replay) gives 0.
+    pub fn delta(&mut self, series: &str, value: u64) -> u64 {
+        let d = match self.last.get(series) {
+            Some(&prev) if value >= prev => value - prev,
+            _ => value,
+        };
+        self.last.insert(series.to_string(), value);
+        d
+    }
+}

@@ -1,0 +1,232 @@
+use geeknet_core::model::{Observation, RunState};
+use geeknet_core::pricing::PriceEntry;
+use geeknet_core::store::{Budget, CumulativeTracker, Filter, IngestOutcome, Store, StoreError};
+use geeknet_core::usage::{from_anthropic, from_openai_chat};
+use rust_decimal_macros::dec;
+use serde_json::json;
+use std::sync::{Arc, Barrier};
+
+fn obs(source: &str, ev: &str, rid: Option<&str>) -> Observation {
+    Observation {
+        source: source.into(),
+        source_event_id: ev.into(),
+        provider: Some("openai".into()),
+        provider_request_id: rid.map(Into::into),
+        model_reported: Some("gpt-x".into()),
+        usage: from_openai_chat(&json!({"prompt_tokens": 100, "completion_tokens": 10})),
+        ..Default::default()
+    }
+}
+
+fn price() -> PriceEntry {
+    PriceEntry {
+        provider: "openai".into(),
+        model_pattern: "gpt-x".into(),
+        effective_from: "2020-01-01".parse().unwrap(),
+        currency: "USD".into(),
+        input_per_mtok: Some(dec!(1)),
+        cache_read_per_mtok: Some(dec!(0.1)),
+        cache_write_per_mtok: None,
+        output_per_mtok: Some(dec!(4)),
+        source: "fixture".into(),
+        manual: true,
+    }
+}
+
+#[test]
+fn replay_is_idempotent_and_cross_source_merges_once() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.upsert_price(&price()).unwrap();
+    let a = s.ingest(&obs("gateway", "e1", Some("req_1"))).unwrap();
+    assert!(matches!(a, IngestOutcome::New(_)));
+    assert_eq!(s.ingest(&obs("gateway", "e1", Some("req_1"))).unwrap(), IngestOutcome::Duplicate);
+    // same request seen by telemetry -> merged, not a second request
+    assert!(matches!(s.ingest(&obs("telemetry", "t9", Some("req_1"))).unwrap(), IngestOutcome::Merged(_)));
+    let rows = s.list_requests(&Filter::default()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].observation_count, 2);
+    let sum = s.summary("2000-01-01").unwrap();
+    assert_eq!(sum.requests, 1);
+    assert_eq!(sum.tokens_known, Some(110));
+    // 100*1/1e6 + 10*4/1e6 = 0.00014
+    assert_eq!(sum.cost_known.as_deref(), Some("0.0001"));
+    assert_eq!(rows[0].cost_amount.as_deref(), Some("0.00014"));
+}
+
+#[test]
+fn no_id_means_no_guess_merge_and_unknown_cost_is_not_zero() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.ingest(&obs("ext", "1", None)).unwrap();
+    s.ingest(&obs("ext", "2", None)).unwrap();
+    let rows = s.list_requests(&Filter::default()).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|r| r.match_certainty == "unmatched"));
+    // no price in catalog -> unknown, not zero
+    assert!(rows.iter().all(|r| r.cost_amount.is_none() && r.cost_state == "unknown"));
+    let sum = s.summary("2000-01-01").unwrap();
+    assert_eq!(sum.cost_known, None);
+    assert_eq!(sum.requests_without_cost, 2);
+}
+
+#[test]
+fn streaming_cumulative_frames_count_once() {
+    let mut s = Store::open_in_memory().unwrap();
+    for (i, out) in [5u64, 20, 42].iter().enumerate() {
+        let mut o = obs("gateway", &format!("frame{i}"), Some("req_stream"));
+        o.usage = from_openai_chat(&json!({"prompt_tokens": 100, "completion_tokens": out}));
+        s.ingest(&o).unwrap();
+    }
+    let sum = s.summary("2000-01-01").unwrap();
+    assert_eq!(sum.requests, 1);
+    assert_eq!(sum.tokens_known, Some(142));
+}
+
+#[test]
+fn claude_code_source_cost_is_estimate_and_not_summed() {
+    let mut s = Store::open_in_memory().unwrap();
+    let mut o = Observation {
+        source: "claude_code_otel".into(),
+        source_event_id: "a".into(),
+        provider: Some("anthropic".into()),
+        provider_request_id: Some("req_cc".into()),
+        model_reported: Some("claude-sonnet-x".into()),
+        usage: from_anthropic(&json!({"input_tokens": 10, "cache_read_input_tokens": 90, "output_tokens": 5})),
+        source_cost_usd: Some("0.0123".into()),
+        ..Default::default()
+    };
+    s.ingest(&o).unwrap();
+    o.source_event_id = "b".into();
+    s.ingest(&o).unwrap();
+    let r = &s.list_requests(&Filter::default()).unwrap()[0];
+    assert_eq!(r.cost_amount.as_deref(), Some("0.0123"));
+    assert_eq!(r.cost_state, "estimate");
+    assert_eq!(r.usage.input_total, Some(100));
+}
+
+#[test]
+fn reconciliation_compares_not_adds() {
+    let mut s = Store::open_in_memory().unwrap();
+    s.upsert_price(&price()).unwrap();
+    s.ingest(&obs("g", "1", Some("r1"))).unwrap();
+    s.import_billing("openai", None, "2000-01-01", "2999-01-01", dec!(1.5), "USD", "org_costs").unwrap();
+    assert!(!s.import_billing("openai", None, "2000-01-01", "2999-01-01", dec!(1.5), "USD", "org_costs").unwrap());
+    let r = s.reconcile("openai", "2000-01-01", "2999-01-01").unwrap();
+    assert_eq!(r["billed"], "1.5");
+    assert_eq!(r["estimated_from_requests"], "0.00014");
+    // dashboard total is not inflated by billing records
+    assert_eq!(s.summary("2000-01-01").unwrap().requests, 1);
+}
+
+#[test]
+fn concurrent_reservations_cannot_overspend() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite");
+    let s = Store::open(&path).unwrap();
+    let id = s
+        .add_budget(&Budget { id: 0, name: "daily".into(), scope_kind: "all".into(), scope_value: None, period: "day".into(), limit_amount: "10".into(), currency: "USD".into(), thresholds: vec![50, 80, 100], hard_block: true })
+        .unwrap();
+    drop(s);
+    let n = 16;
+    let barrier = Arc::new(Barrier::new(n));
+    let handles: Vec<_> = (0..n)
+        .map(|i| {
+            let p = path.clone();
+            let b = barrier.clone();
+            std::thread::spawn(move || {
+                let mut s = Store::open(&p).unwrap();
+                b.wait();
+                s.reserve(id, &format!("r{i}"), dec!(1)).is_ok()
+            })
+        })
+        .collect();
+    let ok = handles.into_iter().map(|h| h.join().unwrap()).filter(|x| *x).count();
+    assert_eq!(ok, 10, "exactly the budget's worth of reservations should pass");
+    let s = Store::open(&path).unwrap();
+    let st = &s.budget_status().unwrap()[0];
+    assert_eq!(st.reserved, "10");
+    assert_eq!(st.crossed_thresholds, vec![50, 80, 100]);
+    assert!(s.audit_log(100).unwrap().iter().any(|a| a.action == "budget_block"));
+}
+
+#[test]
+fn soft_budget_never_blocks_by_default_and_kill_switch_blocks() {
+    let mut s = Store::open_in_memory().unwrap();
+    let id = s
+        .add_budget(&Budget { id: 0, name: "m".into(), scope_kind: "provider".into(), scope_value: Some("openai".into()), period: "month".into(), limit_amount: "1".into(), currency: "USD".into(), thresholds: vec![50], hard_block: false })
+        .unwrap();
+    assert!(s.reserve(id, "a", dec!(5)).is_ok());
+    s.set_kill_switch(true, "user").unwrap();
+    assert!(matches!(s.reserve(id, "b", dec!(1)), Err(StoreError::KillSwitch)));
+    assert!(matches!(s.create_run("x", "l", None, None, "cmd", None), Err(StoreError::KillSwitch)));
+}
+
+#[test]
+fn run_state_machine_and_restart_recovery() {
+    let s = Store::open_in_memory().unwrap();
+    s.create_run("r1", "claude code", Some("anthropic"), Some("p"), "claude --key sk-ant-api03-AAAAAAAAAAAAAAAAA", Some(42)).unwrap();
+    assert!(!s.list_runs().unwrap()[0].command.contains("sk-ant-api03"));
+    s.transition_run("r1", RunState::StopRequested, "user").unwrap();
+    s.transition_run("r1", RunState::CancelledLocally, "system").unwrap();
+    assert!(s.transition_run("r1", RunState::Running, "system").is_err(), "a stopped run must not be restarted");
+    s.create_run("r2", "x", None, None, "y", None).unwrap();
+    assert_eq!(s.recover_after_restart().unwrap(), 1);
+    assert_eq!(s.list_runs().unwrap().iter().find(|r| r.id == "r2").unwrap().state, "unknown");
+}
+
+#[test]
+fn accounts_start_unverified() {
+    let s = Store::open_in_memory().unwrap();
+    let a = s.add_account("xai", "api", "Grok work").unwrap();
+    assert_eq!(a.status, "unverified");
+    assert!(s.add_account("nope", "api", "x").is_err());
+    assert!(s.set_account_status(&a.id, "great", "").is_err());
+    s.set_account_status(&a.id, "missing_permission", "401 from Bearer sk-proj-ABCDEFGHIJKLMNOPQRSTUV").unwrap();
+    let a = s.get_account(&a.id).unwrap().unwrap();
+    assert!(!a.last_check_detail.unwrap().contains("ABCDEFGHIJ"));
+}
+
+#[test]
+fn backup_restore_and_downgrade_guard() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = Store::open(&dir.path().join("a.sqlite")).unwrap();
+    s.ingest(&obs("g", "1", Some("r1"))).unwrap();
+    let bk = dir.path().join("backup.sqlite");
+    s.backup_to(&bk).unwrap();
+    assert!(s.backup_to(&bk).is_err(), "never overwrite a backup");
+    let r = Store::open(&bk).unwrap();
+    assert_eq!(r.list_requests(&Filter::default()).unwrap().len(), 1);
+    assert!(r.integrity_ok().unwrap());
+    // simulate a DB from a newer app version
+    drop(r);
+    let c = rusqlite::Connection::open(&bk).unwrap();
+    c.pragma_update(None, "user_version", 999).unwrap();
+    drop(c);
+    assert!(Store::open(&bk).is_err());
+}
+
+#[test]
+fn cumulative_counter_reset_and_replay() {
+    let mut t = CumulativeTracker::default();
+    assert_eq!(t.delta("s", 10), 10);
+    assert_eq!(t.delta("s", 25), 15);
+    assert_eq!(t.delta("s", 25), 0); // replay
+    assert_eq!(t.delta("s", 4), 4); // reset after restart
+}
+
+#[test]
+fn ten_thousand_records_query_fast() {
+    let mut s = Store::open_in_memory().unwrap();
+    let t0 = std::time::Instant::now();
+    for i in 0..10_000 {
+        s.ingest(&obs("load", &i.to_string(), Some(&format!("r{i}")))).unwrap();
+    }
+    let ingest = t0.elapsed();
+    let t1 = std::time::Instant::now();
+    let page = s.list_requests(&Filter { limit: Some(100), offset: Some(5000), ..Default::default() }).unwrap();
+    let sum = s.summary("2000-01-01").unwrap();
+    let q = t1.elapsed();
+    assert_eq!(page.len(), 100);
+    assert_eq!(sum.requests, 10_000);
+    eprintln!("PERF ingest_10k={:?} page+summary={:?}", ingest, q);
+    assert!(q.as_millis() < 2000);
+}

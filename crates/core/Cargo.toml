@@ -1,0 +1,22 @@
+[package]
+name = "geeknet-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GeekNet_Cashier domain model: usage normalization, dedup store, pricing, budgets, anomalies, redaction"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+rusqlite.workspace = true
+rust_decimal.workspace = true
+regex.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rust_decimal_macros.workspace = true
+tempfile = "3"
