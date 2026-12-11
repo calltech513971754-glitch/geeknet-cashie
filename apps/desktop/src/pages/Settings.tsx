@@ -7,13 +7,14 @@ type Plan = Awaited<ReturnType<typeof api.claudeTelemetryPlan>>;
 
 export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [planErr, setPlanErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [days, setDays] = useState("180");
   const run = async (f: () => Promise<unknown>, ok: (r: unknown) => string) => {
     try { setMsg(ok(await f())); } catch (e) { setMsg("שגיאה: " + String(e)); }
     reload();
   };
-  useEffect(() => { if (info && !info.preview) api.claudeTelemetryPlan().then(setPlan).catch((e) => setMsg(String(e))); }, [info]);
+  useEffect(() => { if (info && !info.preview) api.claudeTelemetryPlan().then((p) => { setPlan(p); setPlanErr(null); }).catch((e) => setPlanErr(String(e))); }, [info]);
 
   return (
     <>
@@ -53,12 +54,13 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
               <div className="err">קיים יעד טלמטריה אחר ({plan.conflicts.map((c) => `${c.key}=${c.existing}`).join(", ")}). לא נחליף אותו בשקט.</div>
             ) : plan.changed_keys.length === 0 ? <div className="okmsg">כבר מוגדר</div> : <div>יתווספו: <span className="ltr">{plan.changed_keys.join(", ")}</span></div>}
             <div className="row" style={{ marginTop: 8 }}>
-              <button className="btn primary" disabled={plan.conflicts.length > 0 || plan.changed_keys.length === 0 || !plan.token_persisted} onClick={() => run(() => api.claudeTelemetryApply(false), (r) => `עודכן. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
+              <button className="btn primary" disabled={plan.conflicts.length > 0 || plan.changed_keys.length === 0 || !plan.token_persisted}
+                title={plan.conflicts.length > 0 ? "קיים יעד טלמטריה אחר" : plan.changed_keys.length === 0 ? "כבר מוגדר, אין מה לשנות" : !plan.token_persisted ? "מאגר האישורים של Windows לא זמין, ולכן ההגדרה לא תשרוד הפעלה מחדש" : undefined} onClick={() => run(() => api.claudeTelemetryApply(false), (r) => `עודכן. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>{plan.changed_keys.length > 0 && plan.changed_keys.every((k) => k.startsWith("hooks.")) ? "הפעל זיהוי פרויקטים (עם גיבוי)" : "הגדר ניטור וזיהוי פרויקטים (עם גיבוי)"}</button>
               {plan.conflicts.length > 0 && <button className="btn danger" onClick={() => run(() => api.claudeTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים (עם גיבוי)</button>}
             </div>
-            <p className="hint">נכתב רק בלוק env בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). תוכן prompts נשאר כבוי. הפעל מחדש את Claude Code לאחר השינוי.</p>
+            <p className="hint">נכתבים רק בלוק env ו־hook של SessionStart (לזיהוי תיקיית הפרויקט) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). תוכן prompts נשאר כבוי. הפעל מחדש את Claude Code לאחר השינוי.</p>
           </>
-        ) : <p className="hint">זמין באפליקציה בלבד</p>}
+        ) : planErr ? <div className="err">לא ניתן לקרוא את הגדרות Claude Code: {planErr}</div> : <p className="hint">{info?.preview ? "זמין באפליקציה בלבד" : "טוען..."}</p>}
       </Card>
       <Card title="עצירה כללית">
         <div className="row">

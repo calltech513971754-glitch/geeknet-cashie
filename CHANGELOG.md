@@ -1,6 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [0.1.3] - 2026-12-11
+### Fixed
+- Claude Code settings pointing at our own collector with an old token (e.g. from an earlier install) were reported as a
+  "conflict" and left stale, so the collector rejected the data (401). The token is now refreshed for our own endpoint.
+- Home and Settings no longer hide the Claude Code setup silently when settings.json cannot be read: the reason is shown.
+- Settings: the setup button names what it does (monitoring and/or project detection) and explains why it is disabled.
+
 ## [0.1.2] - 2026-12-11
 ### Added
 - Original GeekNet logo (supplied by the owner) in the header, replacing the marked temporary text logo; app/installer icon made
