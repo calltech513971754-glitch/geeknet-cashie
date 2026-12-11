@@ -1,0 +1,214 @@
+//! GeekNet_Cashier local collector.
+//!
+//! * Listens on 127.0.0.1 only (never 0.0.0.0 by default).
+//! * Every request needs `Authorization: Bearer <token>`; compared in constant time.
+//! * Requests that carry a browser `Origin` header are refused (no CORS, no drive-by from web pages).
+//! * Bounded queue to a single writer thread: when full we answer 503 so OTLP exporters retry
+//!   (backpressure) instead of growing memory without bound.
+
+pub mod claude_settings;
+pub mod otlp;
+
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use geeknet_core::model::Observation;
+use geeknet_core::store::Store;
+use serde_json::{json, Value};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use std::sync::Arc;
+
+pub const DEFAULT_PORT: u16 = 47821;
+pub const QUEUE_CAPACITY: usize = 10_000;
+pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+#[derive(Debug, Default)]
+pub struct Stats {
+    pub accepted: AtomicU64,
+    pub duplicates: AtomicU64,
+    pub rejected_auth: AtomicU64,
+    pub rejected_full: AtomicU64,
+    pub ingest_errors: AtomicU64,
+    pub metrics_batches: AtomicU64,
+    pub queued: AtomicU64,
+}
+
+#[derive(Clone)]
+struct AppState {
+    token: Arc<String>,
+    tx: SyncSender<Observation>,
+    stats: Arc<Stats>,
+    machine: Arc<String>,
+}
+
+pub struct CollectorHandle {
+    pub addr: SocketAddr,
+    pub stats: Arc<Stats>,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl CollectorHandle {
+    pub fn shutdown(&mut self) {
+        if let Some(s) = self.shutdown.take() {
+            let _ = s.send(());
+        }
+    }
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn authorized(st: &AppState, h: &HeaderMap) -> Result<(), StatusCode> {
+    if h.contains_key("origin") {
+        st.stats.rejected_auth.fetch_add(1, Ordering::Relaxed);
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let got = h.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    if st.token.is_empty() || !ct_eq(got.as_bytes(), st.token.as_bytes()) {
+        st.stats.rejected_auth.fetch_add(1, Ordering::Relaxed);
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(())
+}
+
+fn enqueue(st: &AppState, obs: Vec<Observation>) -> Result<usize, StatusCode> {
+    let mut n = 0;
+    for o in obs {
+        match st.tx.try_send(o) {
+            Ok(()) => {
+                st.stats.queued.fetch_add(1, Ordering::Relaxed);
+                n += 1
+            }
+            Err(TrySendError::Full(_)) => {
+                st.stats.rejected_full.fetch_add(1, Ordering::Relaxed);
+                return Err(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            Err(TrySendError::Disconnected(_)) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    }
+    Ok(n)
+}
+
+async fn logs(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
+    authorized(&st, &h)?;
+    let ct = h.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("");
+    if !ct.starts_with("application/json") {
+        // We only implement OTLP http/json. Claude Code must use OTEL_EXPORTER_OTLP_PROTOCOL=http/json.
+        return Err(StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let (obs, _) = otlp::observations_from_logs(&v, &st.machine);
+    enqueue(&st, obs)?;
+    Ok(Json(json!({})))
+}
+
+async fn metrics(State(st): State<AppState>, h: HeaderMap, _body: Bytes) -> Result<Json<Value>, StatusCode> {
+    authorized(&st, &h)?;
+    // Metrics are cumulative aggregates of the same requests the log events describe.
+    // They are used only as a liveness signal, never added to cost/token totals.
+    st.stats.metrics_batches.fetch_add(1, Ordering::Relaxed);
+    Ok(Json(json!({})))
+}
+
+async fn observation(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
+    // authenticate before parsing anything
+    authorized(&st, &h)?;
+    let mut o: Observation = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    o.demo = false;
+    enqueue(&st, vec![o])?;
+    Ok(Json(json!({"queued": 1})))
+}
+
+async fn health(State(st): State<AppState>, h: HeaderMap) -> Result<Json<Value>, StatusCode> {
+    authorized(&st, &h)?;
+    let s = &st.stats;
+    Ok(Json(json!({
+        "status": "ok",
+        "accepted": s.accepted.load(Ordering::Relaxed),
+        "duplicates": s.duplicates.load(Ordering::Relaxed),
+        "rejected_auth": s.rejected_auth.load(Ordering::Relaxed),
+        "rejected_full": s.rejected_full.load(Ordering::Relaxed),
+        "ingest_errors": s.ingest_errors.load(Ordering::Relaxed),
+        "metrics_batches": s.metrics_batches.load(Ordering::Relaxed),
+        "queued": s.queued.load(Ordering::Relaxed),
+    })))
+}
+
+pub fn router(token: String, tx: SyncSender<Observation>, stats: Arc<Stats>, machine: String) -> Router {
+    let st = AppState { token: Arc::new(token), tx, stats, machine: Arc::new(machine) };
+    Router::new()
+        .route("/v1/logs", post(logs))
+        .route("/v1/metrics", post(metrics))
+        .route("/ingest/observation", post(observation))
+        .route("/health", get(health))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
+        .with_state(st)
+}
+
+/// Spawn the writer thread that owns the SQLite connection.
+pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn() + Send>>) -> SyncSender<Observation> {
+    let (tx, rx) = sync_channel::<Observation>(QUEUE_CAPACITY);
+    std::thread::Builder::new()
+        .name("geeknet-writer".into())
+        .spawn(move || {
+            let mut store = match Store::open(&db) {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::error!("collector cannot open db: {e}");
+                    return;
+                }
+            };
+            while let Ok(o) = rx.recv() {
+                stats.queued.fetch_sub(1, Ordering::Relaxed);
+                match store.ingest(&o) {
+                    Ok(geeknet_core::store::IngestOutcome::Duplicate) => {
+                        stats.duplicates.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Ok(_) => {
+                        stats.accepted.fetch_add(1, Ordering::Relaxed);
+                        if let Some(cb) = &on_ingest {
+                            cb();
+                        }
+                    }
+                    Err(e) => {
+                        stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                        tracing::warn!("ingest failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                    }
+                }
+            }
+        })
+        .expect("spawn writer");
+    tx
+}
+
+/// Bind on loopback and serve until shutdown. `port = 0` picks a free port (tests).
+pub async fn start(db: PathBuf, token: String, port: u16, machine: String, on_ingest: Option<Box<dyn Fn() + Send>>) -> std::io::Result<CollectorHandle> {
+    let stats = Arc::new(Stats::default());
+    let tx = spawn_writer(db, stats.clone(), on_ingest);
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let addr = listener.local_addr()?;
+    let (stx, srx) = tokio::sync::oneshot::channel::<()>();
+    let app = router(token, tx, stats.clone(), machine);
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                let _ = srx.await;
+            })
+            .await;
+    });
+    Ok(CollectorHandle { addr, stats, shutdown: Some(stx) })
+}
+
+/// 256-bit random token for the loopback collector.
+pub fn new_token() -> String {
+    format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
+}

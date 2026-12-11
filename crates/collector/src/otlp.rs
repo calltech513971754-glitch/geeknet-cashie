@@ -1,0 +1,188 @@
+//! Map OTLP/HTTP JSON log records from Claude Code into observations.
+//! Event names and attributes follow https://code.claude.com/docs/en/monitoring-usage (checked 2026-12-11).
+
+use geeknet_core::model::Observation;
+use geeknet_core::usage::from_claude_code_event;
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+
+/// Flatten OTLP `attributes: [{key, value: {stringValue|intValue|doubleValue|boolValue}}]`.
+pub fn flatten_attrs(attrs: Option<&Value>) -> Map<String, Value> {
+    let mut m = Map::new();
+    if let Some(Value::Array(items)) = attrs {
+        for it in items {
+            let (Some(k), Some(v)) = (it.get("key").and_then(|k| k.as_str()), it.get("value")) else { continue };
+            let val = if let Some(s) = v.get("stringValue") {
+                s.clone()
+            } else if let Some(i) = v.get("intValue") {
+                // OTLP JSON encodes int64 as string
+                match i {
+                    Value::String(s) => s.parse::<i64>().map(Value::from).unwrap_or(Value::Null),
+                    other => other.clone(),
+                }
+            } else if let Some(d) = v.get("doubleValue") {
+                d.clone()
+            } else if let Some(b) = v.get("boolValue") {
+                b.clone()
+            } else {
+                Value::Null
+            };
+            m.insert(k.to_string(), val);
+        }
+    }
+    m
+}
+
+fn event_name(rec: &Value, attrs: &Map<String, Value>) -> Option<String> {
+    let n = attrs
+        .get("event.name")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .or_else(|| rec.get("body").and_then(|b| b.get("stringValue")).and_then(|s| s.as_str()).map(str::to_string))?;
+    Some(n.strip_prefix("claude_code.").unwrap_or(&n).to_string())
+}
+
+fn s(attrs: &Map<String, Value>, k: &str) -> Option<String> {
+    attrs.get(k).and_then(|v| match v {
+        Value::String(s) if !s.is_empty() => Some(s.clone()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    })
+}
+
+fn nanos_to_rfc3339(v: Option<&Value>) -> Option<String> {
+    let n: i64 = match v? {
+        Value::String(s) => s.parse().ok()?,
+        Value::Number(n) => n.as_i64()?,
+        _ => return None,
+    };
+    if n == 0 {
+        return None;
+    }
+    chrono::DateTime::from_timestamp(n / 1_000_000_000, (n % 1_000_000_000) as u32).map(|d| d.to_rfc3339())
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct ParseStats {
+    pub records: usize,
+    pub mapped: usize,
+    pub ignored: usize,
+}
+
+/// Parse an OTLP logs export. Only usage-relevant events become observations.
+/// Prompt/response content events are ignored (content capture is off by design).
+pub fn observations_from_logs(body: &Value, default_machine: &str) -> (Vec<Observation>, ParseStats) {
+    let mut out = vec![];
+    let mut st = ParseStats::default();
+    let empty = vec![];
+    for rl in body.get("resourceLogs").and_then(|v| v.as_array()).unwrap_or(&empty) {
+        let res = flatten_attrs(rl.get("resource").and_then(|r| r.get("attributes")));
+        for sl in rl.get("scopeLogs").and_then(|v| v.as_array()).unwrap_or(&empty) {
+            for rec in sl.get("logRecords").and_then(|v| v.as_array()).unwrap_or(&empty) {
+                st.records += 1;
+                let attrs = flatten_attrs(rec.get("attributes"));
+                let name = event_name(rec, &attrs);
+                let kind = match name.as_deref() {
+                    Some("api_request") => "ok",
+                    Some("api_error") => "error",
+                    _ => {
+                        st.ignored += 1;
+                        continue;
+                    }
+                };
+                let time = nanos_to_rfc3339(rec.get("timeUnixNano")).or_else(|| nanos_to_rfc3339(rec.get("observedTimeUnixNano")));
+                let request_id = s(&attrs, "request_id");
+                // Stable id for idempotent replay: provider request id, else a hash of the record.
+                let event_id = match &request_id {
+                    Some(r) => format!("{kind}:{r}:{}", s(&attrs, "attempt").unwrap_or_default()),
+                    None => {
+                        let mut h = Sha256::new();
+                        h.update(rec.to_string().as_bytes());
+                        format!("hash:{}", &hex::encode(h.finalize())[..32])
+                    }
+                };
+                let mut raw = Map::new();
+                for k in ["input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens", "cost_usd"] {
+                    if let Some(v) = attrs.get(k) {
+                        raw.insert(k.into(), v.clone());
+                    }
+                }
+                let attrs_v = Value::Object(attrs.clone());
+                out.push(Observation {
+                    source: "claude_code_otel".into(),
+                    source_event_id: event_id,
+                    provider: Some("anthropic".into()),
+                    provider_request_id: request_id,
+                    correlation_id: s(&attrs, "client_request_id"),
+                    channel: Some("cli".into()),
+                    machine: s(&res, "host.name").or_else(|| Some(default_machine.to_string())),
+                    os_user: None,
+                    account_id: s(&attrs, "user.account_uuid"),
+                    project: None,
+                    session_id: s(&attrs, "session.id"),
+                    agent: s(&attrs, "agent.name").or_else(|| Some("Claude Code".into())),
+                    parent_agent: None,
+                    pid: None,
+                    model_requested: None,
+                    model_reported: s(&attrs, "model"),
+                    model_displayed: None,
+                    started_at: None,
+                    ended_at: time.clone(),
+                    latency_ms: attrs.get("duration_ms").and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f as u64))),
+                    status: Some(kind.into()),
+                    usage: if kind == "ok" { from_claude_code_event(&attrs_v) } else { Default::default() },
+                    raw_usage: Some(Value::Object(raw).to_string()),
+                    source_cost_usd: attrs.get("cost_usd").and_then(|v| match v {
+                        Value::Number(n) => Some(n.to_string()),
+                        Value::String(s) => Some(s.clone()),
+                        _ => None,
+                    }),
+                    destination_host: None,
+                    event_time: time,
+                    is_final: true,
+                    demo: false,
+                });
+                st.mapped += 1;
+            }
+        }
+    }
+    (out, st)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    pub fn sample() -> Value {
+        json!({"resourceLogs":[{"resource":{"attributes":[{"key":"host.name","value":{"stringValue":"WIN11"}}]},
+          "scopeLogs":[{"logRecords":[
+            {"timeUnixNano":"1765437000000000000","body":{"stringValue":"claude_code.api_request"},
+             "attributes":[{"key":"event.name","value":{"stringValue":"api_request"}},
+               {"key":"model","value":{"stringValue":"claude-sonnet-4-5"}},
+               {"key":"input_tokens","value":{"intValue":"12"}},
+               {"key":"output_tokens","value":{"intValue":"40"}},
+               {"key":"cache_read_tokens","value":{"intValue":"1000"}},
+               {"key":"cache_creation_tokens","value":{"intValue":"0"}},
+               {"key":"cost_usd","value":{"doubleValue":0.0042}},
+               {"key":"duration_ms","value":{"intValue":"900"}},
+               {"key":"request_id","value":{"stringValue":"req_abc"}},
+               {"key":"session.id","value":{"stringValue":"s1"}}]},
+            {"timeUnixNano":"1765437000000000001","body":{"stringValue":"claude_code.user_prompt"},
+             "attributes":[{"key":"prompt","value":{"stringValue":"SECRET PROMPT"}}]}
+          ]}]}]})
+    }
+
+    #[test]
+    fn maps_api_request_and_ignores_prompt_content() {
+        let (obs, st) = observations_from_logs(&sample(), "fallback");
+        assert_eq!(st, ParseStats { records: 2, mapped: 1, ignored: 1 });
+        let o = &obs[0];
+        assert_eq!(o.provider_request_id.as_deref(), Some("req_abc"));
+        assert_eq!(o.machine.as_deref(), Some("WIN11"));
+        assert_eq!(o.usage.input_total, Some(1012));
+        assert_eq!(o.usage.output_total, Some(40));
+        assert_eq!(o.source_cost_usd.as_deref(), Some("0.0042"));
+        assert!(!serde_json::to_string(&obs).unwrap().contains("SECRET PROMPT"));
+    }
+}
