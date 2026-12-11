@@ -53,3 +53,14 @@ describe("loop guard", () => {
     await waitFor(() => expect(stop).toHaveBeenCalledWith("run-9"));
   });
 });
+
+import { Guide } from "../pages/Guide";
+describe("guide", () => {
+  it("is available in Hebrew and English", () => {
+    render(<Guide />);
+    expect(screen.getByText("מדריך שימוש")).toBeTruthy();
+    fireEvent.click(screen.getByText("English"));
+    expect(screen.getByText("User guide")).toBeTruthy();
+    expect(screen.getByText(/Agents and Stop now/)).toBeTruthy();
+  });
+});
