@@ -209,6 +209,8 @@ pub struct RequestRow {
     pub project: Option<String>,
     pub session_id: Option<String>,
     pub agent: Option<String>,
+    /// For managed launches: the managed run id that started this agent.
+    pub parent_agent: Option<String>,
     pub model_requested: Option<String>,
     pub model_reported: Option<String>,
     pub model_displayed: Option<String>,
@@ -673,7 +675,7 @@ impl Store {
         let mut sql = String::from(
             "SELECT id,provider,provider_request_id,channel,machine,account_id,project,session_id,agent,model_requested,model_reported,model_displayed,status,
                     input_total,cache_read,cache_write,output_total,reasoning,cost_amount,cost_currency,cost_state,cost_source,match_certainty,destination_host,
-                    first_seen_at,last_seen_at,observation_count,demo FROM requests WHERE 1=1",
+                    first_seen_at,last_seen_at,observation_count,demo,parent_agent FROM requests WHERE 1=1",
         );
         let mut args: Vec<String> = vec![];
         let mut push = |cond: &str, v: &Option<String>| {
@@ -719,6 +721,7 @@ impl Store {
                 last_seen_at: r.get(25)?,
                 observation_count: r.get(26)?,
                 demo: r.get::<_, i64>(27)? != 0,
+                parent_agent: r.get(28)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

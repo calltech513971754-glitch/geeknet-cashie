@@ -1,0 +1,56 @@
+// Thin typed bridge to the Rust host. Outside the desktop app (plain browser preview used for
+// screenshots and UI tests) a clearly-labelled demo backend answers instead.
+import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary } from "./types";
+import { previewInvoke } from "./preview";
+
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  if (inTauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<T>(cmd, args);
+  }
+  return previewInvoke<T>(cmd, args);
+}
+
+export async function onDataChanged(cb: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  const un1 = await listen("data-changed", cb);
+  const un2 = await listen("managed-stopped", cb);
+  return () => {
+    un1();
+    un2();
+  };
+}
+
+export const api = {
+  appInfo: () => call<AppInfo>("app_info"),
+  setDemoMode: (demo: boolean) => call<void>("set_demo_mode", { demo }),
+  summary: (since: string) => call<Summary>("summary", { since }),
+  listRequests: (filter: Filter) => call<RequestRow[]>("list_requests", { filter }),
+  exportCsv: (filter: Filter) => call<string>("export_csv", { filter }),
+  backupNow: () => call<string>("backup_now"),
+  purge: (days: number) => call<number>("purge_older_than_days", { days }),
+  auditLog: () => call<AuditRow[]>("audit_log"),
+  listAccounts: () => call<Account[]>("list_accounts"),
+  addAccount: (provider: string, kind: string, displayName: string) => call<Account>("add_account", { provider, kind, displayName }),
+  setAccountKey: (id: string, key: string) => call<string>("set_account_key", { id, key }),
+  testAccount: (id: string) => call<CheckResult>("test_account", { id }),
+  disconnectAccount: (id: string) => call<void>("disconnect_account", { id }),
+  deleteAccount: (id: string) => call<void>("delete_account", { id }),
+  budgetStatus: () => call<BudgetStatus[]>("list_budget_status"),
+  addBudget: (budget: Budget) => call<number>("add_budget", { budget }),
+  deleteBudget: (id: number) => call<void>("delete_budget", { id }),
+  listAlerts: (includeAck: boolean) => call<AlertRow[]>("list_alerts", { includeAck }),
+  ackAlert: (id: number) => call<void>("ack_alert", { id }),
+  scanAnomalies: () => call<number>("scan_anomalies"),
+  listRuns: () => call<ManagedRun[]>("list_runs"),
+  launchManaged: (a: { label: string; program: string; args: string[]; provider?: string; project?: string; cwd?: string }) => call<string>("launch_managed", a),
+  stopRun: (id: string, graceSecs?: number) => call<string>("stop_run", { id, graceSecs }),
+  stopAllManaged: () => call<number>("stop_all_managed"),
+  setKillSwitch: (on: boolean) => call<number>("set_kill_switch", { on }),
+  claudeTelemetryPlan: () => call<{ path: string; exists: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),
+  claudeTelemetryApply: (force: boolean) => call<{ backup: string | null; changed_keys: string[] }>("claude_telemetry_apply", { force }),
+  probeEnvironment: () => call<EnvComponent[]>("probe_environment"),
+};

@@ -1,0 +1,207 @@
+import { Activity, BarChart3, Bell, Coins, Layers, Link, PieChart, Square, TriangleAlert, Users } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../api";
+import { AccountStatus, Card, Certainty, Empty, ProviderGlyph, StateBadge } from "../components/common";
+import { money, modelLabel, startOfTodayIso, tokens } from "../format";
+import { providerName, useT } from "../i18n";
+import type { Account, AlertRow, BudgetStatus, ManagedRun, RequestRow, Summary } from "../types";
+import { RequestDetails } from "./RequestDetails";
+
+const PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
+const barColor: Record<string, string> = { anthropic: "#a37bff", openai: "#5aa7ff", google: "#4fd1e8", xai: "#9cc8ff" };
+
+export function Home({ provider, refreshKey, go }: { provider: string | null; refreshKey: number; go: (p: string) => void }) {
+  const t = useT();
+  const [sum, setSum] = useState<Summary | null>(null);
+  const [rows, setRows] = useState<RequestRow[]>([]);
+  const [runs, setRuns] = useState<ManagedRun[]>([]);
+  const [budgets, setBudgets] = useState<BudgetStatus[]>([]);
+  const [alerts, setAlerts] = useState<AlertRow[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [selected, setSelected] = useState<RequestRow | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const since = startOfTodayIso();
+    const [s, r, ru, b, a, ac] = await Promise.all([
+      api.summary(since),
+      api.listRequests({ provider: provider ?? undefined, limit: 200 }),
+      api.listRuns(),
+      api.budgetStatus(),
+      api.listAlerts(false),
+      api.listAccounts(),
+    ]);
+    setSum(s); setRows(r); setRuns(ru); setBudgets(b); setAlerts(a); setAccounts(ac);
+  }, [provider]);
+
+  useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
+
+  const ps = provider ? sum?.by_provider.find((p) => p.provider === provider) : null;
+  const cost = provider ? ps?.cost_known ?? null : sum?.cost_known ?? null;
+  const tok = provider ? ps?.tokens_known ?? null : sum?.tokens_known ?? null;
+  const missingCost = provider ? ps?.requests_without_cost ?? 0 : sum?.requests_without_cost ?? 0;
+  const activeRuns = runs.filter((r) => r.state === "running" && (!provider || r.provider === provider));
+  const maxCost = Math.max(0.0001, ...(sum?.by_provider ?? []).map((p) => Number(p.cost_known ?? 0)));
+  const monthly = budgets.find((b) => b.budget.period === "month");
+
+  const stopRun = async (id: string) => {
+    try { setMsg(`עצירה: ${await api.stopRun(id)} — עצירה מקומית; אין אישור מהספק שהחיוב נעצר`); } catch (e) { setMsg(String(e)); }
+    load();
+  };
+  const stopAll = async () => {
+    try { setMsg(`נעצרו ${await api.stopAllManaged()} פעילויות מנוהלות (מקומית)`); } catch (e) { setMsg(String(e)); }
+    load();
+  };
+
+  return (
+    <>
+      <div className="kpis">
+        <Card className="kpi">
+          <div>
+            <div className="label">{t("kpi_cost")}</div>
+            <div className="value ltr">{money(cost)}</div>
+            <div className="note">{cost == null ? t("unknown") : t("kpi_cost_note")}{missingCost > 0 && ` · ${missingCost} ללא עלות`}</div>
+          </div>
+          <div className="ico" style={{ background: "#e6f7f3" }}><Coins color="#14b8a6" /></div>
+        </Card>
+        <Card className="kpi">
+          <div>
+            <div className="label">{t("kpi_tokens")}</div>
+            <div className="value ltr">{tokens(tok)}</div>
+            <div className="note">{t("kpi_tokens_note")}</div>
+          </div>
+          <div className="ico" style={{ background: "#efe8ff" }}><Layers color="#7c4dff" /></div>
+        </Card>
+        <Card className="kpi">
+          <div>
+            <div className="label">{t("kpi_agents")}</div>
+            <div className="value">{activeRuns.length}</div>
+            <div className="note">מנוהלים על ידי המערכת</div>
+          </div>
+          <div className="ico" style={{ background: "#e6f1ff" }}><Users color="#3b82f6" /></div>
+        </Card>
+        <Card className="kpi alert">
+          <div>
+            <div className="label">{t("kpi_alerts")}</div>
+            <div className="value">{alerts.length}</div>
+            <div className="note">פתוחות</div>
+          </div>
+          <div className="ico" style={{ background: "#ffe4e6" }}><Bell color="#e11d48" /></div>
+        </Card>
+      </div>
+
+      <div className="grid-main">
+        <div className="col">
+          <Card title={<><BarChart3 size={18} /> {t("cost_by_provider")} <small>(להמחשה: אומדן)</small></>}>
+            {sum && sum.by_provider.length > 0 ? (
+              <div className="bars">
+                {PROVIDERS.map((p) => {
+                  const ps = sum.by_provider.find((x) => x.provider === p);
+                  const v = ps?.cost_known != null ? Number(ps.cost_known) : null;
+                  return [
+                    <div key={p + "l"}>{providerName[p]}</div>,
+                    <div key={p + "b"} className="bar-track">
+                      {v != null ? <div className="bar" style={{ width: `${Math.max(2, (v / maxCost) * 75)}%`, background: barColor[p] }} /> : null}
+                      <span className="ltr" style={{ fontWeight: 600 }}>{v != null ? money(String(v)) : t("unknown")}</span>
+                    </div>,
+                  ];
+                })}
+              </div>
+            ) : <Empty>{t("no_data")}</Empty>}
+          </Card>
+          <Card title={<><PieChart size={18} /> {t("monthly_budget")}</>}>
+            {monthly ? (
+              <>
+                <div className="row space">
+                  <strong style={{ fontSize: 24 }}>{monthly.percent != null ? `${Math.round(monthly.percent)}%` : "—"}</strong>
+                  <div className="progress" style={{ flex: 1 }}><div style={{ width: `${Math.min(100, monthly.percent ?? 0)}%` }} /></div>
+                </div>
+                <div className="row space" style={{ marginTop: 8 }}>
+                  <span className="pill demo ltr">{t("used")}: {money(monthly.spent_known, monthly.budget.currency)}</span>
+                  <span className="ltr">{t("limit")} {money(monthly.budget.limit_amount, monthly.budget.currency)}</span>
+                </div>
+                {monthly.requests_without_cost > 0 && <div className="hint">{monthly.requests_without_cost} בקשות ללא עלות ידועה לא נכללו</div>}
+              </>
+            ) : (
+              <Empty><button className="btn outline" onClick={() => go("budgets")}>הגדר תקציב חודשי</button></Empty>
+            )}
+          </Card>
+        </div>
+
+        <Card
+          title={<><Activity size={18} color="#7c4dff" /> {t("live_activity")}</>}
+          extra={
+            <button className="btn danger" onClick={stopAll} disabled={activeRuns.length === 0} title={activeRuns.length === 0 ? "אין פעילות מנוהלת פעילה" : undefined}>
+              <Square size={15} /> {t("stop_managed")}
+            </button>
+          }
+        >
+          {msg && <div className="hint" role="status">{msg}</div>}
+          <div className="table-wrap" tabIndex={0} aria-label={t("live_activity")}>
+            <table>
+              <thead>
+                <tr>
+                  <th>{t("col_provider")}</th><th>{t("col_model")}</th><th>{t("col_project")}</th><th>{t("col_machine")}</th><th>{t("col_state")}</th><th>{t("col_action")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 && (
+                  <tr><td colSpan={6}><Empty>{t("empty_activity")}</Empty></td></tr>
+                )}
+                {rows.map((r) => {
+                  const run = r.parent_agent ? runs.find((x) => x.id === r.parent_agent) : undefined;
+                  const managed = run && run.state === "running";
+                  const partial = r.usage.input_total == null && r.cost_amount == null;
+                  return (
+                    <tr key={r.id} onClick={() => setSelected(r)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSelected(r)}>
+                      <td><span className="row" style={{ gap: 6 }}><ProviderGlyph p={r.provider ?? ""} /> <strong>{providerName[r.provider ?? ""] ?? t("unknown")}</strong></span></td>
+                      <td><span className={r.model_reported ? "ltr" : ""}>{modelLabel(r, t("model_auto_unknown"), t("unknown"))}</span></td>
+                      <td>{r.project ?? t("unknown")}</td>
+                      <td>{r.machine ?? t("unknown")}</td>
+                      <td>{managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
+                      <td onClick={(e) => e.stopPropagation()}>
+                        {managed ? (
+                          <button className="btn danger" style={{ padding: "3px 16px" }} onClick={() => stopRun(run!.id)}>{t("stop")}</button>
+                        ) : (
+                          <button className="btn ghost-muted" disabled title={t("no_control_reason")} style={{ padding: "3px 12px" }}>{t("no_control")}</button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="hint" style={{ marginTop: 6 }}>לחיצה על שורה פותחת פרטים בלבד ואינה יוצרת ספירה נוספת.</div>
+        </Card>
+      </div>
+
+      <div className="connections">
+        {PROVIDERS.map((p) => {
+          const acc = accounts.filter((a) => a.provider === p);
+          const best = acc.find((a) => a.status === "connected") ?? acc[0];
+          return (
+            <Card key={p} className="conn">
+              <div className="row space">
+                <span className="row" style={{ gap: 8, fontSize: 18, fontWeight: 800 }}><ProviderGlyph p={p} size={24} /> {providerName[p]}</span>
+                {best ? <AccountStatus status={best.status} /> : <span className="badge bad">{t("not_connected")}</span>}
+              </div>
+              <button className="btn outline" onClick={() => go("accounts")}><Link size={16} /> {acc.length ? `${acc.length} חשבונות · ניהול` : t("connect_account")}</button>
+            </Card>
+          );
+        })}
+      </div>
+
+      {alerts[0] ? (
+        <div className="banner" role="alert">
+          <TriangleAlert /> {alerts[0].title} <span className="sub">• {alerts[0].evidence}</span>
+          <span style={{ flex: 1 }} />
+          <Certainty kind={alerts[0].certainty === "reported" ? "reported" : "estimated"} />
+          <button className="btn" onClick={() => go("alerts")}>פרטים</button>
+        </div>
+      ) : null}
+
+      {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} />}
+    </>
+  );
+}

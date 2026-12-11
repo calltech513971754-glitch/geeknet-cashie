@@ -1,0 +1,49 @@
+import { Download } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { Card } from "../components/common";
+import { capabilities, capLabel, type CapStatus } from "../capabilities";
+import { providerName } from "../i18n";
+import type { AuditRow } from "../types";
+
+const cls: Record<CapStatus, string> = { tested: "ok", fixture: "warn", unverified: "warn", planned: "muted", unsupported: "bad" };
+const cols: [keyof (typeof capabilities)[0], string][] = [["measure", "מדידה"], ["actualModel", "מודל בפועל"], ["billing", "עלות"], ["subscription", "מנוי"], ["history", "היסטוריה"], ["destination", "יעד חיבור"], ["stop", "עצירה"], ["hardBudget", "תקציב קשיח"]];
+
+export function Reports() {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [audit, setAudit] = useState<AuditRow[]>([]);
+  useEffect(() => { api.auditLog().then(setAudit).catch(() => {}); }, []);
+  return (
+    <>
+      <div className="page-head"><h2>דוחות</h2></div>
+      <Card title="יצוא">
+        <div className="row">
+          <button className="btn primary" onClick={async () => { try { setMsg(`נשמר: ${await api.exportCsv({})}`); } catch (e) { setMsg(String(e)); } }}><Download size={15} /> יצוא CSV (UTF-8)</button>
+          <span className="hint">ללא מפתחות, ללא תוכן שיחות; תאים שמתחילים ב־= + - @ מנוטרלים נגד הזרקת נוסחאות.</span>
+        </div>
+        {msg && <div className="hint ltr" role="status">{msg}</div>}
+      </Card>
+      <Card title="מפת יכולות (לפי בדיקה, לא לפי כוונה)">
+        <div className="table-wrap" style={{ maxHeight: 460 }}>
+          <table>
+            <thead><tr><th>ספק / ערוץ</th>{cols.map(([, l]) => <th key={l}>{l}</th>)}</tr></thead>
+            <tbody>{capabilities.map((c) => (
+              <tr key={c.provider + c.channel} title={c.note}>
+                <td><strong>{providerName[c.provider]}</strong><div className="hint">{c.channel}</div></td>
+                {cols.map(([k]) => { const v = c[k] as CapStatus; return <td key={k}><span className={`badge nodot ${cls[v]}`} style={{ fontSize: 11 }}>{capLabel[v]}</span></td>; })}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </Card>
+      <Card title="יומן ביקורת">
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>זמן</th><th>מי</th><th>פעולה</th><th>יעד</th><th>תוצאה</th></tr></thead>
+            <tbody>{audit.map((a) => <tr key={a.id}><td>{new Date(a.at).toLocaleString("he-IL")}</td><td>{a.actor}</td><td className="ltr">{a.action}</td><td className="ltr">{a.target.slice(0, 40)}</td><td>{a.result}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </Card>
+    </>
+  );
+}

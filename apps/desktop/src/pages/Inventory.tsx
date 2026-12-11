@@ -1,0 +1,68 @@
+// Computers and Projects: aggregated from collected activity (read-only views).
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { Card, Empty } from "../components/common";
+import { money, tokens } from "../format";
+import type { EnvComponent, RequestRow } from "../types";
+
+function aggregate(rows: RequestRow[], key: (r: RequestRow) => string | null) {
+  const m = new Map<string, { n: number; cost: number; costMissing: number; tok: number; last: string }>();
+  for (const r of rows) {
+    const k = key(r) ?? "לא ידוע";
+    const e = m.get(k) ?? { n: 0, cost: 0, costMissing: 0, tok: 0, last: r.first_seen_at };
+    e.n++;
+    if (r.cost_amount != null) e.cost += Number(r.cost_amount); else e.costMissing++;
+    if (r.usage.input_total != null && r.usage.output_total != null) e.tok += r.usage.input_total + r.usage.output_total;
+    if (r.first_seen_at > e.last) e.last = r.first_seen_at;
+    m.set(k, e);
+  }
+  return [...m.entries()];
+}
+
+function AggTable({ rows, keyFn, title }: { rows: RequestRow[]; keyFn: (r: RequestRow) => string | null; title: string }) {
+  const agg = aggregate(rows, keyFn);
+  return agg.length === 0 ? <Empty>אין נתונים</Empty> : (
+    <div className="table-wrap" style={{ maxHeight: 420 }}>
+      <table>
+        <thead><tr><th>{title}</th><th>בקשות</th><th>טוקנים (ידועים)</th><th>עלות (ידועה)</th><th>ללא עלות</th><th>אחרון</th></tr></thead>
+        <tbody>{agg.map(([k, e]) => (
+          <tr key={k}><td>{k}</td><td>{e.n}</td><td className="ltr">{tokens(e.tok)}</td><td className="ltr">{money(String(e.cost))}</td><td>{e.costMissing}</td><td>{new Date(e.last).toLocaleString("he-IL")}</td></tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
+export function Computers() {
+  const [rows, setRows] = useState<RequestRow[]>([]);
+  const [env, setEnv] = useState<EnvComponent[] | null>(null);
+  useEffect(() => { api.listRequests({ limit: 1000 }).then(setRows); }, []);
+  return (
+    <>
+      <div className="page-head"><h2>מחשבים</h2></div>
+      <Card title="רכיבים במחשב זה" extra={<button className="btn outline" onClick={() => api.probeEnvironment().then(setEnv)}>בדוק</button>}>
+        {env == null ? <Empty>לחץ "בדוק" לזיהוי Claude Code, Docker, WSL ו־Node</Empty> : env.length === 0 ? <Empty>זמין באפליקציה בלבד</Empty> : (
+          <table><tbody>{env.map((c) => (
+            <tr key={c.name}><td><strong>{c.name}</strong></td><td>{c.detected ? <span className="badge ok">זוהה</span> : <span className="badge muted">לא זוהה</span>}</td><td className="ltr">{c.detail}</td><td className="hint">{c.support_he}</td></tr>
+          ))}</tbody></table>
+        )}
+        <p className="hint">זיהוי רכיב אינו מעיד על תמיכה מלאה בו. חיבור מחשבים נוספים (pairing מוצפן) מתוכנן ואינו זמין בגרסה זו.</p>
+      </Card>
+      <Card title="פעילות לפי מחשב"><AggTable rows={rows} keyFn={(r) => r.machine} title="מחשב" /></Card>
+    </>
+  );
+}
+
+export function Projects() {
+  const [rows, setRows] = useState<RequestRow[]>([]);
+  useEffect(() => { api.listRequests({ limit: 1000 }).then(setRows); }, []);
+  return (
+    <>
+      <div className="page-head"><h2>פרויקטים</h2></div>
+      <Card title="פעילות לפי פרויקט">
+        <AggTable rows={rows} keyFn={(r) => r.project} title="פרויקט" />
+        <p className="hint">שיוך לפרויקט נעשה בהפעלה מנוהלת (מסך סוכנים). פעילות ללא שיוך מוצגת כ"לא ידוע".</p>
+      </Card>
+    </>
+  );
+}

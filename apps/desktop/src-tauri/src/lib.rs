@@ -1,0 +1,625 @@
+//! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
+
+mod demo;
+mod env_probe;
+mod providers;
+
+use geeknet_collector::claude_settings;
+use geeknet_core::model::RunState;
+use geeknet_core::store::{Budget, Filter, Store};
+use geeknet_launcher::{ManagedProcess, StopOutcome};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+const KEYRING_SERVICE: &str = "GeekNet_Cashier";
+
+type CmdResult<T> = Result<T, String>;
+
+fn err<E: std::fmt::Display>(e: E) -> String {
+    geeknet_core::redact::redact(&e.to_string())
+}
+
+#[derive(Clone, Serialize)]
+struct CollectorInfo {
+    running: bool,
+    addr: Option<String>,
+    port: u16,
+    token_persisted: bool,
+    error: Option<String>,
+}
+
+struct Inner {
+    data_dir: PathBuf,
+    demo: bool,
+    store: Store,
+}
+
+pub struct AppState {
+    inner: Mutex<Inner>,
+    collector: Mutex<CollectorInfo>,
+    collector_stats: Mutex<Option<Arc<geeknet_collector::Stats>>>,
+    collector_token: Mutex<String>,
+    runs: Arc<Mutex<HashMap<String, ManagedProcess>>>,
+}
+
+impl AppState {
+    fn store<R>(&self, f: impl FnOnce(&mut Store) -> Result<R, geeknet_core::store::StoreError>) -> CmdResult<R> {
+        let mut g = self.inner.lock().map_err(err)?;
+        f(&mut g.store).map_err(err)
+    }
+    fn live_store(&self) -> CmdResult<Store> {
+        let g = self.inner.lock().map_err(err)?;
+        Store::open(&g.data_dir.join("cashier.sqlite")).map_err(err)
+    }
+}
+
+fn keyring_entry(user: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new(KEYRING_SERVICE, user).map_err(err)
+}
+
+fn machine_name() -> String {
+    hostname::get().map(|h| h.to_string_lossy().into_owned()).unwrap_or_else(|_| "this-pc".into())
+}
+
+// ------------------------------------------------------------------ info / mode
+
+#[tauri::command]
+fn app_info(state: State<AppState>) -> CmdResult<Value> {
+    let g = state.inner.lock().map_err(err)?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let stats = state.collector_stats.lock().map_err(err)?.clone();
+    let health = stats.map(|s| {
+        use std::sync::atomic::Ordering::Relaxed;
+        json!({"accepted": s.accepted.load(Relaxed), "duplicates": s.duplicates.load(Relaxed), "rejected_auth": s.rejected_auth.load(Relaxed),
+               "rejected_full": s.rejected_full.load(Relaxed), "ingest_errors": s.ingest_errors.load(Relaxed), "metrics_batches": s.metrics_batches.load(Relaxed),
+               "queued": s.queued.load(Relaxed)})
+    });
+    Ok(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "machine": machine_name(),
+        "demo": g.demo,
+        "kill_switch": g.store.kill_switch().map_err(err)?,
+        "schema_version": g.store.schema_version().map_err(err)?,
+        "data_dir": g.data_dir.to_string_lossy(),
+        "collector": c,
+        "collector_health": health,
+        "updater_configured": false,
+    }))
+}
+
+#[tauri::command]
+fn set_demo_mode(state: State<AppState>, demo: bool) -> CmdResult<()> {
+    let mut g = state.inner.lock().map_err(err)?;
+    let file = if demo { "demo.sqlite" } else { "cashier.sqlite" };
+    let mut s = Store::open(&g.data_dir.join(file)).map_err(err)?;
+    if demo {
+        demo::seed(&mut s).map_err(err)?;
+    }
+    g.store = s;
+    g.demo = demo;
+    Ok(())
+}
+
+// ------------------------------------------------------------------ data
+
+#[tauri::command]
+fn summary(state: State<AppState>, since: String) -> CmdResult<geeknet_core::store::Summary> {
+    state.store(|s| s.summary(&since))
+}
+
+#[tauri::command]
+fn list_requests(state: State<AppState>, filter: Filter) -> CmdResult<Vec<geeknet_core::store::RequestRow>> {
+    state.store(|s| s.list_requests(&filter))
+}
+
+#[tauri::command]
+fn export_csv(app: AppHandle, state: State<AppState>, filter: Filter) -> CmdResult<String> {
+    let rows = state.store(|s| s.list_requests(&Filter { limit: Some(1000), ..filter }))?;
+    let headers = ["time", "provider", "channel", "machine", "project", "agent", "model_requested", "model_reported", "model_displayed", "input_total", "cache_read", "cache_write", "output_total", "reasoning", "cost", "currency", "cost_state", "cost_source", "status", "demo"];
+    let o = |v: &Option<String>| v.clone().unwrap_or_default();
+    let n = |v: Option<u64>| v.map(|x| x.to_string()).unwrap_or_default();
+    let data: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| {
+            vec![
+                r.first_seen_at.clone(),
+                o(&r.provider),
+                o(&r.channel),
+                o(&r.machine),
+                o(&r.project),
+                o(&r.agent),
+                o(&r.model_requested),
+                o(&r.model_reported),
+                o(&r.model_displayed),
+                n(r.usage.input_total),
+                n(r.usage.cache_read),
+                n(r.usage.cache_write),
+                n(r.usage.output_total),
+                n(r.usage.reasoning),
+                o(&r.cost_amount),
+                o(&r.cost_currency),
+                r.cost_state.clone(),
+                o(&r.cost_source),
+                o(&r.status),
+                r.demo.to_string(),
+            ]
+        })
+        .collect();
+    let csv = geeknet_core::export::to_csv(&headers, &data);
+    let dir = app.path().download_dir().map_err(err)?;
+    let path = dir.join(format!("GeekNet_Cashier_{}.csv", chrono::Local::now().format("%Y-%m-%d_%H%M%S")));
+    std::fs::write(&path, csv).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn backup_now(state: State<AppState>) -> CmdResult<String> {
+    let dir = state.inner.lock().map_err(err)?.data_dir.join("backups");
+    std::fs::create_dir_all(&dir).map_err(err)?;
+    let path = dir.join(format!("cashier-{}.sqlite", chrono::Utc::now().format("%Y%m%dT%H%M%SZ")));
+    state.live_store()?.backup_to(&path).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn purge_older_than_days(state: State<AppState>, days: i64) -> CmdResult<usize> {
+    if days < 1 {
+        return Err("days must be >= 1".into());
+    }
+    let cutoff = (chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339();
+    state.store(|s| s.purge_older_than(&cutoff))
+}
+
+#[tauri::command]
+fn audit_log(state: State<AppState>) -> CmdResult<Vec<geeknet_core::store::AuditRow>> {
+    state.store(|s| s.audit_log(300))
+}
+
+// ------------------------------------------------------------------ accounts
+
+#[tauri::command]
+fn list_accounts(state: State<AppState>) -> CmdResult<Vec<geeknet_core::store::Account>> {
+    state.store(|s| s.list_accounts())
+}
+
+#[tauri::command]
+fn add_account(state: State<AppState>, provider: String, kind: String, display_name: String) -> CmdResult<geeknet_core::store::Account> {
+    state.store(|s| s.add_account(&provider, &kind, &display_name))
+}
+
+/// The key goes straight to the OS credential store (Windows Credential Manager / macOS Keychain /
+/// Secret Service). It is never written to the database, logs or exports.
+#[tauri::command]
+fn set_account_key(state: State<AppState>, id: String, key: String) -> CmdResult<String> {
+    let key = key.trim().to_string();
+    if key.len() < 8 {
+        return Err("המפתח קצר מדי".into());
+    }
+    let user = format!("account:{id}");
+    keyring_entry(&user)?.set_password(&key).map_err(|e| format!("שמירה במאגר האישורים של מערכת ההפעלה נכשלה: {}", err(e)))?;
+    let fp = geeknet_core::redact::key_fingerprint(&key);
+    state.store(|s| s.set_account_key_ref(&id, Some(&user), Some(&fp)))?;
+    state.store(|s| s.audit("user", "account_key_set", &id, "ok", None))?;
+    Ok(fp)
+}
+
+#[tauri::command]
+async fn test_account(state: State<'_, AppState>, id: String) -> CmdResult<providers::CheckResult> {
+    let acc = state.store(|s| s.get_account(&id))?.ok_or("account not found")?;
+    let res = if acc.kind == "cli" && acc.provider == "anthropic" {
+        let stats = state.collector_stats.lock().map_err(err)?.clone();
+        let got = stats.map(|s| s.accepted.load(std::sync::atomic::Ordering::Relaxed)).unwrap_or(0);
+        if got > 0 {
+            providers::CheckResult { status: "connected", detail_he: format!("התקבלה טלמטריה מ־Claude Code ({got} אירועים)"), http_status: None, paid_call: false }
+        } else {
+            providers::CheckResult { status: "unverified", detail_he: "עדיין לא התקבלה טלמטריה. הגדר את Claude Code במסך ההגדרות והפעל אותו".into(), http_status: None, paid_call: false }
+        }
+    } else {
+        let key = match &acc.key_ref {
+            Some(r) => match keyring_entry(r)?.get_password() {
+                Ok(k) => Some(k),
+                Err(keyring::Error::NoEntry) => None,
+                Err(e) => return Err(err(e)),
+            },
+            None => None,
+        };
+        match key {
+            Some(k) => providers::check(&acc.provider, &acc.kind, &k).await,
+            None if matches!(acc.kind.as_str(), "api" | "admin") => {
+                providers::CheckResult { status: "disconnected", detail_he: "לא הוזן מפתח".into(), http_status: None, paid_call: false }
+            }
+            None => providers::check(&acc.provider, &acc.kind, "").await,
+        }
+    };
+    state.store(|s| s.set_account_status(&id, res.status, &res.detail_he))?;
+    state.store(|s| s.audit("user", "account_check", &id, res.status, None))?;
+    Ok(res)
+}
+
+#[tauri::command]
+fn disconnect_account(state: State<AppState>, id: String) -> CmdResult<()> {
+    let acc = state.store(|s| s.get_account(&id))?.ok_or("account not found")?;
+    if let Some(r) = acc.key_ref {
+        match keyring_entry(&r)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(e) => return Err(err(e)),
+        }
+    }
+    state.store(|s| s.set_account_key_ref(&id, None, None))?;
+    state.store(|s| s.set_account_status(&id, "disconnected", "נותק על ידי המשתמש"))?;
+    state.store(|s| s.audit("user", "account_disconnect", &id, "ok", None))
+}
+
+#[tauri::command]
+fn delete_account(state: State<AppState>, id: String) -> CmdResult<()> {
+    disconnect_account(state.clone(), id.clone()).ok();
+    state.store(|s| s.delete_account(&id))
+}
+
+// ------------------------------------------------------------------ budgets & alerts
+
+#[tauri::command]
+fn list_budget_status(state: State<AppState>) -> CmdResult<Vec<geeknet_core::store::BudgetStatus>> {
+    state.store(|s| s.budget_status())
+}
+
+#[tauri::command]
+fn add_budget(state: State<AppState>, budget: Budget) -> CmdResult<i64> {
+    state.store(|s| s.add_budget(&budget))
+}
+
+#[tauri::command]
+fn delete_budget(state: State<AppState>, id: i64) -> CmdResult<()> {
+    state.store(|s| s.delete_budget(id))
+}
+
+#[tauri::command]
+fn list_alerts(state: State<AppState>, include_ack: bool) -> CmdResult<Vec<geeknet_core::store::AlertRow>> {
+    state.store(|s| s.list_alerts(include_ack))
+}
+
+#[tauri::command]
+fn ack_alert(state: State<AppState>, id: i64) -> CmdResult<()> {
+    state.store(|s| s.ack_alert(id))
+}
+
+#[tauri::command]
+fn scan_anomalies(state: State<AppState>) -> CmdResult<usize> {
+    state.store(|s| {
+        let rules = geeknet_core::anomaly::Rules::default();
+        let facts = s.recent_facts(rules.window_secs * 2)?;
+        let alerts = geeknet_core::anomaly::evaluate(&rules, chrono::Utc::now().timestamp(), &facts);
+        for a in &alerts {
+            s.add_alert(a)?;
+        }
+        Ok(alerts.len())
+    })
+}
+
+#[tauri::command]
+fn price_catalog(state: State<AppState>) -> CmdResult<Vec<geeknet_core::pricing::PriceEntry>> {
+    state.store(|s| s.price_catalog())
+}
+
+#[tauri::command]
+fn upsert_price(state: State<AppState>, entry: geeknet_core::pricing::PriceEntry) -> CmdResult<()> {
+    let mut e = entry;
+    e.manual = true;
+    state.store(|s| s.upsert_price(&e))
+}
+
+// ------------------------------------------------------------------ managed runs / stop
+
+#[tauri::command]
+fn list_runs(state: State<AppState>) -> CmdResult<Vec<geeknet_core::store::ManagedRun>> {
+    state.store(|s| s.list_runs())
+}
+
+/// Start a tool under management. For Claude Code we inject telemetry env vars pointing at the
+/// local collector and tag the run's project, so its usage is attributed without editing settings.
+#[tauri::command]
+fn launch_managed(state: State<AppState>, label: String, program: String, args: Vec<String>, provider: Option<String>, project: Option<String>, cwd: Option<String>) -> CmdResult<String> {
+    if state.store(|s| s.kill_switch())? {
+        return Err("מתג העצירה הכללי פעיל. כבה אותו כדי להפעיל כלים".into());
+    }
+    let id = uuid::Uuid::new_v4().to_string();
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let mut env: Vec<(String, String)> = vec![];
+    if provider.as_deref() == Some("anthropic") && c.running {
+        for (k, v) in claude_settings::wanted_env(c.port, &token) {
+            env.push((k.to_string(), v));
+        }
+        let mut res = format!("geeknet.run_id={id}");
+        if let Some(p) = &project {
+            res.push_str(&format!(",geeknet.project={}", p.replace([',', '='], "_")));
+        }
+        env.push(("OTEL_RESOURCE_ATTRIBUTES".into(), res));
+    }
+    let p = ManagedProcess::spawn(&program, &args, cwd.as_deref().map(std::path::Path::new), &env).map_err(err)?;
+    let pid = p.pid();
+    let cmdline = format!("{program} {}", args.join(" "));
+    state.store(|s| s.create_run(&id, &label, provider.as_deref(), project.as_deref(), &cmdline, Some(pid)))?;
+    state.runs.lock().map_err(err)?.insert(id.clone(), p);
+    Ok(id)
+}
+
+fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResult<String> {
+    let proc_opt = state.runs.lock().map_err(err)?.remove(id);
+    let Some(mut p) = proc_opt else {
+        // Observed but not owned (e.g. after restart): we do not take control silently.
+        return Err("הפעילות אינה בבעלות המערכת בהפעלה זו, ולכן לא נעצרה".into());
+    };
+    state.store(|s| s.transition_run(id, RunState::StopRequested, actor))?;
+    let outcome = p.stop(std::time::Duration::from_secs(grace_secs.clamp(1, 60))).map_err(err)?;
+    let (next, label) = match outcome {
+        StopOutcome::AlreadyExited(_) => (RunState::Completed, "already_exited"),
+        StopOutcome::Graceful(_) => (RunState::CancelledLocally, "graceful"),
+        StopOutcome::Forced => (RunState::CancelledLocally, "forced"),
+    };
+    state.store(|s| s.transition_run(id, next, actor))?;
+    state.store(|s| s.audit(actor, "run_stop", id, label, Some("עצירה מקומית; אין אישור ספק שהחיוב נעצר")))?;
+    Ok(label.into())
+}
+
+#[tauri::command]
+fn stop_run(state: State<AppState>, id: String, grace_secs: Option<u64>) -> CmdResult<String> {
+    stop_one(&state, &id, grace_secs.unwrap_or(10), "user")
+}
+
+#[tauri::command]
+fn stop_all_managed(state: State<AppState>) -> CmdResult<usize> {
+    stop_all(&state, "user")
+}
+
+fn stop_all(state: &AppState, actor: &str) -> CmdResult<usize> {
+    let ids: Vec<String> = state.runs.lock().map_err(err)?.keys().cloned().collect();
+    let mut n = 0;
+    for id in ids {
+        if stop_one(state, &id, 10, actor).is_ok() {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+#[tauri::command]
+fn set_kill_switch(state: State<AppState>, on: bool) -> CmdResult<usize> {
+    state.store(|s| s.set_kill_switch(on, "user"))?;
+    if on {
+        stop_all(&state, "kill_switch")
+    } else {
+        Ok(0)
+    }
+}
+
+// ------------------------------------------------------------------ claude code telemetry setup
+
+#[tauri::command]
+fn claude_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
+    let path = claude_settings::default_settings_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let existing: Value = match std::fs::read_to_string(&path) {
+        Ok(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
+        Err(_) => Value::Null,
+    };
+    let plan = claude_settings::plan(&existing, c.port, &token, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "changed_keys": plan.changed_keys,
+        "conflicts": plan.conflicts.iter().map(|c| json!({"key": c.key, "existing": c.existing, "wanted": c.wanted})).collect::<Vec<_>>(),
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn claude_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let path = claude_settings::default_settings_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let existing: Value = match std::fs::read_to_string(&path) {
+        Ok(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
+        Err(_) => Value::Null,
+    };
+    let plan = claude_settings::plan(&existing, c.port, &token, force)?;
+    if !plan.conflicts.is_empty() {
+        return Err("קיים יעד טלמטריה אחר. לא בוצע שינוי".into());
+    }
+    let backup = claude_settings::apply(&path, &plan).map_err(err)?;
+    state.store(|s| s.audit("user", "claude_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys}))
+}
+
+#[tauri::command]
+fn probe_environment() -> Vec<env_probe::Component> {
+    env_probe::probe()
+}
+
+// ------------------------------------------------------------------ setup
+
+fn collector_token() -> (String, bool) {
+    match keyring_entry("collector-token").and_then(|e| match e.get_password() {
+        Ok(t) => Ok(t),
+        Err(keyring::Error::NoEntry) => {
+            let t = geeknet_collector::new_token();
+            e.set_password(&t).map_err(err)?;
+            Ok(t)
+        }
+        Err(e) => Err(err(e)),
+    }) {
+        Ok(t) => (t, true),
+        // No silent plaintext fallback: an ephemeral token is used and the UI says so.
+        Err(_) => (geeknet_collector::new_token(), false),
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "פתח את GeekNet_Cashier", true, None::<&str>)?;
+    let status = MenuItem::with_id(app, "status", "ניטור: פעיל כל עוד האפליקציה רצה", false, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop_all", "עצור את כל הפעילויות המנוהלות", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "יציאה מלאה (עוצר את הניטור)", true, None::<&str>)?;
+    let sep = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&open, &status, &sep, &stop, &sep, &quit])?;
+    let mut b = TrayIconBuilder::with_id("main").tooltip("GeekNet_Cashier").menu(&menu).show_menu_on_left_click(true);
+    if let Some(icon) = app.default_window_icon() {
+        b = b.icon(icon.clone());
+    }
+    b.on_menu_event(|app, ev| match ev.id.as_ref() {
+        "open" => {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }
+        "stop_all" => {
+            let st = app.state::<AppState>();
+            let n = stop_all(&st, "tray").unwrap_or(0);
+            let _ = app.emit("managed-stopped", n);
+        }
+        "quit" => {
+            let st = app.state::<AppState>();
+            let _ = stop_all(&st, "quit");
+            app.exit(0);
+        }
+        _ => {}
+    })
+    .build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }))
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+            let live = data_dir.join("cashier.sqlite");
+            let store = Store::open(&live).map_err(|e| Box::<dyn std::error::Error>::from(err(e)))?;
+            // Runs from a previous session are no longer owned: never restart them.
+            store.recover_after_restart().ok();
+            let (token, persisted) = collector_token();
+            let runs: Arc<Mutex<HashMap<String, ManagedProcess>>> = Default::default();
+            app.manage(AppState {
+                inner: Mutex::new(Inner { data_dir: data_dir.clone(), demo: false, store }),
+                collector: Mutex::new(CollectorInfo { running: false, addr: None, port: geeknet_collector::DEFAULT_PORT, token_persisted: persisted, error: None }),
+                collector_stats: Mutex::new(None),
+                collector_token: Mutex::new(token.clone()),
+                runs: runs.clone(),
+            });
+
+            // collector
+            let handle = app.handle().clone();
+            let h2 = handle.clone();
+            let started = tauri::async_runtime::block_on(geeknet_collector::start(
+                live.clone(),
+                token,
+                geeknet_collector::DEFAULT_PORT,
+                machine_name(),
+                Some(Box::new(move || {
+                    let _ = h2.emit("data-changed", ());
+                })),
+            ));
+            {
+                let st = handle.state::<AppState>();
+                let mut c = st.collector.lock().unwrap();
+                match started {
+                    Ok(h) => {
+                        c.running = true;
+                        c.addr = Some(h.addr.to_string());
+                        *st.collector_stats.lock().unwrap() = Some(h.stats.clone());
+                        // keep the server alive for the app lifetime
+                        std::mem::forget(h);
+                    }
+                    Err(e) => {
+                        // e.g. port busy because another instance/agent uses it: shown in UI, not hidden
+                        c.error = Some(err(e));
+                    }
+                }
+            }
+
+            // supervise managed processes: mark exits as completed/failed
+            let h3 = handle.clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let st = h3.state::<AppState>();
+                let mut finished = vec![];
+                if let Ok(mut m) = st.runs.lock() {
+                    for (id, p) in m.iter_mut() {
+                        if let Ok(Some(s)) = p.try_wait() {
+                            finished.push((id.clone(), s.success()));
+                        }
+                    }
+                    for (id, _) in &finished {
+                        m.remove(id);
+                    }
+                }
+                for (id, ok) in finished {
+                    let _ = st.store(|s| s.transition_run(&id, if ok { RunState::Completed } else { RunState::Failed }, "system"));
+                    let _ = h3.emit("data-changed", ());
+                }
+            });
+
+            build_tray(app)?;
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            // Closing the window hides it; monitoring continues until "Quit" in the tray.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                let _ = w.hide();
+                api.prevent_close();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            set_demo_mode,
+            summary,
+            list_requests,
+            export_csv,
+            backup_now,
+            purge_older_than_days,
+            audit_log,
+            list_accounts,
+            add_account,
+            set_account_key,
+            test_account,
+            disconnect_account,
+            delete_account,
+            list_budget_status,
+            add_budget,
+            delete_budget,
+            list_alerts,
+            ack_alert,
+            scan_anomalies,
+            price_catalog,
+            upsert_price,
+            list_runs,
+            launch_managed,
+            stop_run,
+            stop_all_managed,
+            set_kill_switch,
+            claude_telemetry_plan,
+            claude_telemetry_apply,
+            probe_environment
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running GeekNet_Cashier");
+}

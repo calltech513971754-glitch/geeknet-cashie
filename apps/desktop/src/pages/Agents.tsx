@@ -1,0 +1,75 @@
+import { Play, Square } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { Card, Empty, StateBadge } from "../components/common";
+import type { ManagedRun } from "../types";
+
+export function Agents({ refreshKey }: { refreshKey: number }) {
+  const [runs, setRuns] = useState<ManagedRun[]>([]);
+  const [label, setLabel] = useState("Claude Code");
+  const [program, setProgram] = useState("claude");
+  const [args, setArgs] = useState("");
+  const [project, setProject] = useState("");
+  const [cwd, setCwd] = useState("");
+  const [provider, setProvider] = useState("anthropic");
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = () => api.listRuns().then(setRuns).catch((e) => setMsg(String(e)));
+  useEffect(() => { load(); }, [refreshKey]);
+
+  const launch = async () => {
+    try {
+      await api.launchManaged({ label, program, args: args.trim() ? args.trim().split(/\s+/) : [], provider, project: project || undefined, cwd: cwd || undefined });
+      setMsg("הופעל תחת בקרה. רק עץ התהליכים הזה יעצר בלחיצה על עצור.");
+    } catch (e) { setMsg(String(e)); }
+    load();
+  };
+  const stop = async (id: string) => {
+    try { setMsg(`תוצאה: ${await api.stopRun(id)}. זו עצירה מקומית; בקשה שכבר נשלחה לספק עשויה להמשיך ולהיות מחויבת.`); } catch (e) { setMsg(String(e)); }
+    load();
+  };
+
+  return (
+    <>
+      <div className="page-head"><h2>סוכנים והפעלה מנוהלת</h2></div>
+      <Card title="הפעלת כלי תחת בקרה">
+        <div className="form">
+          <label>שם<input value={label} onChange={(e) => setLabel(e.target.value)} /></label>
+          <label>תוכנית<input className="ltr" value={program} onChange={(e) => setProgram(e.target.value)} /></label>
+          <label>ארגומנטים<input className="ltr" value={args} onChange={(e) => setArgs(e.target.value)} /></label>
+          <label>ספק
+            <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+              <option value="anthropic">Claude</option><option value="openai">OpenAI</option><option value="google">Gemini</option><option value="xai">Grok</option>
+            </select>
+          </label>
+          <label>פרויקט<input value={project} onChange={(e) => setProject(e.target.value)} /></label>
+          <label>תיקייה<input className="ltr" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="C:\\Projects\\..." /></label>
+          <button className="btn primary" onClick={launch} disabled={!program.trim() || !label.trim()}><Play size={15} /> הפעל</button>
+        </div>
+        <p className="hint">ב־Claude Code המערכת מזריקה משתני טלמטריה לריצה זו בלבד ומשייכת אותה לפרויקט. ב־Windows התהליך משויך ל־Job Object; עצירה פונה רק אליו ולצאצאיו.</p>
+        {msg && <div className="hint" role="status">{msg}</div>}
+      </Card>
+      <Card title={`ריצות (${runs.length})`}>
+        {runs.length === 0 ? <Empty>אין ריצות מנוהלות</Empty> : (
+          <div className="table-wrap" style={{ maxHeight: 420 }}>
+            <table>
+              <thead><tr><th>שם</th><th>פרויקט</th><th>PID</th><th>מצב</th><th>עודכן</th><th>פעולה</th></tr></thead>
+              <tbody>
+                {runs.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.label}<div className="hint ltr">{r.command}</div></td>
+                    <td>{r.project ?? "—"}</td>
+                    <td className="ltr">{r.pid ?? "—"}</td>
+                    <td><StateBadge state={r.state} /></td>
+                    <td>{new Date(r.updated_at).toLocaleTimeString("he-IL")}</td>
+                    <td>{r.state === "running" ? <button className="btn danger" onClick={() => stop(r.id)}><Square size={14} /> עצור</button> : <button className="btn ghost-muted" disabled title="הריצה אינה פעילה">—</button>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="hint">ריצות שהיו פעילות לפני הפעלה מחדש של האפליקציה מסומנות "לא ידוע" ואינן מופעלות מחדש.</p>
+      </Card>
+    </>
+  );
+}

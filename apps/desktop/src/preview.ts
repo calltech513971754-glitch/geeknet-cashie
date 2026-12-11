@@ -1,0 +1,89 @@
+// Browser-preview backend. Everything here is DEMO data and the UI labels it as such.
+import type { Account, AppInfo, BudgetStatus, ManagedRun, RequestRow, Summary } from "./types";
+
+const now = Date.now();
+const iso = (minsAgo: number) => new Date(now - minsAgo * 60000).toISOString();
+
+function row(i: number, provider: string, model: string | null, displayed: string | null, project: string, machine: string, channel: string, tokens: [number, number] | null, cost: string | null, agent: string): RequestRow {
+  return {
+    id: `demo-${i}`, provider, provider_request_id: `demo_req_${i}`, channel, machine, account_id: null, project, session_id: null, agent, parent_agent: agent.startsWith("run-") ? agent : null,
+    model_requested: null, model_reported: model, model_displayed: displayed, status: "ok",
+    usage: tokens ? { input_total: tokens[0], cache_read: null, cache_write: null, output_total: tokens[1], reasoning: null } : { input_total: null, cache_read: null, cache_write: null, output_total: null, reasoning: null },
+    cost_amount: cost, cost_currency: cost ? "USD" : null, cost_state: cost ? "estimate" : "unknown", cost_source: cost ? "demo" : null,
+    match_certainty: "exact", destination_host: null, first_seen_at: iso(i * 7), last_seen_at: iso(i * 7), observation_count: 1, demo: true,
+  };
+}
+
+const requests: RequestRow[] = [
+  row(1, "anthropic", "claude-sonnet-demo", null, "GeekNet One", "WIN11", "cli", [53200, 2100], "5.20", "run-1"),
+  row(2, "openai", "gpt-demo", null, "Studio", "Ubuntu (WSL)", "api", [8000, 900], "3.60", "Studio API"),
+  row(3, "google", null, "Auto", "מחקר", "Chrome", "browser", null, null, "Gemini web"),
+  row(4, "xai", null, null, "שיווק", "Chrome", "browser", null, null, "Grok web"),
+  row(5, "google", "gemini-demo", null, "Studio", "WIN11", "api", [4000, 1300], "2.40", "Studio API"),
+  row(6, "xai", "grok-demo", null, "Studio", "WIN11", "api", [900, 520], "1.20", "Studio API"),
+];
+
+let runs: ManagedRun[] = [
+  { id: "run-1", label: "Claude Code — GeekNet One", provider: "anthropic", project: "GeekNet One", command: "claude", pid: 4242, state: "running", created_at: iso(30), updated_at: iso(1) },
+];
+let accounts: Account[] = [];
+let killSwitch = false;
+
+const summary = (): Summary => ({
+  since: iso(24 * 60), requests: requests.length, cost_known: "12.40", requests_without_cost: 2, tokens_known: 70920, requests_without_tokens: 2,
+  active_runs: runs.filter((r) => r.state === "running").length, open_alerts: 2,
+  by_provider: [
+    { provider: "anthropic", requests: 1, cost_known: "5.20", requests_without_cost: 0, tokens_known: 55300, requests_without_tokens: 0 },
+    { provider: "openai", requests: 1, cost_known: "3.60", requests_without_cost: 0, tokens_known: 8900, requests_without_tokens: 0 },
+    { provider: "google", requests: 2, cost_known: "2.40", requests_without_cost: 1, tokens_known: 5300, requests_without_tokens: 1 },
+    { provider: "xai", requests: 2, cost_known: "1.20", requests_without_cost: 1, tokens_known: 1420, requests_without_tokens: 1 },
+  ],
+});
+
+const budgets: BudgetStatus[] = [
+  { budget: { id: 1, name: "תקציב חודשי (הדגמה)", scope_kind: "all", scope_value: null, period: "month", limit_amount: "200", currency: "USD", thresholds: [50, 80, 100], hard_block: false }, spent_known: "124.00", reserved: "0", requests_without_cost: 2, percent: 62, crossed_thresholds: [50] },
+];
+
+export async function previewInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  const r = ((): unknown => {
+    switch (cmd) {
+      case "app_info":
+        return { version: "0.1.0", os: "browser", arch: "-", machine: "preview", demo: true, preview: true, kill_switch: killSwitch, schema_version: 1, data_dir: "-", collector: { running: false, addr: null, port: 47821, token_persisted: false, error: "תצוגת דפדפן: אין collector" }, collector_health: null, updater_configured: false } satisfies AppInfo;
+      case "summary": return summary();
+      case "list_requests": {
+        const f = (args.filter ?? {}) as { provider?: string };
+        return requests.filter((r) => !f.provider || r.provider === f.provider);
+      }
+      case "list_runs": return runs;
+      case "stop_run":
+        runs = runs.map((r) => (r.id === args.id ? { ...r, state: "cancelled_locally" } : r));
+        return "graceful";
+      case "stop_all_managed": {
+        const n = runs.filter((r) => r.state === "running").length;
+        runs = runs.map((r) => (r.state === "running" ? { ...r, state: "cancelled_locally" } : r));
+        return n;
+      }
+      case "set_kill_switch": killSwitch = Boolean(args.on); return 0;
+      case "list_accounts": return accounts;
+      case "add_account": {
+        const a: Account = { id: String(Math.random()), provider: args.provider as Account["provider"], kind: args.kind as Account["kind"], display_name: String(args.displayName), status: "unverified", key_ref: null, key_fingerprint: null, last_check_at: null, last_check_detail: null };
+        accounts = [...accounts, a];
+        return a;
+      }
+      case "delete_account": accounts = accounts.filter((a) => a.id !== args.id); return null;
+      case "test_account": return { status: "unverified", detail_he: "תצוגת דפדפן: בדיקות חיבור זמינות רק באפליקציה", http_status: null, paid_call: false };
+      case "list_budget_status": return budgets;
+      case "list_alerts":
+        return [
+          { id: 1, rule: "demo_repeat", severity: "warning", title: "צריכה חריגה לדוגמה", evidence: "בדוק בקשות חוזרות", window_secs: 300, threshold: ">= 4", certainty: "estimated", suggested_action: "נתון הדגמה", created_at: iso(5), acknowledged: false },
+          { id: 2, rule: "demo_budget", severity: "info", title: "חצית 50% מהתקציב החודשי", evidence: "62% מתוך $200", window_secs: null, threshold: "50%", certainty: "estimated", suggested_action: "נתון הדגמה", created_at: iso(50), acknowledged: false },
+        ];
+      case "probe_environment": return [];
+      case "audit_log": return [];
+      case "price_catalog": return [];
+      default:
+        throw new Error("זמין רק באפליקציית שולחן העבודה");
+    }
+  })();
+  return r as T;
+}

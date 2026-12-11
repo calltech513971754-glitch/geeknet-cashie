@@ -1,0 +1,169 @@
+export type ProviderId = "anthropic" | "openai" | "google" | "xai";
+
+export interface Usage {
+  input_total: number | null;
+  cache_read: number | null;
+  cache_write: number | null;
+  output_total: number | null;
+  reasoning: number | null;
+}
+
+export interface RequestRow {
+  id: string;
+  provider: string | null;
+  provider_request_id: string | null;
+  channel: string | null;
+  machine: string | null;
+  account_id: string | null;
+  project: string | null;
+  session_id: string | null;
+  agent: string | null;
+  parent_agent: string | null;
+  model_requested: string | null;
+  model_reported: string | null;
+  model_displayed: string | null;
+  status: string | null;
+  usage: Usage;
+  cost_amount: string | null;
+  cost_currency: string | null;
+  cost_state: "estimate" | "reported_billing" | "unknown" | string;
+  cost_source: string | null;
+  match_certainty: string;
+  destination_host: string | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  observation_count: number;
+  demo: boolean;
+}
+
+export interface ProviderSummary {
+  provider: string;
+  requests: number;
+  cost_known: string | null;
+  requests_without_cost: number;
+  tokens_known: number | null;
+  requests_without_tokens: number;
+}
+
+export interface Summary {
+  since: string;
+  requests: number;
+  cost_known: string | null;
+  requests_without_cost: number;
+  tokens_known: number | null;
+  requests_without_tokens: number;
+  active_runs: number;
+  open_alerts: number;
+  by_provider: ProviderSummary[];
+}
+
+export interface Account {
+  id: string;
+  provider: ProviderId;
+  kind: "subscription" | "api" | "admin" | "cli";
+  display_name: string;
+  status: string;
+  key_ref: string | null;
+  key_fingerprint: string | null;
+  last_check_at: string | null;
+  last_check_detail: string | null;
+}
+
+export interface Budget {
+  id: number;
+  name: string;
+  scope_kind: string;
+  scope_value: string | null;
+  period: "day" | "month";
+  limit_amount: string;
+  currency: string;
+  thresholds: number[];
+  hard_block: boolean;
+}
+
+export interface BudgetStatus {
+  budget: Budget;
+  spent_known: string;
+  reserved: string;
+  requests_without_cost: number;
+  percent: number | null;
+  crossed_thresholds: number[];
+}
+
+export interface AlertRow {
+  id: number;
+  rule: string;
+  severity: string;
+  title: string;
+  evidence: string;
+  window_secs: number | null;
+  threshold: string | null;
+  certainty: string | null;
+  suggested_action: string | null;
+  created_at: string;
+  acknowledged: boolean;
+}
+
+export interface ManagedRun {
+  id: string;
+  label: string;
+  provider: string | null;
+  project: string | null;
+  command: string;
+  pid: number | null;
+  state: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AppInfo {
+  version: string;
+  os: string;
+  arch: string;
+  machine: string;
+  demo: boolean;
+  preview?: boolean;
+  kill_switch: boolean;
+  schema_version: number;
+  data_dir: string;
+  collector: { running: boolean; addr: string | null; port: number; token_persisted: boolean; error: string | null };
+  collector_health: Record<string, number> | null;
+  updater_configured: boolean;
+}
+
+export interface CheckResult {
+  status: string;
+  detail_he: string;
+  http_status: number | null;
+  paid_call: boolean;
+}
+
+export interface Filter {
+  provider?: string;
+  machine?: string;
+  project?: string;
+  account_id?: string;
+  model?: string;
+  agent?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface EnvComponent {
+  name: string;
+  detected: boolean;
+  detail: string;
+  support_he: string;
+}
+
+export interface AuditRow {
+  id: number;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  result: string;
+  detail: string | null;
+}

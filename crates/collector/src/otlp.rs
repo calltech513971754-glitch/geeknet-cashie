@@ -118,10 +118,11 @@ pub fn observations_from_logs(body: &Value, default_machine: &str) -> (Vec<Obser
                     machine: s(&res, "host.name").or_else(|| Some(default_machine.to_string())),
                     os_user: None,
                     account_id: s(&attrs, "user.account_uuid"),
-                    project: None,
+                    // set by the managed launcher via OTEL_RESOURCE_ATTRIBUTES
+                    project: s(&res, "geeknet.project"),
                     session_id: s(&attrs, "session.id"),
                     agent: s(&attrs, "agent.name").or_else(|| Some("Claude Code".into())),
-                    parent_agent: None,
+                    parent_agent: s(&res, "geeknet.run_id"),
                     pid: None,
                     model_requested: None,
                     model_reported: s(&attrs, "model"),
