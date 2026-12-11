@@ -361,6 +361,51 @@ fn scan_anomalies(state: State<AppState>) -> CmdResult<usize> {
     })
 }
 
+/// Loop guard: for each RUNNING managed agent, check its own recent telemetry for loop evidence.
+/// Only runs this app owns are returned, because only those can be stopped honestly.
+#[tauri::command]
+fn loop_check(state: State<AppState>, burn_tokens: Option<u64>) -> CmdResult<Vec<Value>> {
+    let ids: Vec<String> = state.runs.lock().map_err(err)?.keys().cloned().collect();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let rules = geeknet_core::anomaly::LoopRules { burn_tokens: burn_tokens.unwrap_or(1_000_000), ..Default::default() };
+    let now = chrono::Utc::now().timestamp();
+    state.store(|s| {
+        let runs = s.list_runs()?;
+        let mut out = vec![];
+        for r in runs.iter().filter(|r| ids.contains(&r.id) && r.state == "running") {
+            let facts = s.run_facts(&r.id, rules.window_secs)?;
+            let signals = geeknet_core::anomaly::detect_loop(&rules, now, &facts);
+            if !signals.is_empty() {
+                out.push(json!({ "run_id": r.id, "label": r.label, "provider": r.provider, "project": r.project, "signals": signals }));
+            }
+        }
+        Ok(out)
+    })
+}
+
+/// Record what happened to a loop alert (continue / stop now / auto stop) in the audit log.
+#[tauri::command]
+fn loop_decision(state: State<AppState>, run_id: String, decision: String) -> CmdResult<()> {
+    let d = match decision.as_str() {
+        "continue" | "stop_now" | "auto_stop" => decision,
+        _ => return Err("unknown decision".into()),
+    };
+    state.store(|s| s.audit("user", "loop_alert", &run_id, &d, None))
+}
+
+/// Bring the main window to the front (loop alert popup).
+#[tauri::command]
+fn focus_main_window(app: tauri::AppHandle) -> CmdResult<()> {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn price_catalog(state: State<AppState>) -> CmdResult<Vec<geeknet_core::pricing::PriceEntry>> {
     state.store(|s| s.price_catalog())
@@ -847,6 +892,9 @@ pub fn run() {
             stop_run,
             stop_all_managed,
             stop_run_now,
+            loop_check,
+            loop_decision,
+            focus_main_window,
             set_kill_switch,
             claude_telemetry_plan,
             claude_telemetry_apply,

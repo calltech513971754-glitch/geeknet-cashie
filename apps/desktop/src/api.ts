@@ -2,6 +2,7 @@
 // screenshots and UI tests) a clearly-labelled demo backend answers instead.
 import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary, BillingRow } from "./types";
 import { previewInvoke } from "./preview";
+import type { LoopHit } from "./components/LoopGuard";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -53,6 +54,9 @@ export const api = {
   launchManaged: (a: { label: string; program: string; args: string[]; provider?: string; project?: string; cwd?: string; viaGateway?: boolean; runtime?: "host" | "docker" | "wsl"; target?: string }) => call<string>("launch_managed", a),
   stopRun: (id: string, graceSecs?: number) => call<string>("stop_run", { id, graceSecs }),
   stopRunNow: (id: string) => call<string>("stop_run_now", { id }),
+  loopCheck: (burnTokens: number) => call<LoopHit[]>("loop_check", { burnTokens }),
+  loopDecision: (runId: string, decision: "continue" | "stop_now" | "auto_stop") => call<void>("loop_decision", { runId, decision }),
+  focusMainWindow: () => call<void>("focus_main_window"),
   stopAllManaged: () => call<number>("stop_all_managed"),
   setKillSwitch: (on: boolean) => call<number>("set_kill_switch", { on }),
   claudeTelemetryPlan: () => call<{ path: string; exists: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),

@@ -61,6 +61,9 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "stop_run_now":
         runs = runs.map((r) => (r.id === args.id ? { ...r, state: "cancelled_locally" } : r));
         return "stopped_now";
+      case "loop_check": return [];
+      case "loop_decision": return null;
+      case "focus_main_window": return null;
       case "stop_all_managed": {
         const n = runs.filter((r) => r.state === "running").length;
         runs = runs.map((r) => (r.state === "running" ? { ...r, state: "cancelled_locally" } : r));

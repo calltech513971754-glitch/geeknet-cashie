@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Card } from "../components/common";
+import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
 import type { AppInfo } from "../types";
 
 type Plan = Awaited<ReturnType<typeof api.claudeTelemetryPlan>>;
@@ -9,6 +10,9 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [plan, setPlan] = useState<Plan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [days, setDays] = useState("180");
+  const [loop, setLoop] = useState<LoopSettings>(loadLoopSettings);
+  const setL = (p: Partial<LoopSettings>) => { const n = { ...loop, ...p }; setLoop(n); saveLoopSettings(n); };
+  const num = (v: string) => (/^\d+$/.test(v) ? Number(v) : 0);
   const run = async (f: () => Promise<unknown>, ok: (r: unknown) => string) => {
     try { setMsg(ok(await f())); } catch (e) { setMsg("שגיאה: " + String(e)); }
     reload();
@@ -59,6 +63,21 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
             <p className="hint">נכתב רק בלוק env בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). תוכן prompts נשאר כבוי. הפעל מחדש את Claude Code לאחר השינוי.</p>
           </>
         ) : <p className="hint">זמין באפליקציה בלבד</p>}
+      </Card>
+      <Card title="התראת לולאה (סוכן ששורף טוקנים)">
+        <div className="form">
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.enabled} onChange={(e) => setL({ enabled: e.target.checked })} /> התראה פעילה</label>
+          <label>אורך הסירנה (שניות)<input className="ltr" style={{ width: 90 }} value={loop.sirenSecs} onChange={(e) => setL({ sirenSecs: Math.min(60, num(e.target.value)) })} /></label>
+          <label>עצירה אוטומטית אחרי (שניות, 0 = לעולם לא)<input className="ltr" style={{ width: 90 }} value={loop.autoStopSecs} onChange={(e) => setL({ autoStopSecs: Math.min(3600, num(e.target.value)) })} /></label>
+          <label>סף טוקנים ב־5 דקות (0 = כבוי)<input className="ltr" style={{ width: 130 }} value={loop.burnTokens} onChange={(e) => setL({ burnTokens: num(e.target.value) })} /></label>
+          <label>אחרי "זה בסדר", לא להתריע שוב (דקות)<input className="ltr" style={{ width: 90 }} value={loop.snoozeMins} onChange={(e) => setL({ snoozeMins: Math.max(1, num(e.target.value)) })} /></label>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.dnd} onChange={(e) => setL({ dnd: e.target.checked })} /> נא לא להפריע (DND): בלי סירנה, החלון והספירה נשארים</label>
+          <div className="row">
+            <button className="btn" onClick={() => playSiren(loop.sirenSecs)} disabled={loop.sirenSecs === 0}>השמע סירנה לבדיקה</button>
+            <button className="btn" onClick={() => { setLoop(defaultLoopSettings); saveLoopSettings(defaultLoopSettings); }}>ברירת מחדל</button>
+          </div>
+        </div>
+        <p className="hint">סוכן נחשב "בלולאה" כשאותה בקשה נשלחת 4 פעמים או יותר ב־5 דקות, כשיש 5 שגיאות או ניסיונות חוזרים, או כשהוא עובר את סף הטוקנים. יופיע חלון קופץ עם סירנה וספירה לאחור, ובסופה הסוכן נעצר מייד. אפשר ללחוץ "עצור מייד" או "זה בסדר, שימשיך". חל על סוכנים שהופעלו מתוך האפליקציה (רק אותם ניתן לעצור).</p>
       </Card>
       <Card title="עצירה כללית">
         <div className="row">

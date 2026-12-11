@@ -2,6 +2,7 @@ import { BarChart3, Bell, ChevronsLeft, ChevronsRight, Database, FolderGit2, Fol
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
 import { ProviderGlyph } from "./components/common";
+import { LoopGuard } from "./components/LoopGuard";
 import { dirOf, LangCtx, providerTab, tFor, type Key, type Lang } from "./i18n";
 import { Accounts } from "./pages/Accounts";
 import { Agents } from "./pages/Agents";
@@ -111,6 +112,7 @@ export default function App() {
           {page === "settings" && <Settings info={info} reload={reload} />}
         </main>
 
+        <LoopGuard />
         <footer className="footer">
           <nav className="bottombar" aria-label="ניווט מהיר">
             <button onClick={() => setPage("reports")}><BarChart3 size={20} />{T("bottom_reports")}</button>

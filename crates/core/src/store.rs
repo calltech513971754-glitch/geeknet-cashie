@@ -1236,9 +1236,23 @@ impl Store {
 
     /// Facts for the anomaly engine over the last `secs` seconds.
     pub fn recent_facts(&self, secs: i64) -> Result<Vec<crate::anomaly::ReqFact>> {
+        self.facts_where(secs, None)
+    }
+
+    /// Facts for one managed run (requests whose telemetry carries `geeknet.run_id`).
+    pub fn run_facts(&self, run_id: &str, secs: i64) -> Result<Vec<crate::anomaly::ReqFact>> {
+        self.facts_where(secs, Some(run_id))
+    }
+
+    fn facts_where(&self, secs: i64, run_id: Option<&str>) -> Result<Vec<crate::anomaly::ReqFact>> {
         let since = (Utc::now() - chrono::Duration::seconds(secs)).to_rfc3339();
-        let mut st = self.conn.prepare("SELECT first_seen_at, session_id, status, input_total, cache_read, COALESCE(provider,'')||'|'||COALESCE(model_reported,model_requested,'')||'|'||COALESCE(input_total,'') FROM requests WHERE first_seen_at >= ?1")?;
-        let rows = st.query_map([since], |r| {
+        let mut st = self.conn.prepare(
+            "SELECT first_seen_at, session_id, status, input_total, cache_read, COALESCE(provider,'')||'|'||COALESCE(model_reported,model_requested,'')||'|'||COALESCE(input_total,''), output_total
+             FROM requests WHERE first_seen_at >= ?1 AND (?2 IS NULL OR parent_agent = ?2)",
+        )?;
+        let rows = st.query_map(params![since, run_id], |r| {
+            let input: Option<i64> = r.get(3)?;
+            let output: Option<i64> = r.get(6)?;
             let ts: String = r.get(0)?;
             Ok(crate::anomaly::ReqFact {
                 ts: DateTime::parse_from_rfc3339(&ts).map(|d| d.timestamp()).unwrap_or(0),
@@ -1247,6 +1261,10 @@ impl Store {
                 input_total: r.get::<_, Option<i64>>(3)?.map(|v| v as u64),
                 cache_read: r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
                 fingerprint: Some(crate::redact::key_fingerprint(&r.get::<_, String>(5)?)),
+                tokens_total: match (input, output) {
+                    (Some(i), Some(o)) => Some((i + o).max(0) as u64),
+                    _ => None,
+                },
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
