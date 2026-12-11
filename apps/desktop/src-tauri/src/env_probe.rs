@@ -36,7 +36,7 @@ pub fn probe() -> Vec<Component> {
     #[cfg(windows)]
     let wsl = run("wsl.exe", &["--status"]).or_else(|| run("wsl.exe", &["-l", "-q"]));
     #[cfg(not(windows))]
-    let wsl: Option<String> = None;
+    let wsl: Option<String> = std::hint::black_box(None);
     let node = run("node", &["--version"]);
     vec![
         Component { name: "Claude Code CLI", detected: claude.is_some(), detail: claude.unwrap_or_default(), support_he: "טלמטריה רשמית (OTLP) והפעלה מנוהלת" },

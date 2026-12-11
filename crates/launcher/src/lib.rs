@@ -231,3 +231,45 @@ mod tests {
         assert_eq!(p.stop(Duration::from_secs(1)).unwrap(), StopOutcome::AlreadyExited(Some(0)));
     }
 }
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    fn pid_running(pid: u32) -> bool {
+        let out = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
+    }
+
+    #[test]
+    fn job_object_stops_child_and_grandchild_only() {
+        let outsider = std::process::Command::new("ping").args(["-n", "60", "127.0.0.1"]).spawn().unwrap();
+        let dir = std::env::temp_dir().join(format!("gn-launch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pidfile = dir.join("gc.pid");
+        let script = format!(
+            "$p = Start-Process -FilePath ping -ArgumentList '-n','60','127.0.0.1' -PassThru -WindowStyle Hidden; Set-Content -Path '{}' -Value $p.Id; Start-Sleep -Seconds 60",
+            pidfile.display()
+        );
+        let mut p = ManagedProcess::spawn("powershell", &["-NoProfile".into(), "-Command".into(), script], None, &[]).unwrap();
+        let mut gc = None;
+        for _ in 0..100 {
+            if let Ok(s) = std::fs::read_to_string(&pidfile) {
+                if let Ok(v) = s.trim().parse::<u32>() {
+                    gc = Some(v);
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let gc = gc.expect("grandchild pid");
+        assert!(pid_running(gc));
+        let r = p.stop(Duration::from_secs(2)).unwrap();
+        assert!(matches!(r, StopOutcome::Forced | StopOutcome::Graceful(_)), "{r:?}");
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!pid_running(gc), "grandchild in the job must be gone");
+        assert!(pid_running(outsider.id()), "outsider must survive");
+        let mut o = outsider;
+        let _ = o.kill();
+    }
+}

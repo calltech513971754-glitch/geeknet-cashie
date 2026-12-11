@@ -1,0 +1,73 @@
+2026-12-11T07:51:44Z
+     Running unittests src/lib.rs (target/release/deps/geeknet_cashier_lib-eb19512c161ffa9c)
+test providers::tests::subscription_has_no_fake_check ... ok
+test providers::tests::statuses_never_claim_connected_without_2xx ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main.rs (target/release/deps/geeknet_cashier-90b30c757ee8dc6f)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs (target/release/deps/geeknet_collector-ca50de212a126cf1)
+test claude_settings::tests::merges_without_touching_other_settings ... ok
+test claude_settings::tests::existing_destination_is_a_conflict_not_overwritten ... ok
+test native::tests::framing_roundtrip_and_limits ... ok
+test native::tests::only_allowlisted_hosts_and_healthy_reads ... ok
+test native::tests::app_down_is_reported_not_hidden ... ok
+test otlp::tests::maps_api_request_and_ignores_prompt_content ... ok
+test claude_settings::tests::apply_backs_up_and_writes ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/bin/native_host.rs (target/release/deps/geeknet_native_host-7d217cc04c108c13)
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/server.rs (target/release/deps/server-3e6e1d80a17d29aa)
+test binds_loopback_only ... ok
+test auth_origin_replay_and_ingest ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running unittests src/lib.rs (target/release/deps/geeknet_core-c3de7af6b8aaf119)
+test anomaly::tests::detects_retry_storm_and_repeats ... ok
+test anomaly::tests::low_cache_needs_cache_data ... ok
+test anomaly::tests::quiet_traffic_has_no_alerts ... ok
+test pricing::tests::missing_price_component_is_not_zero ... ok
+test pricing::tests::estimate_uses_decimal_and_does_not_double_count_cache_or_reasoning ... ok
+test pricing::tests::picks_price_by_request_date_and_exactness ... ok
+test redact::tests::fingerprint_is_not_the_key ... ok
+test redact::tests::sanitize_url_drops_query_and_userinfo ... ok
+test usage::tests::anthropic_cache_is_added_not_double_counted ... ok
+test usage::tests::gemini_thoughts_are_separate_from_candidates ... ok
+test usage::tests::merge_max_does_not_sum_cumulative_frames ... ok
+test usage::tests::missing_is_unknown_not_zero ... ok
+test usage::tests::openai_cached_and_reasoning_are_subsets ... ok
+test usage::tests::xai_reasoning_separate_matches_documented_example ... ok
+test export::tests::formula_injection_neutralised ... ok
+test export::tests::csv_has_bom_and_hebrew ... ok
+test redact::tests::redacts_keys_headers_urls ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/store.rs (target/release/deps/store-988be197f3b23633)
+test accounts_start_unverified ... ok
+test claude_code_source_cost_is_estimate_and_not_summed ... ok
+test cumulative_counter_reset_and_replay ... ok
+test reconciliation_compares_not_adds ... ok
+test no_id_means_no_guess_merge_and_unknown_cost_is_not_zero ... ok
+test replay_is_idempotent_and_cross_source_merges_once ... ok
+test run_state_machine_and_restart_recovery ... ok
+test soft_budget_never_blocks_by_default_and_kill_switch_blocks ... ok
+test streaming_cumulative_frames_count_once ... ok
+test backup_restore_and_downgrade_guard ... ok
+test concurrent_reservations_cannot_overspend ... ok
+test ten_thousand_records_query_fast ... ok
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.48s
+     Running unittests src/lib.rs (target/release/deps/geeknet_launcher-86955b8d78e7110f)
+test tests::stop_after_exit_reports_already_exited ... ok
+test tests::graceful_stop_when_child_handles_sigterm ... ok
+test tests::forced_stop_kills_descendants_only_in_owned_tree ... ok
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  07:52:55
+   Duration  1.56s (environment 41%, tests 32%, import 18%, transform 9%)
+
+    Checking geeknet-cashier v0.1.0 (/home/user/geeknet-cashie/apps/desktop/src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.43s
+clippy exit 0

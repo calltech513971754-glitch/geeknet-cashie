@@ -7,6 +7,7 @@
 //!   (backpressure) instead of growing memory without bound.
 
 pub mod claude_settings;
+pub mod native;
 pub mod otlp;
 
 use axum::body::Bytes;

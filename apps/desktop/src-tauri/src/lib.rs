@@ -370,13 +370,14 @@ fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResu
     Ok(label.into())
 }
 
+// Stop commands are async so the bounded grace wait never blocks the UI thread.
 #[tauri::command]
-fn stop_run(state: State<AppState>, id: String, grace_secs: Option<u64>) -> CmdResult<String> {
+async fn stop_run(state: State<'_, AppState>, id: String, grace_secs: Option<u64>) -> CmdResult<String> {
     stop_one(&state, &id, grace_secs.unwrap_or(10), "user")
 }
 
 #[tauri::command]
-fn stop_all_managed(state: State<AppState>) -> CmdResult<usize> {
+async fn stop_all_managed(state: State<'_, AppState>) -> CmdResult<usize> {
     stop_all(&state, "user")
 }
 
@@ -392,7 +393,7 @@ fn stop_all(state: &AppState, actor: &str) -> CmdResult<usize> {
 }
 
 #[tauri::command]
-fn set_kill_switch(state: State<AppState>, on: bool) -> CmdResult<usize> {
+async fn set_kill_switch(state: State<'_, AppState>, on: bool) -> CmdResult<usize> {
     state.store(|s| s.set_kill_switch(on, "user"))?;
     if on {
         stop_all(&state, "kill_switch")

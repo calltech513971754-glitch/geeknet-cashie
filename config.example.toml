@@ -1,0 +1,14 @@
+# GeekNet_Cashier example configuration (no secrets here; keys live in the OS credential store).
+# NOTE: v0.1.0 does not read this file yet; these are the built-in defaults, documented for reference.
+[collector]
+bind = "127.0.0.1"   # loopback only; never 0.0.0.0
+port = 47821
+queue_capacity = 10000
+
+[privacy]
+collect_prompt_content = false
+retention_days = 180
+
+[budgets]
+default_thresholds = [50, 80, 100]
+hard_block_default = false

@@ -42,7 +42,7 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
             </select>
           </label>
           <label>פרויקט<input value={project} onChange={(e) => setProject(e.target.value)} /></label>
-          <label>תיקייה<input className="ltr" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="C:\\Projects\\..." /></label>
+          <label>תיקייה<input className="ltr" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="C:\Projects\..." /></label>
           <button className="btn primary" onClick={launch} disabled={!program.trim() || !label.trim()}><Play size={15} /> הפעל</button>
         </div>
         <p className="hint">ב־Claude Code המערכת מזריקה משתני טלמטריה לריצה זו בלבד ומשייכת אותה לפרויקט. ב־Windows התהליך משויך ל־Job Object; עצירה פונה רק אליו ולצאצאיו.</p>
