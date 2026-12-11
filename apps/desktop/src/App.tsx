@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
 import { ProviderGlyph } from "./components/common";
 import { LoopGuard } from "./components/LoopGuard";
+import { AutoUpdater } from "./components/AutoUpdater";
 import { dirOf, LangCtx, providerTab, tFor, type Key, type Lang } from "./i18n";
 import { Accounts } from "./pages/Accounts";
 import { Agents } from "./pages/Agents";
@@ -90,6 +91,7 @@ export default function App() {
         </nav>
 
         <main className="main">
+          <AutoUpdater info={info} />
           {info?.demo && page !== "home" && <div className="banner demo">{info.preview ? T("previewPill") : T("demoPill")} — הנתונים במסך זה אינם אמיתיים</div>}
           {(page === "home" || page === "accounts") && (
             <div className="card tabs" role="tablist" aria-label="ספקים">
