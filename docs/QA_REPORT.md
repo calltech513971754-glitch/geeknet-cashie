@@ -37,6 +37,17 @@ All runs use synthetic fixtures/mocks. **No live provider call was made** (no ke
 - Real Docker daemon: managed container stopped by label; outsider container survived (`qa-evidence/logs/docker_stop_linux.txt`).
 - Not run: live provider calls, live admin billing import, real WSL, Windows Docker Desktop, update install (no signing key).
 
+## v0.1.2 — Round B (CI, run 48795181739, commit 8cabfc6)
+- windows-latest and ubuntu-24.04: all Rust + UI tests passed, clippy clean, incl. Windows Job Object test and gateway e2e.
+- One earlier Windows run (48790060002) failed `job_object_stops_child_and_grandchild_only` because PowerShell took >10 s to
+  start on the runner (test waited 10 s for the pid file). Wait raised to 60 s; product code unchanged; passed since.
+- macos-latest: **not run** — GitHub had no macOS runner ("job was not acquired ... capacity"), cancelled by GitHub. Not a pass.
+
+## v0.1.2 — Round C (same run)
+- Windows: `GeekNet_Cashier_0.1.2_x64-setup.exe` (5.11 MiB) and `.msi` (7.54 MiB) built, **unsigned**; smoke: app started,
+  collector answered 401 on 127.0.0.1:47821. Artifact id 16528102842 (14-day retention). Linux bundles built; macOS not built.
+- Not run: install/upgrade over 0.1.0 on the owner's PC, live provider calls, live billing import, update install.
+
 ## Not run / open
 Install + upgrade + uninstall on a real Windows 11 PC; tray menu interaction on Windows; DPI 150% on Windows; keyboard-only and screen-reader pass;
 live connection checks; Chrome extension on live sites; update flow (not implemented); CPU/RAM idle/soak measurement; disk-full and sleep/wake tests.
