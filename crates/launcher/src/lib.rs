@@ -355,7 +355,8 @@ mod windows_tests {
         );
         let mut p = ManagedProcess::spawn("powershell", &["-NoProfile".into(), "-Command".into(), script], None, &[]).unwrap();
         let mut gc = None;
-        for _ in 0..100 {
+        // PowerShell cold start on a busy CI runner can exceed 10 s; wait up to 60 s for the pid file.
+        for _ in 0..600 {
             if let Ok(s) = std::fs::read_to_string(&pidfile) {
                 if let Ok(v) = s.trim().parse::<u32>() {
                     gc = Some(v);
