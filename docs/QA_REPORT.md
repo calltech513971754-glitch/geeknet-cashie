@@ -1,0 +1,33 @@
+# QA report — v0.1.0 (2026-12-11)
+
+All runs use synthetic fixtures/mocks. **No live provider call was made** (no keys provided). "Not run" ≠ "passed".
+
+## Round A — local first verification (commit 125d6c7, Linux container)
+- OS: Ubuntu 24.04 (container, x86_64); rustc 1.97.0; Node 22.23.5; Chrome headless for screenshots.
+- `cargo test --workspace --release` → 43 passed, 0 failed (core 17 unit + 12 integration, collector 7 + 2, launcher 3 Unix, desktop 2). Log: `qa-evidence/logs/roundA.txt`.
+- `npx tsc` + `npx vitest run` → 5 passed. `cargo clippy --workspace --all-targets -D warnings` → clean.
+- Load (mock): 10,000 requests ingested in 437 ms; page(100 @ offset 5000) + summary in 3 ms (release, in-memory SQLite).
+- Failures found and fixed in this round:
+  1. Billing re-import not de-duplicated when `account_id` is NULL (SQLite NULLs are distinct in UNIQUE) → expression index with `COALESCE`.
+  2. `/ingest/observation` parsed JSON before auth (returned 422 instead of 401) → auth before parsing.
+  3. Home page cards overlapped at 1366×768 (flex shrink) → content scrolls inside main area instead.
+  4. Stop commands ran on the UI thread (UI froze during grace period) → async commands.
+- Desktop E2E (real release binary under Xvfb 1920×1080, Linux): app starts; collector `/health` → 401 without token, 403 with foreign Origin;
+  launched `sleep 300` as managed run via the Agents screen, stopped it via the UI → state "נעצר מקומית"; an unrelated `sleep 400` survived.
+  Evidence: `qa-evidence/screens/linux-app-*.png`. Browser-preview screenshots: `home-1920x1080.png`, `home-1366x768.png`, `home-1920x1080-scale125.png`.
+
+## Round B — CI after fixes (commit 63fc358, GitHub Actions run 48740103426)
+- windows-latest (Windows Server 2025, image windows-2025-vs2026, rustc 1.100.1): all Rust + UI tests passed, **including
+  `windows_tests::job_object_stops_child_and_grandchild_only`** (Job Object stopped child + grandchild; outsider process survived).
+- ubuntu-24.04 and macos-latest: all tests passed; clippy clean on all three.
+
+## Round C — release gates on commit 63fc358 (same run)
+- Windows installer job: `tauri build --bundles nsis,msi` → `GeekNet_Cashier_0.1.0_x64-setup.exe` (4.36 MiB), `GeekNet_Cashier_0.1.0_x64_en-US.msi` (6.21 MiB), plus `geeknet-native-host.exe`. **Unsigned.**
+- Windows smoke: built app started, stayed alive 15 s, collector answered `401` on 127.0.0.1:47821 without a token. (App binary run, not the installed copy.)
+- Linux (deb, AppImage) and macOS (dmg) bundles built — **not tested on a real machine**.
+- Artifacts: run 48740103426 → "GeekNet_Cashier-windows-unsigned-63fc358…" (expires 2026-12-25).
+
+## Not run / open
+Install + upgrade + uninstall on a real Windows 11 PC; tray menu interaction on Windows; DPI 150% on Windows; keyboard-only and screen-reader pass;
+live connection checks; Chrome extension on live sites; update flow (not implemented); CPU/RAM idle/soak measurement; disk-full and sleep/wake tests.
+No open blocking failure in the implemented scope.
