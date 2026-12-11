@@ -1,4 +1,4 @@
-# Capability matrix (by evidence, not intent) — v0.1.0, 2026-12-11
+# Capability matrix (by evidence, not intent) — v0.1.1, 2026-12-11
 
 Legend: **T** implemented and tested in a real run · **F** tested against fixtures/mocks only (no live provider) ·
 **U** implemented, not verified in this environment · **P** planned, not implemented · **N** not exposed by provider / unsupported.
@@ -7,13 +7,13 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 | Provider / channel | Measure | Actual model | Cost | Subscription | History | Destination | Stop | Hard budget |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code (CLI) | F | F | F (Claude Code's own estimate) | N | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
-| Anthropic API | P | P | U (catalog estimate) | N | P | P | P | P |
+| Anthropic API (via local gateway) | F (mock upstream, JSON + SSE) | F | U (dated catalog estimate) | N | P | F (fixed host allowlist) | P (kill switch blocks new requests) | F |
 | claude.ai (Chrome) | U (visible model only) | U | N | N | N | N | P | N |
-| OpenAI API | P | P | U | N | P | P | P | P |
+| OpenAI API (via local gateway) | F (Chat stream: only with include_usage) | F | U | N | P | F | P | F |
 | ChatGPT (Chrome) | U | U ("Auto" → actual unknown) | N | N | N | N | P | N |
-| Gemini API | P | P | N (no prices loaded) | N | P | P | P | P |
+| Gemini API (via local gateway) | F | F | U | N | P | F | P | F |
 | Gemini (Chrome) | U | U | N | N | N | N | P | N |
-| xAI API | P | P | N | N | P | P | P | P |
+| xAI API (via local gateway) | F | F | U | N | P | F | P | F |
 | Grok (Chrome) | U | U | N | N | N | N | P | N |
 
 Connection checks (no model call, no token charge): Anthropic `GET /v1/models`, OpenAI `GET /v1/models`, Gemini `GET v1beta/models`,
@@ -27,4 +27,7 @@ Other:
 - Graceful stop on Windows (CTRL_BREAK) is best effort; GUI host may not share a console → bounded wait then forced job termination.
 - Browser Stop: content script clicks the site's own Stop button in that tab only (**U**); closing a tab is not proof of cancellation.
 - Stop ≠ billing stopped: UI and audit say "stopped locally; no provider confirmation".
-- Price catalog ships **empty** (no unverified prices). Add dated entries manually; Claude Code rows use Claude Code's own cost estimate.
+- Price catalog ships with official prices checked 2026-12-11 (source URL per row, long-context tiers); user edits win. Claude Code rows use Claude Code's own cost estimate.
+- Local API gateway (127.0.0.1:47822) is opt-in per client via documented base-URL overrides. Client keys pass through and are never stored.
+  Hard budgets: all applicable hard budgets are reserved atomically before sending; unknown price + hard budget in scope = refused (not guessed).
+- Projects: Claude Code `SessionStart` http hook gives the session's working folder → project = repo/folder name only (**F**).

@@ -1,6 +1,6 @@
 use geeknet_core::model::{Observation, RunState};
 use geeknet_core::pricing::PriceEntry;
-use geeknet_core::store::{Budget, CumulativeTracker, Filter, IngestOutcome, Store, StoreError};
+use geeknet_core::store::{Budget, CumulativeTracker, Filter, IngestOutcome, PreflightCtx, Store, StoreError};
 use geeknet_core::usage::{from_anthropic, from_openai_chat};
 use rust_decimal_macros::dec;
 use serde_json::json;
@@ -254,4 +254,38 @@ fn session_project_backfills_past_and_future_requests() {
     assert_eq!(projects, vec!["explicit", "my-app", "my-app"]);
     assert!(s.set_session_project("", "x", "t").is_err());
     assert_eq!(s.session_project("sess-1").unwrap().as_deref(), Some("my-app"));
+}
+
+#[test]
+fn gateway_preflight_is_all_or_nothing_across_budgets() {
+    let mut s = Store::open_in_memory().unwrap();
+    let b = |name: &str, kind: &str, val: Option<&str>, limit: &str, hard: bool| Budget {
+        id: 0,
+        name: name.into(),
+        scope_kind: kind.into(),
+        scope_value: val.map(Into::into),
+        period: "day".into(),
+        limit_amount: limit.into(),
+        currency: "USD".into(),
+        thresholds: vec![100],
+        hard_block: hard,
+    };
+    let all = s.add_budget(&b("all", "all", None, "10", true)).unwrap();
+    s.add_budget(&b("openai", "provider", Some("openai"), "1", true)).unwrap();
+    s.add_budget(&b("soft", "provider", Some("openai"), "0.01", false)).unwrap();
+    let anth = PreflightCtx { provider: "anthropic".into(), ..Default::default() };
+    let oai = PreflightCtx { provider: "openai".into(), ..Default::default() };
+    // anthropic: only "all" applies; soft budgets never block
+    assert_eq!(s.preflight(&anth, "r1", Some(dec!(2))).unwrap().len(), 1);
+    // openai: 0.6 fits both hard budgets -> two reservations
+    assert_eq!(s.preflight(&oai, "r2", Some(dec!(0.6))).unwrap().len(), 2);
+    // openai: 0.6 more breaks the 1 USD provider budget -> nothing reserved, not even on "all"
+    let before = s.budget_status().unwrap().into_iter().find(|x| x.budget.id == all).unwrap().reserved;
+    assert!(matches!(s.preflight(&oai, "r3", Some(dec!(0.6))), Err(StoreError::BudgetExceeded(_))));
+    let after = s.budget_status().unwrap().into_iter().find(|x| x.budget.id == all).unwrap().reserved;
+    assert_eq!(before, after);
+    // unknown price with a hard budget in scope -> refused, not guessed
+    assert!(matches!(s.preflight(&anth, "r4", None), Err(StoreError::BudgetExceeded(_))));
+    s.set_kill_switch(true, "test").unwrap();
+    assert!(matches!(s.preflight(&anth, "r5", Some(dec!(0))), Err(StoreError::KillSwitch)));
 }

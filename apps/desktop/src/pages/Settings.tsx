@@ -34,6 +34,17 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           <dt>סטטיסטיקה</dt><dd className="ltr">{info?.collector_health ? Object.entries(info.collector_health).map(([k, v]) => `${k}=${v}`).join(" · ") : "—"}</dd>
         </dl>
       </Card>
+      <Card title="Gateway מקומי ל־API">
+        <dl className="kv">
+          <dt>מצב</dt><dd>{info?.gateway?.running ? <span className="badge ok">פועל</span> : <span className="badge bad">לא פועל</span>} {info?.gateway?.error}</dd>
+          <dt>Claude / Anthropic</dt><dd className="ltr">ANTHROPIC_BASE_URL=http://127.0.0.1:{info?.gateway?.port ?? 47822}/anthropic</dd>
+          <dt>OpenAI</dt><dd className="ltr">OPENAI_BASE_URL=http://127.0.0.1:{info?.gateway?.port ?? 47822}/openai/v1</dd>
+          <dt>Gemini</dt><dd className="ltr">http://127.0.0.1:{info?.gateway?.port ?? 47822}/gemini (GOOGLE_GEMINI_BASE_URL / base_url)</dd>
+          <dt>Grok / xAI</dt><dd className="ltr">base_url=http://127.0.0.1:{info?.gateway?.port ?? 47822}/xai/v1</dd>
+          <dt>סטטיסטיקה</dt><dd className="ltr">{info?.gateway_stats ? Object.entries(info.gateway_stats).map(([k, v]) => `${k}=${v}`).join(" · ") : "—"}</dd>
+        </dl>
+        <p className="hint">אופציונלי: כלי שמכוון לכתובת הזו שולח דרכה את בקשות ה־API. המפתח שלך עובר כמו שהוא לשרת הרשמי של הספק ואינו נשמר. השימוש נמדד מהתשובה האמיתית, וחסם תקציב קשיח ומתג העצירה נבדקים לפני שהבקשה יוצאת. נשמרים רק מזהים, מודל, טוקנים ועלות, בלי תוכן. בזרם של OpenAI Chat השימוש ידוע רק אם הלקוח ביקש stream_options.include_usage, אחרת הוא יוצג כ"לא ידוע".</p>
+      </Card>
       <Card title="Claude Code — טלמטריה רשמית">
         {plan ? (
           <>

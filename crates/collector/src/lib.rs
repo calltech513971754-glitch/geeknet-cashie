@@ -7,6 +7,7 @@
 //!   (backpressure) instead of growing memory without bound.
 
 pub mod claude_settings;
+pub mod gateway;
 pub mod native;
 pub mod otlp;
 
@@ -70,6 +71,8 @@ struct AppState {
 pub struct CollectorHandle {
     pub addr: SocketAddr,
     pub stats: Arc<Stats>,
+    /// Queue to the writer thread (shared with the API gateway).
+    pub tx: SyncSender<WriterMsg>,
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
@@ -260,7 +263,7 @@ pub async fn start(db: PathBuf, token: String, port: u16, machine: String, on_in
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     let addr = listener.local_addr()?;
     let (stx, srx) = tokio::sync::oneshot::channel::<()>();
-    let app = router(token, tx, stats.clone(), machine);
+    let app = router(token, tx.clone(), stats.clone(), machine);
     tokio::spawn(async move {
         let _ = axum::serve(listener, app)
             .with_graceful_shutdown(async {
@@ -268,7 +271,7 @@ pub async fn start(db: PathBuf, token: String, port: u16, machine: String, on_in
             })
             .await;
     });
-    Ok(CollectorHandle { addr, stats, shutdown: Some(stx) })
+    Ok(CollectorHandle { addr, stats, tx, shutdown: Some(stx) })
 }
 
 /// 256-bit random token for the loopback collector.

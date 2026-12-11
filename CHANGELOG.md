@@ -1,6 +1,15 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [0.1.2] - 2026-12-11
+### Added
+- Local API gateway on 127.0.0.1:47822 (opt-in per client via base-URL overrides) for Anthropic, OpenAI, Gemini and xAI:
+  forwards only to the official API hosts, meters usage from real JSON and SSE responses, enforces the kill switch and
+  hard budgets *before* sending (all applicable budgets reserved atomically; unknown price with a hard budget = refused).
+  Client keys pass through and are never stored; no prompt/response content is stored.
+- Agents screen: "via gateway" option sets the provider base URL for that managed run only.
+- Settings: gateway status, base URLs and counters.
+
 ## [0.1.1] - 2026-12-11
 ### Fixed
 - Windows: launching `claude` from the Agents screen failed with "program not found". The launcher now resolves programs via PATH × PATHEXT plus common tool folders (`%USERPROFILE%\.local\bin`, `%APPDATA%\npm`), runs `.cmd` shims through cmd.exe, and opens interactive tools in their own console window (still inside the Job Object).

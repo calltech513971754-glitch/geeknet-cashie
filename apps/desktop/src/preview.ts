@@ -48,7 +48,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
   const r = ((): unknown => {
     switch (cmd) {
       case "app_info":
-        return { version: "0.1.0", os: "browser", arch: "-", machine: "preview", demo: true, preview: true, kill_switch: killSwitch, schema_version: 1, data_dir: "-", collector: { running: false, addr: null, port: 47821, token_persisted: false, error: "תצוגת דפדפן: אין collector" }, collector_health: null, updater_configured: false } satisfies AppInfo;
+        return { version: "0.1.0", os: "browser", arch: "-", machine: "preview", demo: true, preview: true, kill_switch: killSwitch, schema_version: 1, data_dir: "-", collector: { running: false, addr: null, port: 47821, token_persisted: false, error: "תצוגת דפדפן: אין collector" }, collector_health: null, gateway: { running: false, port: 47822, error: "תצוגת דפדפן: אין gateway" }, gateway_stats: null, updater_configured: false } satisfies AppInfo;
       case "summary": return summary();
       case "list_requests": {
         const f = (args.filter ?? {}) as { provider?: string };

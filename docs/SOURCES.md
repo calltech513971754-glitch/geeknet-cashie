@@ -11,3 +11,7 @@
 | Anthropic usage fields | not fetched (host not reachable here) | `input_tokens` excludes cache read/creation — from prior knowledge, **re-verify**; admin usage-report path **re-verify** |
 | Tauri | crates.io index | tauri 2.13.0, tauri-build 2.8.0 latest stable (3.x is alpha) |
 | GitHub Actions | git tags | checkout v7.0.1, setup-node v7.2.0, rust-cache v2.9.3, upload-artifact v7.0.2 pinned by SHA |
+| Prices (checked 2026-12-11) | platform.claude.com/en/docs/about-claude/pricing · developers.openai.com/api/docs/pricing · ai.google.dev/gemini-api/docs/pricing · docs.grok.com/developers/pricing | seeded into `crates/core/src/price_seed.rs`, one source URL per row |
+| Claude Code hooks (checked 2026-12-11) | code.claude.com/docs/en/hooks | `"type":"http"` hooks POST the hook input JSON (`session_id`, `cwd`, …); `SessionStart` cannot block; header env interpolation only via `allowedEnvVars` |
+| Claude Code install (checked 2026-12-11) | code.claude.com/docs/en/setup | Windows PowerShell: `irm https://claude.ai/install.ps1 \| iex`; the Claude desktop app does not put `claude` on PATH |
+| Gemini CLI base URL | developers.cloudflare.com/ai-gateway/integrations/coding-agents/gemini-cli/ | `GOOGLE_GEMINI_BASE_URL` (third-party doc, **re-verify**); `XAI_BASE_URL` is not a standard variable — xAI clients set `base_url` themselves |

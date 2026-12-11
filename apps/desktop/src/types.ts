@@ -128,6 +128,8 @@ export interface AppInfo {
   data_dir: string;
   collector: { running: boolean; addr: string | null; port: number; token_persisted: boolean; error: string | null };
   collector_health: Record<string, number> | null;
+  gateway?: { running: boolean; port: number; error: string | null };
+  gateway_stats?: Record<string, number> | null;
   updater_configured: boolean;
 }
 

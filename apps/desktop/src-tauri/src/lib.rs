@@ -25,6 +25,13 @@ fn err<E: std::fmt::Display>(e: E) -> String {
     geeknet_core::redact::redact(&e.to_string())
 }
 
+#[derive(Clone, Serialize, Default)]
+struct GatewayInfo {
+    running: bool,
+    port: u16,
+    error: Option<String>,
+}
+
 #[derive(Clone, Serialize)]
 struct CollectorInfo {
     running: bool,
@@ -45,6 +52,8 @@ pub struct AppState {
     collector: Mutex<CollectorInfo>,
     collector_stats: Mutex<Option<Arc<geeknet_collector::Stats>>>,
     collector_token: Mutex<String>,
+    gateway: Mutex<GatewayInfo>,
+    gateway_stats: Mutex<Option<Arc<geeknet_collector::gateway::GatewayStats>>>,
     runs: Arc<Mutex<HashMap<String, ManagedProcess>>>,
 }
 
@@ -91,6 +100,11 @@ fn app_info(state: State<AppState>) -> CmdResult<Value> {
         "data_dir": g.data_dir.to_string_lossy(),
         "collector": c,
         "collector_health": health,
+        "gateway": state.gateway.lock().map_err(err)?.clone(),
+        "gateway_stats": state.gateway_stats.lock().map_err(err)?.as_ref().map(|s| {
+            use std::sync::atomic::Ordering::Relaxed;
+            json!({"forwarded": s.forwarded.load(Relaxed), "metered": s.metered.load(Relaxed), "blocked": s.blocked.load(Relaxed), "upstream_errors": s.upstream_errors.load(Relaxed)})
+        }),
         "updater_configured": false,
     }))
 }
@@ -327,7 +341,7 @@ fn list_runs(state: State<AppState>) -> CmdResult<Vec<geeknet_core::store::Manag
 /// Start a tool under management. For Claude Code we inject telemetry env vars pointing at the
 /// local collector and tag the run's project, so its usage is attributed without editing settings.
 #[tauri::command]
-fn launch_managed(state: State<AppState>, label: String, program: String, args: Vec<String>, provider: Option<String>, project: Option<String>, cwd: Option<String>) -> CmdResult<String> {
+fn launch_managed(state: State<AppState>, label: String, program: String, args: Vec<String>, provider: Option<String>, project: Option<String>, cwd: Option<String>, via_gateway: Option<bool>) -> CmdResult<String> {
     if state.store(|s| s.kill_switch())? {
         return Err("מתג העצירה הכללי פעיל. כבה אותו כדי להפעיל כלים".into());
     }
@@ -344,6 +358,26 @@ fn launch_managed(state: State<AppState>, label: String, program: String, args: 
             res.push_str(&format!(",geeknet.project={}", p.replace([',', '='], "_")));
         }
         env.push(("OTEL_RESOURCE_ATTRIBUTES".into(), res));
+    }
+    // Optional: route the tool's API calls through the local gateway so hard budgets and the kill
+    // switch apply BEFORE a request is sent (documented base-URL overrides).
+    if via_gateway.unwrap_or(false) {
+        let g = state.gateway.lock().map_err(err)?.clone();
+        if !g.running {
+            return Err(format!("ה־gateway המקומי לא פועל: {}", g.error.unwrap_or_default()));
+        }
+        let base = format!("http://127.0.0.1:{}", g.port);
+        match provider.as_deref() {
+            Some("anthropic") => env.push(("ANTHROPIC_BASE_URL".into(), format!("{base}/anthropic"))),
+            Some("openai") => env.push(("OPENAI_BASE_URL".into(), format!("{base}/openai/v1"))),
+            Some("xai") => env.push(("XAI_BASE_URL".into(), format!("{base}/xai/v1"))),
+            Some("google") => env.push(("GOOGLE_GEMINI_BASE_URL".into(), format!("{base}/gemini"))),
+            _ => return Err("בחר ספק כדי לנתב דרך ה־gateway".into()),
+        }
+        if let Some(p) = &project {
+            // picked up by our own tooling; harmless for others
+            env.push(("GEEKNET_PROJECT".into(), p.clone()));
+        }
     }
     // Interactive tools (Claude Code is a TUI) get their own console window on Windows.
     let p = ManagedProcess::spawn_opts(&program, &args, cwd.as_deref().map(std::path::Path::new), &env, cfg!(windows)).map_err(|e| match e {
@@ -535,6 +569,8 @@ pub fn run() {
                 collector: Mutex::new(CollectorInfo { running: false, addr: None, port: geeknet_collector::DEFAULT_PORT, token_persisted: persisted, error: None }),
                 collector_stats: Mutex::new(None),
                 collector_token: Mutex::new(token.clone()),
+                gateway: Mutex::new(GatewayInfo { running: false, port: geeknet_collector::gateway::DEFAULT_GATEWAY_PORT, error: None }),
+                gateway_stats: Mutex::new(None),
                 runs: runs.clone(),
             });
 
@@ -558,6 +594,22 @@ pub fn run() {
                         c.running = true;
                         c.addr = Some(h.addr.to_string());
                         *st.collector_stats.lock().unwrap() = Some(h.stats.clone());
+                        // API gateway shares the collector's writer queue
+                        let gw = tauri::async_runtime::block_on(geeknet_collector::gateway::start_gateway(
+                            live.clone(),
+                            h.tx.clone(),
+                            geeknet_collector::gateway::DEFAULT_GATEWAY_PORT,
+                            machine_name(),
+                        ));
+                        let mut g = st.gateway.lock().unwrap();
+                        match gw {
+                            Ok(gh) => {
+                                g.running = true;
+                                *st.gateway_stats.lock().unwrap() = Some(gh.stats.clone());
+                                std::mem::forget(gh);
+                            }
+                            Err(e) => g.error = Some(err(e)),
+                        }
                         // keep the server alive for the app lifetime
                         std::mem::forget(h);
                     }

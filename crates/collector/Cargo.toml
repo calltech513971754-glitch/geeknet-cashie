@@ -17,6 +17,10 @@ sha2.workspace = true
 hex.workspace = true
 uuid.workspace = true
 tracing.workspace = true
+rust_decimal.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+async-stream = "0.3"
 keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 
 [dev-dependencies]

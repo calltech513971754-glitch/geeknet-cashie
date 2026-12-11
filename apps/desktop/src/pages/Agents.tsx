@@ -13,12 +13,13 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
   const [cwd, setCwd] = useState("");
   const [provider, setProvider] = useState("anthropic");
   const [msg, setMsg] = useState<string | null>(null);
+  const [viaGateway, setViaGateway] = useState(false);
   const load = () => api.listRuns().then(setRuns).catch((e) => setMsg(String(e)));
   useEffect(() => { load(); }, [refreshKey]);
 
   const launch = async () => {
     try {
-      await api.launchManaged({ label, program, args: args.trim() ? args.trim().split(/\s+/) : [], provider, project: project || undefined, cwd: cwd || undefined });
+      await api.launchManaged({ label, program, args: args.trim() ? args.trim().split(/\s+/) : [], provider, project: project || undefined, cwd: cwd || undefined, viaGateway });
       setMsg("הופעל תחת בקרה. רק עץ התהליכים הזה יעצר בלחיצה על עצור.");
     } catch (e) { setMsg(String(e)); }
     load();
@@ -43,6 +44,9 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
           </label>
           <label>פרויקט<input value={project} onChange={(e) => setProject(e.target.value)} /></label>
           <label>תיקייה<input className="ltr" value={cwd} onChange={(e) => setCwd(e.target.value)} placeholder="C:\Projects\..." /></label>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }} title="הבקשות עוברות דרך ה־gateway המקומי: חסם תקציב קשיח ומתג עצירה חלים לפני השליחה">
+            <input type="checkbox" checked={viaGateway} onChange={(e) => setViaGateway(e.target.checked)} /> דרך ה־gateway (חסם תקציב קשיח)
+          </label>
           <button className="btn primary" onClick={launch} disabled={!program.trim() || !label.trim()}><Play size={15} /> הפעל</button>
         </div>
         <p className="hint">ב־Claude Code המערכת מזריקה משתני טלמטריה לריצה זו בלבד ומשייכת אותה לפרויקט. ב־Windows התהליך משויך ל־Job Object; עצירה פונה רק אליו ולצאצאיו.</p>

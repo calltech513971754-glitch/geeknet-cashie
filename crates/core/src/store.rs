@@ -32,6 +32,17 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
+/// What the gateway knows about a request before it is sent (used to pick applicable budgets).
+#[derive(Debug, Clone, Default)]
+pub struct PreflightCtx {
+    pub provider: String,
+    pub model: Option<String>,
+    pub machine: Option<String>,
+    pub project: Option<String>,
+    pub account_id: Option<String>,
+    pub agent: Option<String>,
+}
+
 const MIGRATIONS: &[&str] = &[
     // v1
     r#"
@@ -1056,6 +1067,79 @@ impl Store {
         let id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(id)
+    }
+
+    /// Gateway pre-flight: in ONE immediate transaction, check every hard-block budget that applies to
+    /// this request and reserve `amount` against each. Either all reservations are made or none.
+    /// `amount = None` (no price known) is refused when any hard-block budget applies, because the
+    /// budget could not be guaranteed. Returns the reservation ids to settle after the response.
+    pub fn preflight(&mut self, ctx: &PreflightCtx, request_ref: &str, amount: Option<Decimal>) -> Result<Vec<i64>> {
+        if self.kill_switch()? {
+            return Err(StoreError::KillSwitch);
+        }
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let budgets: Vec<Budget> = {
+            let mut st = tx.prepare("SELECT id,name,scope_kind,scope_value,period,limit_amount,currency,hard_block FROM budgets WHERE hard_block=1 ORDER BY id")?;
+            let rows = st.query_map([], |r| {
+                Ok(Budget {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    scope_kind: r.get(2)?,
+                    scope_value: r.get(3)?,
+                    period: r.get(4)?,
+                    limit_amount: r.get(5)?,
+                    currency: r.get(6)?,
+                    thresholds: vec![],
+                    hard_block: r.get::<_, i64>(7)? != 0,
+                })
+            })?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let applies = |b: &Budget| {
+            let v = b.scope_value.as_deref();
+            match b.scope_kind.as_str() {
+                "all" => true,
+                "provider" => v == Some(ctx.provider.as_str()),
+                "model" => v.is_some() && v == ctx.model.as_deref(),
+                "machine" => v.is_some() && v == ctx.machine.as_deref(),
+                "project" => v.is_some() && v == ctx.project.as_deref(),
+                "account" => v.is_some() && v == ctx.account_id.as_deref(),
+                "agent" => v.is_some() && v == ctx.agent.as_deref(),
+                _ => false,
+            }
+        };
+        let mut ids = vec![];
+        let mut blocked: Option<String> = None;
+        for b in budgets.iter().filter(|b| applies(b)) {
+            let Some(amount) = amount else {
+                blocked = Some(format!("{}: no known price for this model, budget cannot be guaranteed", b.name));
+                break;
+            };
+            if b.currency != "USD" {
+                blocked = Some(format!("{}: budget currency {} differs from price currency USD", b.name, b.currency));
+                break;
+            }
+            let since = Self::period_start(&b.period, Utc::now());
+            let (spent, _) = Self::spent_in(&tx, b, &since)?;
+            let reserved = Self::reserved_for(&tx, b.id)?;
+            let limit = Decimal::from_str(&b.limit_amount).unwrap_or_default();
+            if spent + reserved + amount > limit {
+                blocked = Some(format!("{} {} (spent {spent}, reserved {reserved}, this request up to {amount})", b.name, limit));
+                break;
+            }
+            tx.execute(
+                "INSERT INTO budget_reservations(budget_id,request_ref,amount,state,created_at) VALUES(?1,?2,?3,'reserved',?4)",
+                params![b.id, request_ref, amount.to_string(), now()],
+            )?;
+            ids.push(tx.last_insert_rowid());
+        }
+        if let Some(why) = blocked {
+            drop(tx); // rolls back any reservation made above
+            self.audit("gateway", "budget_block", request_ref, "blocked", Some(&why))?;
+            return Err(StoreError::BudgetExceeded(why));
+        }
+        tx.commit()?;
+        Ok(ids)
     }
 
     /// After the response: the real cost is in `requests`; drop the reservation.
