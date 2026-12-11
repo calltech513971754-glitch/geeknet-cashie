@@ -5,7 +5,7 @@ mod demo;
 mod env_probe;
 mod providers;
 
-use geeknet_collector::claude_settings;
+use geeknet_collector::{claude_settings, codex_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -466,6 +466,14 @@ fn launch_managed(
             res.push_str(&format!(",geeknet.project={}", p.replace([',', '='], "_")));
         }
         env.push(("OTEL_RESOURCE_ATTRIBUTES".into(), res));
+    } else if provider.as_deref() == Some("openai") && c.running {
+        // Codex CLI reads its exporter from ~/.codex/config.toml (set up in Settings); the standard
+        // resource variable only tags this run so the loop guard and projects can attribute it.
+        let mut res = format!("geeknet.run_id={id}");
+        if let Some(p) = &project {
+            res.push_str(&format!(",geeknet.project={}", p.replace([',', '='], "_")));
+        }
+        env.push(("OTEL_RESOURCE_ATTRIBUTES".into(), res));
     }
     // Optional: route the tool's API calls through the local gateway so hard budgets and the kill
     // switch apply BEFORE a request is sent (documented base-URL overrides).
@@ -639,6 +647,41 @@ fn claude_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
     let backup = claude_settings::apply(&path, &plan).map_err(err)?;
     state.store(|s| s.audit("user", "claude_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys}))
+}
+
+/// OpenAI Codex CLI: same idea as Claude Code, in `~/.codex/config.toml` `[otel]`.
+#[tauri::command]
+fn codex_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
+    let path = codex_settings::default_config_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let plan = codex_settings::plan(&existing, c.port, &token, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn codex_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let path = codex_settings::default_config_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let plan = codex_settings::plan(&existing, c.port, &token, force)?;
+    if plan.conflict.is_some() {
+        return Err("קיים יעד טלמטריה אחר ב־Codex. לא בוצע שינוי".into());
+    }
+    let backup = if plan.changed { codex_settings::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "codex_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
 }
 
 #[tauri::command]
@@ -898,6 +941,8 @@ pub fn run() {
             set_kill_switch,
             claude_telemetry_plan,
             claude_telemetry_apply,
+            codex_telemetry_plan,
+            codex_telemetry_apply,
             probe_environment
         ])
         .run(ctx)

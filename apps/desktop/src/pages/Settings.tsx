@@ -5,9 +5,11 @@ import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, typ
 import type { AppInfo } from "../types";
 
 type Plan = Awaited<ReturnType<typeof api.claudeTelemetryPlan>>;
+type CodexPlan = Awaited<ReturnType<typeof api.codexTelemetryPlan>>;
 
 export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [codex, setCodex] = useState<CodexPlan | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [days, setDays] = useState("180");
   const [loop, setLoop] = useState<LoopSettings>(loadLoopSettings);
@@ -17,7 +19,12 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
     try { setMsg(ok(await f())); } catch (e) { setMsg("שגיאה: " + String(e)); }
     reload();
   };
-  useEffect(() => { if (info && !info.preview) api.claudeTelemetryPlan().then(setPlan).catch((e) => setMsg(String(e))); }, [info]);
+  useEffect(() => {
+    if (info && !info.preview) {
+      api.claudeTelemetryPlan().then(setPlan).catch((e) => setMsg(String(e)));
+      api.codexTelemetryPlan().then(setCodex).catch((e) => setMsg(String(e)));
+    }
+  }, [info]);
 
   return (
     <>
@@ -61,6 +68,20 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
               {plan.conflicts.length > 0 && <button className="btn danger" onClick={() => run(() => api.claudeTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים (עם גיבוי)</button>}
             </div>
             <p className="hint">נכתב רק בלוק env בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). תוכן prompts נשאר כבוי. הפעל מחדש את Claude Code לאחר השינוי.</p>
+          </>
+        ) : <p className="hint">זמין באפליקציה בלבד</p>}
+      </Card>
+      <Card title="OpenAI Codex CLI (GPT) — טלמטריה רשמית">
+        {codex ? (
+          <>
+            <p className="hint ltr">{codex.path}</p>
+            {codex.conflict ? <div className="err">ב־Codex מוגדר יעד טלמטריה אחר (<span className="ltr">{codex.conflict}</span>). לא נחליף אותו בשקט.</div>
+              : !codex.changed ? <div className="okmsg">כבר מוגדר</div> : <div>יתווסף בלוק <span className="ltr">[otel]</span> שמפנה ל־collector המקומי</div>}
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn primary" disabled={!!codex.conflict || !codex.changed || !codex.token_persisted} onClick={() => run(() => api.codexTelemetryApply(false), (r) => `עודכן. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
+              {codex.conflict && <button className="btn danger" onClick={() => run(() => api.codexTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים (עם גיבוי)</button>}
+            </div>
+            <p className="hint">כך נספרים טוקנים של GPT מ־Codex CLI (גם בחשבון ChatGPT וגם במפתח API). תוכן prompts נשאר כבוי. הפעל מחדש את Codex לאחר השינוי. שימוש באתר או באפליקציית ChatGPT אינו מדווח טוקנים: הוא נמדד רק דרך התוסף לדפדפן (חלקי) או דרך ה־gateway / ייבוא חיוב של מפתח Admin.</p>
           </>
         ) : <p className="hint">זמין באפליקציה בלבד</p>}
       </Card>

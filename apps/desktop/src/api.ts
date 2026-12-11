@@ -61,5 +61,7 @@ export const api = {
   setKillSwitch: (on: boolean) => call<number>("set_kill_switch", { on }),
   claudeTelemetryPlan: () => call<{ path: string; exists: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),
   claudeTelemetryApply: (force: boolean) => call<{ backup: string | null; changed_keys: string[] }>("claude_telemetry_apply", { force }),
+  codexTelemetryPlan: () => call<{ path: string; exists: boolean; changed: boolean; conflict: string | null; token_persisted: boolean }>("codex_telemetry_plan"),
+  codexTelemetryApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("codex_telemetry_apply", { force }),
   probeEnvironment: () => call<EnvComponent[]>("probe_environment"),
 };

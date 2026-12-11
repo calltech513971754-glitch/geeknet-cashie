@@ -7,6 +7,7 @@
 //!   (backpressure) instead of growing memory without bound.
 
 pub mod claude_settings;
+pub mod codex_settings;
 pub mod gateway;
 pub mod native;
 pub mod otlp;

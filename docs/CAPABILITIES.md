@@ -9,6 +9,7 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 | Claude Code (CLI) | F | F | F (Claude Code's own estimate) | N | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
 | Anthropic API (via local gateway) | F (mock upstream, JSON + SSE) | F | U (dated catalog estimate) | N | P | F (fixed host allowlist) | P (kill switch blocks new requests) | F |
 | claude.ai (Chrome) | U (visible model only) | U | N | N | N | N | P | N |
+| OpenAI Codex CLI (GPT, OTLP) | F (fixture `codex.sse_event`) | F | U (catalog estimate) | N | N (from setup on) | P | U (managed launch only) | N |
 | OpenAI API (via local gateway) | F (Chat stream: only with include_usage) | F | U | N | P | F | P | F |
 | ChatGPT (Chrome) | U | U ("Auto" → actual unknown) | N | N | N | N | P | N |
 | Gemini API (via local gateway) | F | F | U | N | P | F | P | F |
