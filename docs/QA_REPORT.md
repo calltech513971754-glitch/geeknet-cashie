@@ -27,6 +27,16 @@ All runs use synthetic fixtures/mocks. **No live provider call was made** (no ke
 - Linux (deb, AppImage) and macOS (dmg) bundles built — **not tested on a real machine**.
 - Artifacts: run 48740103426 → "GeekNet_Cashier-windows-unsigned-63fc358…" (expires 2026-12-25).
 
+## v0.1.2 — Round A (local Linux container)
+- `cargo test --workspace --release`: all passed (core 19+15, collector 13+4+1 gateway e2e, launcher 7+1 Docker, desktop 6);
+  `cargo clippy --workspace --all-targets -D warnings` clean; `tsc` clean; vitest 6/6.
+- Gateway e2e against a loopback mock provider: JSON + SSE usage metered (cumulative, not summed), client key reached upstream and
+  was not stored, attribution header not forwarded, hard budget blocked before sending (mock saw no request), kill switch blocked.
+- Real app under Xvfb: collector 401, hook 401, gateway 403 (Origin), 404 (unknown provider), 400 ('..'), 502 to api.anthropic.com
+  (not reachable from this sandbox; no live call). Log: `qa-evidence/logs/roundA_0.1.2.txt`.
+- Real Docker daemon: managed container stopped by label; outsider container survived (`qa-evidence/logs/docker_stop_linux.txt`).
+- Not run: live provider calls, live admin billing import, real WSL, Windows Docker Desktop, update install (no signing key).
+
 ## Not run / open
 Install + upgrade + uninstall on a real Windows 11 PC; tray menu interaction on Windows; DPI 150% on Windows; keyboard-only and screen-reader pass;
 live connection checks; Chrome extension on live sites; update flow (not implemented); CPU/RAM idle/soak measurement; disk-full and sleep/wake tests.

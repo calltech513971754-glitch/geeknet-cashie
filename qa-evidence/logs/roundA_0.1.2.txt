@@ -1,0 +1,9 @@
+QA round A for v0.1.2 (Linux container, 2026-12-11). Real app binary under Xvfb, isolated HOME.
+collector /health without token  -> 401
+collector /hooks/claude no token -> 401
+gateway POST with Origin header  -> 403 geeknet_origin_refused
+gateway unknown provider         -> 404 geeknet_unknown_provider
+gateway '..' path                -> 400 geeknet_bad_path
+gateway to api.anthropic.com     -> 502 geeknet_upstream_unreachable (host not reachable from this sandbox; expected; no live call made)
+cargo test --workspace --release -> all passed; clippy -D warnings clean; tsc clean; vitest 6/6
+Docker (real daemon, local image): only the labelled container stopped, outsider survived (docker_stop_linux.txt)

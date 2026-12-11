@@ -1,25 +1,29 @@
-# Handoff — 2026-12-11
+# Handoff — 2026-12-11 (v0.1.2)
 
-Branch: `feat/windows-foundation` (repo `calltech513971754-glitch/geeknet-cashie`, public). `main` is still empty; nothing merged.
+Branch: `feat/windows-foundation` (repo `calltech513971754-glitch/geeknet-cashie`, public). `main` is still empty; nothing merged, no release.
 
 ## State
 Rust workspace (`crates/core`, `crates/collector`, `crates/launcher`, `apps/desktop/src-tauri`), React UI (`apps/desktop/src`),
-Chrome extension (`extension/`), CI (`.github/workflows/ci.yml`), docs (`docs/`). See README for commands.
+Chrome extension (`extension/`), CI (`.github/workflows/ci.yml`), signed-release workflow (`.github/workflows/release.yml`), docs (`docs/`).
+
+v0.1.1–0.1.2 added: dated official price catalog (schema v2), Claude Code project auto-detection via a `SessionStart` http hook
+(schema v3), Windows PATH/PATHEXT launcher fix, home real-time banner, budget disabled reasons, local API gateway (127.0.0.1:47822)
+with atomic multi-budget preflight, admin billing import + reconciliation, conditional signed updater, Docker/WSL managed runs.
+
+## Owner's PC (RC read-only check, 2026-12-11)
+v0.1.0 installed and running; `~/.claude/settings.json` already points Claude Code telemetry at the collector; **Claude Code CLI is
+not installed** (only the Claude desktop app) — that is why no real-time data appears. Owner was told the official install command.
 
 ## Verified
-Local Linux container: 43 Rust tests + 5 UI tests pass, clippy clean; real app run under Xvfb (collector 401/403, launch + stop of a
-managed process via the UI, outsider process untouched). Screenshots in `qa-evidence/screens`. Windows: see `docs/QA_REPORT.md` (CI).
-
-## Decisions
-Tauri 2 stable; Native Messaging for the extension; observations/requests/billing separation; empty price catalog; no updater until a key exists.
+See `docs/QA_REPORT.md` (round A local incl. real Docker daemon test; rounds B/C = CI).
 
 ## Blockers needing the owner
-1. Real Windows 11 install test (download CI artifact, follow docs/SETUP_WINDOWS_HE.md).
-2. API keys for live connection checks (entered in the app only, never in chat).
-3. Updater signing key + code-signing certificate (docs/RELEASE_AND_UPDATE.md).
+1. Install Claude Code CLI on the PC, then press "enable project detection" on Home (adds the hook) and restart Claude Code.
+2. API / Admin keys for live checks and billing import (entered in the app only, never in chat).
+3. Updater signing key (+ optional Authenticode cert) as GitHub Secrets/Variable (docs/RELEASE_AND_UPDATE.md).
 4. Original GeekNet logo file (UI shows a marked temporary text logo).
+5. Merge to `main` / tag a release — only with the owner's OK.
 
 ## Next steps
-API gateway for OpenAI/Gemini/xAI/Anthropic with atomic budget preflight; OpenAI/Anthropic admin usage import into billing_records;
-verified live-site selectors for the extension; device pairing; WSL/Docker managed-container stop; PDF export; pre-migration auto-backup;
-tray state reflecting collector health; CPU/RAM soak measurement on Windows.
+Live verification of gateway against real providers (paid, off by default); OpenAI costs response shape re-verify; telemetry from
+inside Docker/WSL; extension selectors on live sites; PDF export; pre-migration auto-backup; CPU/RAM soak on Windows.
