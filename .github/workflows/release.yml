@@ -99,7 +99,15 @@ jobs:
           $cfg | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 release.conf.json
       - name: Build signed installer
         working-directory: apps/desktop
-        run: npx tauri build --bundles nsis --config ../../release.conf.json
+        shell: pwsh
+        run: |
+          # Secrets saved from Windows PowerShell can carry a UTF-8 byte-order mark or a trailing newline,
+          # which the signer rejects ("Invalid symbol 239"). Strip only those, never print the values.
+          $trim = [char[]]@([char]0xFEFF, ' ', "`r", "`n", "`t")
+          $env:TAURI_SIGNING_PRIVATE_KEY = $env:TAURI_SIGNING_PRIVATE_KEY.Trim($trim)
+          if ($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD.Trim($trim) }
+          npx tauri build --bundles nsis --config ../../release.conf.json
+          if ($LASTEXITCODE -ne 0) { throw "tauri build failed ($LASTEXITCODE)" }
       - name: Write latest.json
         shell: pwsh
         run: |
