@@ -106,7 +106,7 @@ fn app_info(state: State<AppState>) -> CmdResult<Value> {
             use std::sync::atomic::Ordering::Relaxed;
             json!({"forwarded": s.forwarded.load(Relaxed), "metered": s.metered.load(Relaxed), "blocked": s.blocked.load(Relaxed), "upstream_errors": s.upstream_errors.load(Relaxed)})
         }),
-        "updater_configured": false,
+        "updater_configured": UPDATER_ON.get().copied().unwrap_or(false),
     }))
 }
 
@@ -585,14 +585,62 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// The updater is enabled only in builds whose config carries an updater public key
+/// (added by the release workflow); otherwise the app says "not configured" honestly.
+fn updater_pubkey_configured(ctx: &tauri::Context<tauri::Wry>) -> bool {
+    ctx.config().plugins.0.get("updater").and_then(|u| u.get("pubkey")).and_then(|p| p.as_str()).is_some_and(|p| !p.trim().is_empty())
+}
+
+static UPDATER_ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+#[tauri::command]
+async fn check_update(app: tauri::AppHandle) -> CmdResult<Value> {
+    if !UPDATER_ON.get().copied().unwrap_or(false) {
+        return Ok(json!({"configured": false}));
+    }
+    use tauri_plugin_updater::UpdaterExt;
+    let u = app.updater().map_err(err)?;
+    match u.check().await.map_err(err)? {
+        Some(up) => Ok(json!({"configured": true, "available": true, "version": up.version, "notes": up.body, "date": up.date.map(|d| d.to_string())})),
+        None => Ok(json!({"configured": true, "available": false})),
+    }
+}
+
+/// Download, verify the signature (done by the plugin) and run the installer. Refused while managed
+/// runs are active so an update never interrupts them; never restarts the app silently.
+#[tauri::command]
+async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> CmdResult<String> {
+    if !UPDATER_ON.get().copied().unwrap_or(false) {
+        return Err("עדכון אוטומטי לא מוגדר בגרסה זו".into());
+    }
+    let active = state.runs.lock().map_err(err)?.len();
+    if active > 0 {
+        return Err(format!("יש {active} ריצות מנוהלות פעילות. עצור אותן או המתן לסיומן לפני עדכון"));
+    }
+    use tauri_plugin_updater::UpdaterExt;
+    let u = app.updater().map_err(err)?;
+    let Some(up) = u.check().await.map_err(err)? else { return Ok("אין עדכון זמין".into()) };
+    let v = up.version.clone();
+    up.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("העדכון נכשל ולא הותקן (החתימה או ההורדה לא תקינות): {}", err(e)))?;
+    state.store(|s| s.audit("user", "update_installed", &v, "ok", None))?;
+    Ok(format!("גרסה {v} הותקנה. סגור ופתח את האפליקציה מחדש כדי להשלים"))
+}
+
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
-        }))
+    let ctx = tauri::generate_context!();
+    let updater_on = updater_pubkey_configured(&ctx);
+    let _ = UPDATER_ON.set(updater_on);
+    // single-instance must be the first plugin
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.show();
+            let _ = w.set_focus();
+        }
+    }));
+    if updater_on {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
@@ -696,6 +744,8 @@ pub fn run() {
             app_info,
             import_billing,
             billing_overview,
+            check_update,
+            install_update,
             set_demo_mode,
             summary,
             list_requests,
@@ -726,6 +776,6 @@ pub fn run() {
             claude_telemetry_apply,
             probe_environment
         ])
-        .run(tauri::generate_context!())
+        .run(ctx)
         .expect("error while running GeekNet_Cashier");
 }

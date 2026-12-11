@@ -1,7 +1,28 @@
+import { useState } from "react";
+import { api } from "../api";
 import { Card } from "../components/common";
 import type { AppInfo } from "../types";
 
 export function Updates({ info }: { info: AppInfo | null }) {
+  const [msg, setMsg] = useState<string | null>(null);
+  const [avail, setAvail] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const configured = info?.updater_configured ?? false;
+  const check = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await api.checkUpdate();
+      if (!r.configured) setMsg("עדכון אוטומטי לא מוגדר בגרסה זו");
+      else if (r.available) { setAvail(r.version ?? null); setMsg(`גרסה ${r.version} זמינה.${r.notes ? " " + r.notes : ""}`); }
+      else setMsg("הגרסה המותקנת היא העדכנית");
+    } catch (e) { setMsg(String(e)); }
+    setBusy(false);
+  };
+  const install = async () => {
+    setBusy(true);
+    try { setMsg(await api.installUpdate()); setAvail(null); } catch (e) { setMsg(String(e)); }
+    setBusy(false);
+  };
   return (
     <>
       <div className="page-head"><h2>GitHub ועדכונים</h2></div>
@@ -15,12 +36,16 @@ export function Updates({ info }: { info: AppInfo | null }) {
       </Card>
       <Card title="עדכון אוטומטי">
         <div className="row">
-          <button className="btn" disabled title="לא הוגדר מפתח חתימה לעדכונים">בדוק עדכונים</button>
-          <span className="badge bad">לא מוגדר</span>
+          <button className="btn" disabled={!configured || busy} title={!configured ? "גרסה זו נבנתה בלי מפתח חתימה לעדכונים" : undefined} onClick={check}>בדוק עדכונים</button>
+          {avail && <button className="btn primary" disabled={busy} onClick={install}>התקן גרסה {avail}</button>}
+          {configured ? <span className="badge ok">מוגדר (עדכונים חתומים בלבד)</span> : <span className="badge bad">לא מוגדר</span>}
         </div>
+        {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
         <p className="hint">
-          עדכון אוטומטי כבוי עד שיוגדר מפתח חתימה (Tauri updater) ומדיניות פרסום. ה־installer הנוכחי אינו חתום ב־Authenticode, ולכן Windows SmartScreen עשוי להזהיר.
-          אין עדכון על כל push; רק release שעבר pipeline יוצע. ראה docs/RELEASE_AND_UPDATE.md.
+          {configured
+            ? "עדכון מוצע רק מ־release שפורסם ידנית ב־GitHub. החתימה נבדקת לפני התקנה, ועדכון לא יותקן בזמן שיש ריצות מנוהלות פעילות. האפליקציה לא מופעלת מחדש בלי אישורך."
+            : "גרסה זו נבנתה בלי מפתח חתימה לעדכונים, לכן אין עדכון אוטומטי. כדי להפעיל: בעל המאגר יוצר מפתח חתימה ומוסיף אותו ל־GitHub Secrets (ראה docs/RELEASE_AND_UPDATE.md). עד אז מורידים גרסה חדשה מ־GitHub Actions."}
+          {" "}ה־installer אינו חתום ב־Authenticode עד שיתווסף תעודת חתימת קוד, ולכן Windows SmartScreen עשוי להזהיר.
         </p>
       </Card>
     </>

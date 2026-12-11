@@ -1,0 +1,102 @@
+# Signed release: builds the Windows installer with updater artifacts and creates a DRAFT GitHub Release.
+# Nothing reaches users until the owner publishes the draft by hand (updater endpoint = latest *published* release).
+#
+# Required (owner action, see docs/RELEASE_AND_UPDATE.md):
+#   secrets.TAURI_SIGNING_PRIVATE_KEY, secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD  (updater signing key)
+#   vars.GEEKNET_UPDATER_PUBKEY                                                  (matching public key)
+# Optional (Windows Authenticode; without it the installer stays unsigned and SmartScreen warns):
+#   secrets.WINDOWS_CERTIFICATE (base64 .pfx), secrets.WINDOWS_CERTIFICATE_PASSWORD
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    name: Signed Windows release (draft)
+    runs-on: windows-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      UPDATER_PUBKEY: ${{ vars.GEEKNET_UPDATER_PUBKEY }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Preconditions (tag on main, signing key present, version matches tag)
+        shell: pwsh
+        run: |
+          git fetch origin main --quiet
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/main
+          if ($LASTEXITCODE -ne 0) { throw "Release tags must point at a commit on main (owner-approved merge)." }
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "Missing secret TAURI_SIGNING_PRIVATE_KEY: updater artifacts cannot be signed." }
+          if (-not $env:UPDATER_PUBKEY) { throw "Missing variable GEEKNET_UPDATER_PUBKEY." }
+          $v = (Get-Content apps/desktop/src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match app version v$v." }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - working-directory: apps/desktop
+        run: npm ci
+      - name: Tests
+        run: cargo test --workspace --release
+      - name: Release config (updater pubkey, optional Authenticode)
+        shell: pwsh
+        run: |
+          $repo = $env:GITHUB_REPOSITORY
+          $cfg = @{
+            bundle = @{ createUpdaterArtifacts = $true }
+            plugins = @{ updater = @{
+              pubkey = $env:UPDATER_PUBKEY
+              endpoints = @("https://github.com/$repo/releases/latest/download/latest.json")
+              requireSignedVersion = $true
+              windows = @{ installMode = "passive" }
+            } }
+          }
+          if ($env:WINDOWS_CERTIFICATE) {
+            $pfx = Join-Path $env:RUNNER_TEMP "cert.pfx"
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+            $pw = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw
+            Remove-Item $pfx
+            $cfg.bundle.windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = "sha256"; timestampUrl = "http://timestamp.digicert.com" }
+            Write-Host "Authenticode: enabled"
+          } else {
+            Write-Host "Authenticode: NOT configured - installer will be unsigned (SmartScreen will warn)."
+          }
+          $cfg | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 release.conf.json
+      - name: Build signed installer
+        working-directory: apps/desktop
+        run: npx tauri build --bundles nsis --config ../../release.conf.json
+      - name: Write latest.json
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          $sig = Get-Content "$($exe.FullName).sig" -Raw
+          $v = (Get-Content apps/desktop/src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $name = $exe.Name -replace ' ', '.'
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$name"
+          @{ version = $v; notes = "See CHANGELOG.md"; pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+             platforms = @{ "windows-x86_64" = @{ signature = $sig.Trim(); url = $url } } } |
+            ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 latest.json
+      - name: Create DRAFT release (owner publishes manually)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          gh release create $env:GITHUB_REF_NAME --draft --title "GeekNet_Cashier $env:GITHUB_REF_NAME" --notes "Draft. Review, then publish to offer this update to installed apps." `
+            "$($exe.FullName)" "$($exe.FullName).sig" latest.json

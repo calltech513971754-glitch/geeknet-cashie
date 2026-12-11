@@ -83,6 +83,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "audit_log": return [];
       case "price_catalog": return [];
       case "billing_overview": return [];
+      case "check_update": return { configured: false };
       default:
         throw new Error("זמין רק באפליקציית שולחן העבודה");
     }

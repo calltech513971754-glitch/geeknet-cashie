@@ -12,6 +12,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 - Billing import (admin keys) for reconciliation only: Anthropic `/v1/organizations/analytics/cost` (daily, cents→USD,
   checked in docs 2026-12-11) and OpenAI `/v1/organization/costs` (daily; shape unverified). Paginated, re-import replaces
   the same day. Reports screen shows provider total vs. per-request estimate per day.
+- Signed auto-update pipeline: Tauri updater enabled only in builds with an updater public key; `release.yml` (tag on main →
+  tests → signed NSIS + `latest.json` → draft release; optional Authenticode). Install refused during active managed runs,
+  signature verified, no silent restart. Blocked until the owner adds the signing key (see docs/RELEASE_AND_UPDATE.md).
 
 ## [0.1.1] - 2026-12-11
 ### Fixed
