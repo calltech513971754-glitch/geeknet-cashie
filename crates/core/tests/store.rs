@@ -30,6 +30,7 @@ fn price() -> PriceEntry {
         output_per_mtok: Some(dec!(4)),
         source: "fixture".into(),
         manual: true,
+        min_prompt_tokens: 0,
     }
 }
 
@@ -229,4 +230,28 @@ fn ten_thousand_records_query_fast() {
     assert_eq!(sum.requests, 10_000);
     eprintln!("PERF ingest_10k={:?} page+summary={:?}", ingest, q);
     assert!(q.as_millis() < 2000);
+}
+
+#[test]
+fn session_project_backfills_past_and_future_requests() {
+    let mut s = Store::open_in_memory().unwrap();
+    let mut a = obs("claude_code", "e1", Some("r1"));
+    a.session_id = Some("sess-1".into());
+    s.ingest(&a).unwrap();
+    // the hook arrives after the first request
+    assert_eq!(s.set_session_project("sess-1", "my-app", "claude_hook").unwrap(), 1);
+    let mut b = obs("claude_code", "e2", Some("r2"));
+    b.session_id = Some("sess-1".into());
+    s.ingest(&b).unwrap();
+    // an explicit project wins over the session's
+    let mut c = obs("claude_code", "e3", Some("r3"));
+    c.session_id = Some("sess-1".into());
+    c.project = Some("explicit".into());
+    s.ingest(&c).unwrap();
+    let rows = s.list_requests(&Filter::default()).unwrap();
+    let mut projects: Vec<_> = rows.iter().map(|r| r.project.clone().unwrap()).collect();
+    projects.sort();
+    assert_eq!(projects, vec!["explicit", "my-app", "my-app"]);
+    assert!(s.set_session_project("", "x", "t").is_err());
+    assert_eq!(s.session_project("sess-1").unwrap().as_deref(), Some("my-app"));
 }

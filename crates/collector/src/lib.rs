@@ -28,6 +28,25 @@ pub const DEFAULT_PORT: u16 = 47821;
 pub const QUEUE_CAPACITY: usize = 10_000;
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
+/// Work for the single SQLite writer thread.
+#[derive(Debug, Clone)]
+pub enum WriterMsg {
+    Observation(Box<Observation>),
+    /// From the Claude Code `SessionStart` hook: which project (folder name only) a session runs in.
+    SessionProject { session_id: String, project: String },
+}
+
+/// Project name for a working directory: the name of the enclosing git repository's folder if there
+/// is one, otherwise the folder's own name. Only the name is kept, never the full path.
+pub fn project_from_cwd(cwd: &str) -> Option<String> {
+    let p = std::path::Path::new(cwd.trim());
+    if !p.is_absolute() {
+        return None;
+    }
+    let root = p.ancestors().take(32).find(|a| a.join(".git").exists()).unwrap_or(p);
+    root.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty())
+}
+
 #[derive(Debug, Default)]
 pub struct Stats {
     pub accepted: AtomicU64,
@@ -37,12 +56,13 @@ pub struct Stats {
     pub ingest_errors: AtomicU64,
     pub metrics_batches: AtomicU64,
     pub queued: AtomicU64,
+    pub sessions_mapped: AtomicU64,
 }
 
 #[derive(Clone)]
 struct AppState {
     token: Arc<String>,
-    tx: SyncSender<Observation>,
+    tx: SyncSender<WriterMsg>,
     stats: Arc<Stats>,
     machine: Arc<String>,
 }
@@ -82,8 +102,12 @@ fn authorized(st: &AppState, h: &HeaderMap) -> Result<(), StatusCode> {
 }
 
 fn enqueue(st: &AppState, obs: Vec<Observation>) -> Result<usize, StatusCode> {
+    enqueue_msgs(st, obs.into_iter().map(|o| WriterMsg::Observation(Box::new(o))))
+}
+
+fn enqueue_msgs(st: &AppState, msgs: impl IntoIterator<Item = WriterMsg>) -> Result<usize, StatusCode> {
     let mut n = 0;
-    for o in obs {
+    for o in msgs {
         match st.tx.try_send(o) {
             Ok(()) => {
                 st.stats.queued.fetch_add(1, Ordering::Relaxed);
@@ -129,6 +153,22 @@ async fn observation(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> R
     Ok(Json(json!({"queued": 1})))
 }
 
+/// Claude Code `"type": "http"` hook endpoint. Only `SessionStart` is registered by the app; it
+/// carries no prompt content. We read `session_id` and `cwd` and drop everything else.
+async fn claude_hook(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
+    authorized(&st, &h)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let sid = v.get("session_id").and_then(|x| x.as_str()).unwrap_or("");
+    let cwd = v.get("cwd").and_then(|x| x.as_str()).unwrap_or("");
+    if sid.is_empty() || sid.len() > 200 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    if let Some(project) = project_from_cwd(cwd) {
+        enqueue_msgs(&st, [WriterMsg::SessionProject { session_id: sid.to_string(), project }])?;
+    }
+    Ok(Json(json!({})))
+}
+
 async fn health(State(st): State<AppState>, h: HeaderMap) -> Result<Json<Value>, StatusCode> {
     authorized(&st, &h)?;
     let s = &st.stats;
@@ -141,23 +181,25 @@ async fn health(State(st): State<AppState>, h: HeaderMap) -> Result<Json<Value>,
         "ingest_errors": s.ingest_errors.load(Ordering::Relaxed),
         "metrics_batches": s.metrics_batches.load(Ordering::Relaxed),
         "queued": s.queued.load(Ordering::Relaxed),
+        "sessions_mapped": s.sessions_mapped.load(Ordering::Relaxed),
     })))
 }
 
-pub fn router(token: String, tx: SyncSender<Observation>, stats: Arc<Stats>, machine: String) -> Router {
+pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machine: String) -> Router {
     let st = AppState { token: Arc::new(token), tx, stats, machine: Arc::new(machine) };
     Router::new()
         .route("/v1/logs", post(logs))
         .route("/v1/metrics", post(metrics))
         .route("/ingest/observation", post(observation))
+        .route("/hooks/claude", post(claude_hook))
         .route("/health", get(health))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(st)
 }
 
 /// Spawn the writer thread that owns the SQLite connection.
-pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn() + Send>>) -> SyncSender<Observation> {
-    let (tx, rx) = sync_channel::<Observation>(QUEUE_CAPACITY);
+pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn() + Send>>) -> SyncSender<WriterMsg> {
+    let (tx, rx) = sync_channel::<WriterMsg>(QUEUE_CAPACITY);
     std::thread::Builder::new()
         .name("geeknet-writer".into())
         .spawn(move || {
@@ -168,8 +210,28 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                     return;
                 }
             };
-            while let Ok(o) = rx.recv() {
+            while let Ok(msg) = rx.recv() {
                 stats.queued.fetch_sub(1, Ordering::Relaxed);
+                let o = match msg {
+                    WriterMsg::Observation(o) => o,
+                    WriterMsg::SessionProject { session_id, project } => {
+                        match store.set_session_project(&session_id, &project, "claude_hook") {
+                            Ok(n) => {
+                                stats.sessions_mapped.fetch_add(1, Ordering::Relaxed);
+                                if n > 0 {
+                                    if let Some(cb) = &on_ingest {
+                                        cb();
+                                    }
+                                }
+                            }
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("session project failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
+                        continue;
+                    }
+                };
                 match store.ingest(&o) {
                     Ok(geeknet_core::store::IngestOutcome::Duplicate) => {
                         stats.duplicates.fetch_add(1, Ordering::Relaxed);

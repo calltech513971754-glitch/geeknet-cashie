@@ -19,6 +19,57 @@ pub enum LaunchError {
     Io(#[from] std::io::Error),
     #[error("os: {0}")]
     Os(String),
+    #[error("program not found: {0} (searched PATH and: {1})")]
+    NotFound(String, String),
+}
+
+/// Extra places where CLI tools commonly live but which a GUI app's PATH may miss.
+fn search_dirs() -> Vec<std::path::PathBuf> {
+    let mut v: Vec<std::path::PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(std::path::PathBuf::from);
+    if let Some(h) = &home {
+        v.push(h.join(".local").join("bin")); // Claude Code native installer
+        v.push(h.join(".claude").join("local"));
+    }
+    if let Some(a) = std::env::var_os("APPDATA") {
+        v.push(std::path::PathBuf::from(a).join("npm")); // npm global shims on Windows
+    }
+    if let Some(l) = std::env::var_os("LOCALAPPDATA") {
+        v.push(std::path::PathBuf::from(l).join("Programs"));
+    }
+    v
+}
+
+/// Resolve a program name like Windows' shell does (PATH × PATHEXT), plus common tool dirs.
+/// A path with a separator is used as given if it exists.
+pub fn resolve_program(program: &str) -> Option<std::path::PathBuf> {
+    let p = std::path::Path::new(program);
+    let exts: Vec<String> = if cfg!(windows) {
+        let pe = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        let mut e: Vec<String> = pe.split(';').filter(|x| !x.is_empty()).map(|x| x.to_ascii_lowercase()).collect();
+        e.insert(0, String::new());
+        e
+    } else {
+        vec![String::new()]
+    };
+    let is_file = |c: &std::path::Path| c.is_file();
+    let try_base = |base: &std::path::Path| -> Option<std::path::PathBuf> {
+        for e in &exts {
+            let c = if e.is_empty() { base.to_path_buf() } else { std::path::PathBuf::from(format!("{}{}", base.display(), e)) };
+            // on Windows an extension-less file is not executable; require an extension unless given
+            if cfg!(windows) && e.is_empty() && base.extension().is_none() {
+                continue;
+            }
+            if is_file(&c) {
+                return Some(c);
+            }
+        }
+        None
+    };
+    if p.components().count() > 1 || p.is_absolute() {
+        return try_base(p);
+    }
+    search_dirs().into_iter().find_map(|d| try_base(&d.join(program)))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,19 +95,41 @@ unsafe impl Send for ManagedProcess {}
 
 impl ManagedProcess {
     pub fn spawn(program: &str, args: &[String], cwd: Option<&std::path::Path>, env: &[(String, String)]) -> Result<Self, LaunchError> {
-        let mut cmd = Command::new(program);
-        cmd.args(args).stdin(Stdio::null());
+        Self::spawn_opts(program, args, cwd, env, false)
+    }
+
+    /// `interactive`: on Windows the tool gets its own console window (needed for TUIs such as
+    /// Claude Code when started from the GUI); elsewhere stdin is inherited instead of null.
+    pub fn spawn_opts(program: &str, args: &[String], cwd: Option<&std::path::Path>, env: &[(String, String)], interactive: bool) -> Result<Self, LaunchError> {
+        let resolved = resolve_program(program).ok_or_else(|| LaunchError::NotFound(program.to_string(), search_dirs().iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join("; ")))?;
+        let ext = resolved.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+        let mut cmd = if cfg!(windows) && (ext == "cmd" || ext == "bat") {
+            // npm shims are batch files: run them through cmd.exe explicitly.
+            let mut c = Command::new(std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into()));
+            c.arg("/d").arg("/c").arg(&resolved);
+            c
+        } else {
+            Command::new(&resolved)
+        };
+        cmd.args(args);
+        if !interactive {
+            cmd.stdin(Stdio::null());
+        }
         if let Some(c) = cwd {
             cmd.current_dir(c);
         }
         for (k, v) in env {
             cmd.env(k, v);
         }
-        Self::spawn_cmd(cmd)
+        Self::spawn_with(cmd, interactive)
+    }
+
+    pub fn spawn_cmd(cmd: Command) -> Result<Self, LaunchError> {
+        Self::spawn_with(cmd, false)
     }
 
     #[cfg(unix)]
-    pub fn spawn_cmd(mut cmd: Command) -> Result<Self, LaunchError> {
+    fn spawn_with(mut cmd: Command, _interactive: bool) -> Result<Self, LaunchError> {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
         let child = cmd.spawn()?;
@@ -64,7 +137,7 @@ impl ManagedProcess {
     }
 
     #[cfg(windows)]
-    pub fn spawn_cmd(mut cmd: Command) -> Result<Self, LaunchError> {
+    fn spawn_with(mut cmd: Command, interactive: bool) -> Result<Self, LaunchError> {
         use std::os::windows::io::AsRawHandle;
         use std::os::windows::process::CommandExt;
         use windows_sys::Win32::System::JobObjects::*;
@@ -86,7 +159,7 @@ impl ManagedProcess {
                 windows_sys::Win32::Foundation::CloseHandle(job);
                 return Err(LaunchError::Os(format!("SetInformationJobObject: {}", std::io::Error::last_os_error())));
             }
-            cmd.creation_flags(CREATE_NEW_PROCESS_GROUP);
+            cmd.creation_flags(CREATE_NEW_PROCESS_GROUP | if interactive { windows_sys::Win32::System::Threading::CREATE_NEW_CONSOLE } else { 0 });
             let mut child = cmd.spawn()?;
             // Known limitation: a child that spawns descendants in its first instructions,
             // before this call, could leave them outside the job. Documented in docs/CAPABILITIES.md.
@@ -225,6 +298,20 @@ mod tests {
     }
 
     #[test]
+    fn resolves_programs_on_path_and_reports_missing() {
+        assert!(resolve_program("sh").is_some());
+        assert!(resolve_program("/bin/sh").is_some());
+        match ManagedProcess::spawn("definitely-not-a-real-tool-xyz", &[], None, &[]) {
+            Err(LaunchError::NotFound(p, dirs)) => {
+                assert_eq!(p, "definitely-not-a-real-tool-xyz");
+                assert!(dirs.contains(".local"));
+            }
+            Err(e) => panic!("unexpected error {e}"),
+            Ok(_) => panic!("must not start"),
+        }
+    }
+
+    #[test]
     fn stop_after_exit_reports_already_exited() {
         let mut p = ManagedProcess::spawn("true", &[], None, &[]).unwrap();
         std::thread::sleep(Duration::from_millis(200));
@@ -239,6 +326,19 @@ mod windows_tests {
     fn pid_running(pid: u32) -> bool {
         let out = std::process::Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH"]).output().unwrap();
         String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
+    }
+
+    #[test]
+    fn resolves_cmd_shims_via_pathext() {
+        let dir = std::env::temp_dir().join(format!("gn-shim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("fake-tool.cmd"), "@echo off\r\nexit /b 0\r\n").unwrap();
+        let r = resolve_program(&dir.join("fake-tool").to_string_lossy()).expect("resolves .cmd");
+        assert_eq!(r.extension().unwrap().to_ascii_lowercase(), "cmd");
+        let mut p = ManagedProcess::spawn(&dir.join("fake-tool").to_string_lossy(), &[], None, &[]).unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(matches!(p.stop(Duration::from_secs(1)).unwrap(), StopOutcome::AlreadyExited(_)));
+        assert!(resolve_program("cmd").is_some(), "cmd.exe found via PATH + PATHEXT");
     }
 
     #[test]

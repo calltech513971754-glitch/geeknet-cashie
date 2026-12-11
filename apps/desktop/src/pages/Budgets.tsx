@@ -19,16 +19,23 @@ export function Budgets() {
   const add = async () => {
     setErr(null);
     try {
-      await api.addBudget({ id: 0, name, scope_kind: scope, scope_value: scope === "all" ? null : value, period, limit_amount: limit, currency: "USD", thresholds: [50, 80, 100], hard_block: hard });
+      await api.addBudget({ id: 0, name: name.trim(), scope_kind: scope, scope_value: scope === "all" ? null : value.trim(), period, limit_amount: limit.trim(), currency: "USD", thresholds: [50, 80, 100], hard_block: hard });
       setName(""); load();
     } catch (e) { setErr(String(e)); }
   };
+  const scopeLabel: Record<string, string> = { provider: "ספק", account: "חשבון", model: "מודל", machine: "מחשב", project: "פרויקט", agent: "סוכן" };
+  const missing = [
+    !name.trim() && "שם לתקציב",
+    !/^\d+(\.\d+)?$/.test(limit.trim()) && "מגבלה במספר (למשל 200)",
+    scope !== "all" && !value.trim() && `ערך ל${scopeLabel[scope] ?? "היקף"}`,
+  ].filter(Boolean) as string[];
+  const blocked = missing.length > 0 ? `כדי להוסיף חסר: ${missing.join(", ")}` : null;
   return (
     <>
       <div className="page-head"><h2>תקציבים</h2></div>
       <Card title="תקציב חדש">
         <div className="form">
-          <label>שם<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label>שם<input value={name} onChange={(e) => setName(e.target.value)} placeholder="למשל: תקציב חודשי" /></label>
           <label>היקף
             <select value={scope} onChange={(e) => setScope(e.target.value)}>
               <option value="all">הכל</option><option value="provider">ספק</option><option value="account">חשבון</option><option value="model">מודל</option>
@@ -39,8 +46,9 @@ export function Budgets() {
           <label>תקופה<select value={period} onChange={(e) => setPeriod(e.target.value as "day" | "month")}><option value="day">יום</option><option value="month">חודש</option></select></label>
           <label>מגבלה (USD)<input className="ltr" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} /></label>
           <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={hard} onChange={(e) => setHard(e.target.checked)} /> חסם קשיח</label>
-          <button className="btn primary" onClick={add} disabled={!name.trim() || !/^\d+(\.\d+)?$/.test(limit) || (scope !== "all" && !value.trim())}>הוסף</button>
+          <button className="btn primary" onClick={add} disabled={blocked !== null} title={blocked ?? undefined} aria-describedby="budget-blocked">הוסף</button>
         </div>
+        {blocked && <p id="budget-blocked" className="hint" role="status" style={{ fontWeight: 600 }}>{blocked}</p>}
         <p className="hint">ספי התרעה: 50%, 80%, 100%. חסם קשיח חל רק על בקשות שעוברות בבקרת המערכת (שמירת תקציב אטומית לפני שליחה). על פעילות חיצונית יש התראה בלבד. בקשות שכבר יצאו עשויות לחרוג.</p>
         {err && <div className="err">{err}</div>}
       </Card>

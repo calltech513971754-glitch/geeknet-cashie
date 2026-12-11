@@ -100,6 +100,7 @@ fn set_demo_mode(state: State<AppState>, demo: bool) -> CmdResult<()> {
     let mut g = state.inner.lock().map_err(err)?;
     let file = if demo { "demo.sqlite" } else { "cashier.sqlite" };
     let mut s = Store::open(&g.data_dir.join(file)).map_err(err)?;
+    s.seed_prices().map_err(err)?;
     if demo {
         demo::seed(&mut s).map_err(err)?;
     }
@@ -344,7 +345,15 @@ fn launch_managed(state: State<AppState>, label: String, program: String, args: 
         }
         env.push(("OTEL_RESOURCE_ATTRIBUTES".into(), res));
     }
-    let p = ManagedProcess::spawn(&program, &args, cwd.as_deref().map(std::path::Path::new), &env).map_err(err)?;
+    // Interactive tools (Claude Code is a TUI) get their own console window on Windows.
+    let p = ManagedProcess::spawn_opts(&program, &args, cwd.as_deref().map(std::path::Path::new), &env, cfg!(windows)).map_err(|e| match e {
+        geeknet_launcher::LaunchError::NotFound(prog, _) if prog.eq_ignore_ascii_case("claude") => {
+            "Claude Code (שורת הפקודה) לא מותקן במחשב הזה. אפליקציית Claude לשולחן העבודה אינה כוללת את הפקודה claude. \
+             התקנה: ב־PowerShell הרץ  irm https://claude.ai/install.ps1 | iex  ואז פתח מחדש את GeekNet_Cashier."
+                .to_string()
+        }
+        other => err(other),
+    })?;
     let pid = p.pid();
     let cmdline = format!("{program} {}", args.join(" "));
     state.store(|s| s.create_run(&id, &label, provider.as_deref(), project.as_deref(), &cmdline, Some(pid)))?;
@@ -517,6 +526,8 @@ pub fn run() {
             let store = Store::open(&live).map_err(|e| Box::<dyn std::error::Error>::from(err(e)))?;
             // Runs from a previous session are no longer owned: never restart them.
             store.recover_after_restart().ok();
+            // Bundled dated official prices (never overwrites user edits).
+            store.seed_prices().ok();
             let (token, persisted) = collector_token();
             let runs: Arc<Mutex<HashMap<String, ManagedProcess>>> = Default::default();
             app.manage(AppState {

@@ -1,7 +1,17 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
-## [0.1.0] - unreleased
+## [0.1.1] - 2026-12-11
+### Fixed
+- Windows: launching `claude` from the Agents screen failed with "program not found". The launcher now resolves programs via PATH × PATHEXT plus common tool folders (`%USERPROFILE%\.local\bin`, `%APPDATA%\npm`), runs `.cmd` shims through cmd.exe, and opens interactive tools in their own console window (still inside the Job Object).
+- When the Claude Code CLI is not installed (the Claude desktop app does not include the `claude` command), the Agents screen now says so and shows the official install command.
+- Budgets: a disabled "Add" button now says what is missing; inputs are trimmed.
+### Added
+- Projects are detected automatically: an optional Claude Code `SessionStart` http hook (added by the same one-click setup, other hooks untouched) tells the collector each session's working folder; the project is the git repo folder name (or folder name), never the full path. Past and future requests of that session are tagged. DB schema v3.
+- Home banner: one-click "enable real-time monitoring" for Claude Code (backs up settings.json, never overwrites another telemetry destination).
+- Dated official price catalog (Anthropic, OpenAI, Gemini, xAI; checked 2026-12-11) with long-context tiers; DB schema v2.
+
+## [0.1.0] - 2026-12-11
 ### Added
 - Core: usage normalization for Anthropic, Claude Code OTel, OpenAI Chat/Responses, Gemini, xAI; SQLite store with migrations,
   idempotent ingest and cross-source de-duplication; dated price catalog; budgets with atomic reservations; anomaly rules; redaction; CSV export.

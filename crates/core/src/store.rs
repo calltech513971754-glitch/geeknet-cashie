@@ -176,6 +176,39 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     "#,
+    // v2: long-context price tiers (rebuild table: the unique key now includes the tier)
+    r#"
+    CREATE TABLE price_catalog_v2 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL,
+        model_pattern TEXT NOT NULL,
+        effective_from TEXT NOT NULL,
+        min_prompt_tokens INTEGER NOT NULL DEFAULT 0,
+        currency TEXT NOT NULL,
+        input_per_mtok TEXT,
+        cache_read_per_mtok TEXT,
+        cache_write_per_mtok TEXT,
+        output_per_mtok TEXT,
+        source TEXT NOT NULL,
+        manual INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(provider, model_pattern, effective_from, min_prompt_tokens)
+    );
+    INSERT INTO price_catalog_v2(provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual)
+      SELECT provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual FROM price_catalog;
+    DROP TABLE price_catalog;
+    ALTER TABLE price_catalog_v2 RENAME TO price_catalog;
+    "#,
+    // v3: project of a Claude Code session, learned from its SessionStart hook (folder name only)
+    r#"
+    CREATE TABLE session_projects (
+        session_id TEXT PRIMARY KEY,
+        project TEXT NOT NULL,
+        source TEXT NOT NULL,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_requests_session ON requests(session_id);
+    "#,
 ];
 
 pub struct Store {
@@ -430,9 +463,9 @@ impl Store {
 
     pub fn upsert_price(&self, p: &PriceEntry) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO price_catalog(provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)
-             ON CONFLICT(provider,model_pattern,effective_from) DO UPDATE SET currency=excluded.currency,input_per_mtok=excluded.input_per_mtok,
+            "INSERT INTO price_catalog(provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual,min_prompt_tokens)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+             ON CONFLICT(provider,model_pattern,effective_from,min_prompt_tokens) DO UPDATE SET currency=excluded.currency,input_per_mtok=excluded.input_per_mtok,
                cache_read_per_mtok=excluded.cache_read_per_mtok,cache_write_per_mtok=excluded.cache_write_per_mtok,output_per_mtok=excluded.output_per_mtok,
                source=excluded.source,manual=excluded.manual",
             params![
@@ -445,15 +478,41 @@ impl Store {
                 p.cache_write_per_mtok.map(|d| d.to_string()),
                 p.output_per_mtok.map(|d| d.to_string()),
                 p.source,
-                p.manual as i64
+                p.manual as i64,
+                p.min_prompt_tokens as i64
             ],
         )?;
         Ok(())
     }
 
+    /// Insert the bundled, dated official price list. Never overwrites an existing row
+    /// (so a user's manual correction for the same model/date/tier is kept). Returns rows added.
+    pub fn seed_prices(&self) -> Result<usize> {
+        let mut n = 0;
+        for p in crate::price_seed::seed() {
+            n += self.conn.execute(
+                "INSERT OR IGNORE INTO price_catalog(provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual,min_prompt_tokens)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,0,?10)",
+                params![
+                    p.provider,
+                    p.model_pattern,
+                    p.effective_from.to_string(),
+                    p.currency,
+                    p.input_per_mtok.map(|d| d.to_string()),
+                    p.cache_read_per_mtok.map(|d| d.to_string()),
+                    p.cache_write_per_mtok.map(|d| d.to_string()),
+                    p.output_per_mtok.map(|d| d.to_string()),
+                    p.source,
+                    p.min_prompt_tokens as i64
+                ],
+            )?;
+        }
+        Ok(n)
+    }
+
     pub fn price_catalog(&self) -> Result<Vec<PriceEntry>> {
         let mut st = self.conn.prepare(
-            "SELECT provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual FROM price_catalog",
+            "SELECT provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual,min_prompt_tokens FROM price_catalog",
         )?;
         let rows = st.query_map([], |r| {
             let d: String = r.get(2)?;
@@ -468,6 +527,7 @@ impl Store {
                 output_per_mtok: dec_opt(r.get(7)?),
                 source: r.get(8)?,
                 manual: r.get::<_, i64>(9)? != 0,
+                min_prompt_tokens: r.get::<_, i64>(10)?.max(0) as u64,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -616,6 +676,12 @@ impl Store {
             IngestOutcome::New(i) | IngestOutcome::Merged(i) => i.clone(),
             IngestOutcome::Duplicate => unreachable!(),
         };
+        // A request without its own project inherits the project its session was started in.
+        tx.execute(
+            "UPDATE requests SET project=(SELECT sp.project FROM session_projects sp WHERE sp.session_id=requests.session_id)
+             WHERE id=?1 AND project IS NULL AND session_id IS NOT NULL",
+            [&rid],
+        )?;
         let mut payload = serde_json::to_value(obs)?;
         if let Some(o) = payload.as_object_mut() {
             o.remove("raw_usage");
@@ -626,6 +692,26 @@ impl Store {
         )?;
         tx.commit()?;
         Ok(outcome)
+    }
+
+    /// Remember which project a session runs in and back-fill its requests that have no project yet.
+    /// Returns how many requests were updated.
+    pub fn set_session_project(&self, session_id: &str, project: &str, source: &str) -> Result<usize> {
+        let (sid, proj) = (session_id.trim(), project.trim());
+        if sid.is_empty() || proj.is_empty() || sid.len() > 200 || proj.len() > 200 {
+            return Err(StoreError::Invalid("session_id and project must be 1-200 chars".into()));
+        }
+        let t = now();
+        self.conn.execute(
+            "INSERT INTO session_projects(session_id,project,source,first_seen_at,last_seen_at) VALUES(?1,?2,?3,?4,?4)
+             ON CONFLICT(session_id) DO UPDATE SET project=excluded.project, source=excluded.source, last_seen_at=excluded.last_seen_at",
+            params![sid, proj, source, t],
+        )?;
+        Ok(self.conn.execute("UPDATE requests SET project=?2 WHERE session_id=?1 AND project IS NULL", params![sid, proj])?)
+    }
+
+    pub fn session_project(&self, session_id: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT project FROM session_projects WHERE session_id=?1", [session_id], |r| r.get(0)).optional()?)
     }
 
     pub fn observation_count(&self) -> Result<i64> {

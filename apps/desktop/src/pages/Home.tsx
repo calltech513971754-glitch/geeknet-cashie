@@ -20,6 +20,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selected, setSelected] = useState<RequestRow | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
 
   const load = useCallback(async () => {
     const since = startOfTodayIso();
@@ -35,6 +36,18 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   }, [provider]);
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
+  useEffect(() => {
+    api.claudeTelemetryPlan()
+      .then((p) => setTelemetry({ needed: p.changed_keys.length > 0, onlyHook: p.changed_keys.every((k) => k.startsWith("hooks.")), conflict: p.conflicts.length > 0, tokenOk: p.token_persisted }))
+      .catch(() => setTelemetry(null));
+  }, [refreshKey]);
+  const enableTelemetry = async () => {
+    try {
+      const r = await api.claudeTelemetryApply(false);
+      setMsg(`ניטור בזמן אמת ל־Claude Code הופעל${r.backup ? " (ההגדרות הקודמות גובו)" : ""}. סגור ופתח מחדש את Claude Code — הנתונים יופיעו כאן תוך שניות מכל בקשה.`);
+      setTelemetry({ needed: false, onlyHook: false, conflict: false, tokenOk: true });
+    } catch (e) { setMsg(String(e)); }
+  };
 
   const ps = provider ? sum?.by_provider.find((p) => p.provider === provider) : null;
   const cost = provider ? ps?.cost_known ?? null : sum?.cost_known ?? null;
@@ -55,6 +68,16 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
 
   return (
     <>
+      {telemetry?.needed && (!provider || provider === "anthropic") && (
+        <div className="banner demo" role="status">
+          <Activity /> {telemetry.onlyHook ? "ניטור Claude Code פעיל — חסר רק זיהוי פרויקט אוטומטי לפי תיקיית העבודה" : "Claude Code עדיין לא שולח נתונים בזמן אמת לאפליקציה"}
+          <span className="sub">{telemetry.conflict ? "• קיים יעד טלמטריה אחר — ראה הגדרות" : !telemetry.tokenOk ? "• מאגר האישורים לא זמין" : "• לחיצה אחת, עם גיבוי של קובץ ההגדרות"}</span>
+          <span style={{ flex: 1 }} />
+          <button className="btn primary" onClick={enableTelemetry} disabled={telemetry.conflict || !telemetry.tokenOk} title={telemetry.conflict ? "קיים יעד טלמטריה אחר" : !telemetry.tokenOk ? "מאגר האישורים לא זמין" : undefined}>{telemetry.onlyHook ? "הפעל זיהוי פרויקטים" : "הפעל ניטור בזמן אמת"}</button>
+          <button className="btn" onClick={() => go("agents")}>או הפעל Claude Code מכאן</button>
+        </div>
+      )}
+      {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
       <div className="kpis">
         <Card className="kpi">
           <div>
@@ -136,7 +159,6 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
             </button>
           }
         >
-          {msg && <div className="hint" role="status">{msg}</div>}
           <div className="table-wrap" tabIndex={0} aria-label={t("live_activity")}>
             <table>
               <thead>

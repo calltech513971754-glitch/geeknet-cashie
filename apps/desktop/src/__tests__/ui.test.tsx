@@ -43,3 +43,16 @@ describe("app shell (browser preview backend)", () => {
     localStorage.clear();
   });
 });
+
+describe("budgets form", () => {
+  it("explains why Add is disabled and enables it when filled", async () => {
+    const { Budgets } = await import("../pages/Budgets");
+    render(<Budgets />);
+    const add = screen.getByText("הוסף") as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    expect(screen.getByText(/כדי להוסיף חסר: שם לתקציב/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("למשל: תקציב חודשי"), { target: { value: "חודשי" } });
+    expect(add.disabled).toBe(false);
+    expect(screen.queryByText(/כדי להוסיף חסר/)).toBeNull();
+  });
+});

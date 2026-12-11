@@ -79,6 +79,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
           { id: 2, rule: "demo_budget", severity: "info", title: "חצית 50% מהתקציב החודשי", evidence: "62% מתוך $200", window_secs: null, threshold: "50%", certainty: "estimated", suggested_action: "נתון הדגמה", created_at: iso(50), acknowledged: false },
         ];
       case "probe_environment": return [];
+      case "claude_telemetry_plan": return { path: "~/.claude/settings.json", exists: true, changed_keys: ["CLAUDE_CODE_ENABLE_TELEMETRY"], conflicts: [], token_persisted: false };
       case "audit_log": return [];
       case "price_catalog": return [];
       default:

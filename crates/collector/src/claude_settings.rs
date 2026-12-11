@@ -65,7 +65,47 @@ pub fn plan(existing: &Value, port: u16, token: &str, force: bool) -> Result<Pla
         }
     }
     root.insert("env".into(), Value::Object(env));
+    if merge_session_hook(&mut root, port, token)? {
+        changed.push("hooks.SessionStart".to_string());
+    }
     Ok(Plan { new_settings: Value::Object(root), conflicts, changed_keys: changed })
+}
+
+pub fn hook_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/hooks/claude")
+}
+
+fn is_our_hook(h: &Value) -> bool {
+    h.get("type").and_then(|t| t.as_str()) == Some("http")
+        && h.get("url").and_then(|u| u.as_str()).is_some_and(|u| u.starts_with("http://127.0.0.1:") && u.ends_with("/hooks/claude"))
+}
+
+/// Add (or refresh) our `SessionStart` http hook so the app learns each session's project folder.
+/// Other hooks are never removed or reordered. Returns true if anything changed.
+fn merge_session_hook(root: &mut Map<String, Value>, port: u16, token: &str) -> Result<bool, String> {
+    let want = serde_json::json!({
+        "type": "http",
+        "url": hook_url(port),
+        "headers": { "Authorization": format!("Bearer {token}") },
+        "timeout": 5
+    });
+    let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new()));
+    let hooks = hooks.as_object_mut().ok_or("settings.json `hooks` is not an object")?;
+    let groups = hooks.entry("SessionStart").or_insert_with(|| Value::Array(vec![]));
+    let groups = groups.as_array_mut().ok_or("settings.json `hooks.SessionStart` is not a list")?;
+    for g in groups.iter_mut() {
+        if let Some(list) = g.get_mut("hooks").and_then(|l| l.as_array_mut()) {
+            if let Some(h) = list.iter_mut().find(|h| is_our_hook(h)) {
+                if *h == want {
+                    return Ok(false);
+                }
+                *h = want;
+                return Ok(true);
+            }
+        }
+    }
+    groups.push(serde_json::json!({ "hooks": [want] }));
+    Ok(true)
 }
 
 pub fn default_settings_path() -> Option<PathBuf> {
@@ -113,6 +153,28 @@ mod tests {
         assert_eq!(p.new_settings["env"]["OTEL_EXPORTER_OTLP_ENDPOINT"], "https://corp-collector:4318");
         assert_eq!(p.conflicts.len(), 2);
         assert!(!format!("{:?}", p.conflicts).contains("secret"));
+    }
+
+    #[test]
+    fn session_hook_is_added_once_and_keeps_other_hooks() {
+        let ex = json!({"hooks": {"SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "echo hi"}]}], "Stop": []}});
+        let p = plan(&ex, 47821, "tok", false).unwrap();
+        let ss = p.new_settings["hooks"]["SessionStart"].as_array().unwrap();
+        assert_eq!(ss.len(), 2);
+        assert_eq!(ss[0]["hooks"][0]["command"], "echo hi");
+        assert_eq!(ss[1]["hooks"][0]["url"], "http://127.0.0.1:47821/hooks/claude");
+        assert!(p.new_settings["hooks"]["Stop"].is_array());
+        assert!(p.changed_keys.contains(&"hooks.SessionStart".to_string()));
+        // idempotent
+        let p2 = plan(&p.new_settings, 47821, "tok", false).unwrap();
+        assert_eq!(p2.new_settings["hooks"]["SessionStart"].as_array().unwrap().len(), 2);
+        assert!(!p2.changed_keys.contains(&"hooks.SessionStart".to_string()));
+        // new token refreshes our hook in place
+        let p3 = plan(&p.new_settings, 47821, "tok2", false).unwrap();
+        let ss3 = p3.new_settings["hooks"]["SessionStart"].as_array().unwrap();
+        assert_eq!(ss3.len(), 2);
+        assert_eq!(ss3[1]["hooks"][0]["headers"]["Authorization"], "Bearer tok2");
+        assert!(plan(&json!({"hooks": 3}), 1, "t", false).is_err());
     }
 
     #[test]

@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "geeknet-cashier"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "geeknet-collector",
@@ -1433,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "geeknet-collector"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "chrono",
@@ -1454,7 +1454,7 @@ dependencies = [
 
 [[package]]
 name = "geeknet-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "hex",
@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "geeknet-launcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "thiserror 2.0.21",

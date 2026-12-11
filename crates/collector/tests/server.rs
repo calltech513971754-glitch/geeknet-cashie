@@ -70,3 +70,46 @@ async fn binds_loopback_only() {
     assert!(h.addr.ip().is_loopback());
     h.shutdown();
 }
+
+#[tokio::test]
+async fn claude_session_start_hook_sets_project_from_repo_folder() {
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("my-repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join("src").join("deep")).unwrap();
+    let db = d.path().join("c.sqlite");
+    let stats = Arc::new(Stats::default());
+    let tx = spawn_writer(db.clone(), stats.clone(), None);
+    let app = router("tok".into(), tx, stats.clone(), "M".into());
+
+    let with_session = sample().replace(r#"{"key":"request_id""#, r#"{"key":"session.id","value":{"stringValue":"s-42"}},{"key":"request_id""#);
+    assert_eq!(post(&app, "/v1/logs", Some("tok"), None, with_session).await, StatusCode::OK);
+    let hook = serde_json::json!({
+        "session_id": "s-42", "hook_event_name": "SessionStart", "source": "startup",
+        "cwd": repo.join("src").join("deep").to_string_lossy(), "transcript_path": "/x/y.jsonl"
+    })
+    .to_string();
+    assert_eq!(post(&app, "/hooks/claude", None, None, hook.clone()).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(post(&app, "/hooks/claude", Some("tok"), Some("https://evil.example"), hook.clone()).await, StatusCode::FORBIDDEN);
+    assert_eq!(post(&app, "/hooks/claude", Some("tok"), None, "{}".into()).await, StatusCode::BAD_REQUEST);
+    assert_eq!(post(&app, "/hooks/claude", Some("tok"), None, hook).await, StatusCode::OK);
+    for _ in 0..50 {
+        if stats.sessions_mapped.load(Ordering::Relaxed) >= 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let s = Store::open(&db).unwrap();
+    let rows = s.list_requests(&Filter::default()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].project.as_deref(), Some("my-repo"));
+}
+
+#[test]
+fn project_name_is_folder_name_only() {
+    assert_eq!(geeknet_collector::project_from_cwd("relative/path"), None);
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("plain-folder");
+    std::fs::create_dir_all(&p).unwrap();
+    assert_eq!(geeknet_collector::project_from_cwd(&p.to_string_lossy()).as_deref(), Some("plain-folder"));
+}
