@@ -113,7 +113,7 @@ pub fn docker_stop(run_id: &str, grace: Duration) -> Result<usize, String> {
     if ids.is_empty() {
         return Ok(0);
     }
-    let mut args = vec!["stop".to_string(), "--time".into(), grace.as_secs().clamp(1, 60).to_string()];
+    let mut args = vec!["stop".to_string(), "--time".into(), grace.as_secs().min(60).to_string()];
     args.extend(ids.iter().cloned());
     let st = quiet(Command::new("docker").args(&args)).status().map_err(|e| format!("docker stop: {e}"))?;
     if !st.success() {
@@ -125,7 +125,9 @@ pub fn docker_stop(run_id: &str, grace: Duration) -> Result<usize, String> {
 /// TERM the run's process group inside WSL, then KILL after `grace` if it is still alive.
 /// Returns true if the group was found.
 pub fn wsl_stop(run_id: &str, distro: Option<&str>, grace: Duration) -> Result<bool, String> {
-    let st = quiet(Command::new("wsl.exe").args(wsl_kill_args(run_id, distro, "TERM"))).status().map_err(|e| format!("wsl: {e}"))?;
+    // grace 0 = "stop now": KILL straight away, no polite signal.
+    let first = if grace.is_zero() { "KILL" } else { "TERM" };
+    let st = quiet(Command::new("wsl.exe").args(wsl_kill_args(run_id, distro, first))).status().map_err(|e| format!("wsl: {e}"))?;
     match st.code() {
         Some(3) => return Ok(false), // no pid file: nothing of ours is running
         Some(4) => return Ok(true),  // gone after TERM

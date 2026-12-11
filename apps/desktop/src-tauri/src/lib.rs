@@ -478,6 +478,7 @@ fn launch_managed(
     Ok(id)
 }
 
+/// `grace_secs == 0` is "stop now": the owned tree is force-terminated with no polite signal.
 fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResult<String> {
     let proc_opt = state.runs.lock().map_err(err)?.remove(id);
     let Some(mut p) = proc_opt else {
@@ -485,7 +486,8 @@ fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResu
         return Err("הפעילות אינה בבעלות המערכת בהפעלה זו, ולכן לא נעצרה".into());
     };
     state.store(|s| s.transition_run(id, RunState::StopRequested, actor))?;
-    let grace = std::time::Duration::from_secs(grace_secs.clamp(1, 60));
+    let immediate = grace_secs == 0;
+    let grace = std::time::Duration::from_secs(grace_secs.min(60));
     // Inside Docker/WSL: stop exactly our container / process group first, then the CLI process.
     let rt = state.run_runtimes.lock().map_err(err)?.remove(id);
     let inner = match &rt {
@@ -500,10 +502,11 @@ fn stop_one(state: &AppState, id: &str, grace_secs: u64, actor: &str) -> CmdResu
         };
         state.store(|s| s.audit(actor, "run_stop_inner", id, res, Some(&detail)))?;
     }
-    let outcome = p.stop(grace).map_err(err)?;
+    let outcome = if immediate { p.kill_now() } else { p.stop(grace) }.map_err(err)?;
     let (next, label) = match outcome {
         StopOutcome::AlreadyExited(_) => (RunState::Completed, "already_exited"),
         StopOutcome::Graceful(_) => (RunState::CancelledLocally, "graceful"),
+        StopOutcome::Forced if immediate => (RunState::CancelledLocally, "stopped_now"),
         StopOutcome::Forced => (RunState::CancelledLocally, "forced"),
     };
     state.store(|s| s.transition_run(id, next, actor))?;
@@ -517,6 +520,13 @@ async fn stop_run(state: State<'_, AppState>, id: String, grace_secs: Option<u64
     stop_one(&state, &id, grace_secs.unwrap_or(10), "user")
 }
 
+/// "Stop now" button next to each agent: no grace period, the run's whole process tree
+/// (and its Docker container / WSL process group) is terminated immediately.
+#[tauri::command]
+async fn stop_run_now(state: State<'_, AppState>, id: String) -> CmdResult<String> {
+    stop_one(&state, &id, 0, "user_stop_now")
+}
+
 #[tauri::command]
 async fn stop_all_managed(state: State<'_, AppState>) -> CmdResult<usize> {
     stop_all(&state, "user")
@@ -526,7 +536,8 @@ fn stop_all(state: &AppState, actor: &str) -> CmdResult<usize> {
     let ids: Vec<String> = state.runs.lock().map_err(err)?.keys().cloned().collect();
     let mut n = 0;
     for id in ids {
-        if stop_one(state, &id, 10, actor).is_ok() {
+        // Stop-all and the kill switch are "stop now": no grace period.
+        if stop_one(state, &id, 0, actor).is_ok() {
             n += 1;
         }
     }
@@ -835,6 +846,7 @@ pub fn run() {
             launch_managed,
             stop_run,
             stop_all_managed,
+            stop_run_now,
             set_kill_switch,
             claude_telemetry_plan,
             claude_telemetry_apply,

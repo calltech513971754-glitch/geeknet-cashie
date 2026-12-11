@@ -58,7 +58,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const monthly = budgets.find((b) => b.budget.period === "month");
 
   const stopRun = async (id: string) => {
-    try { setMsg(`עצירה: ${await api.stopRun(id)} — עצירה מקומית; אין אישור מהספק שהחיוב נעצר`); } catch (e) { setMsg(String(e)); }
+    try { setMsg(`עצירה: ${await api.stopRunNow(id)} — נעצר מייד מקומית; אין אישור מהספק שהחיוב נעצר`); } catch (e) { setMsg(String(e)); }
     load();
   };
   const stopAll = async () => {
@@ -183,7 +183,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                       <td>{managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
                       <td onClick={(e) => e.stopPropagation()}>
                         {managed ? (
-                          <button className="btn danger" style={{ padding: "3px 16px" }} onClick={() => stopRun(run!.id)}>{t("stop")}</button>
+                          <button className="btn danger" style={{ padding: "3px 16px" }} onClick={() => stopRun(run!.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop_now")}</button>
                         ) : (
                           <button className="btn ghost-muted" disabled title={t("no_control_reason")} style={{ padding: "3px 12px" }}>{t("no_control")}</button>
                         )}

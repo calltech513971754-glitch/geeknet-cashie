@@ -52,6 +52,7 @@ export const api = {
   listRuns: () => call<ManagedRun[]>("list_runs"),
   launchManaged: (a: { label: string; program: string; args: string[]; provider?: string; project?: string; cwd?: string; viaGateway?: boolean; runtime?: "host" | "docker" | "wsl"; target?: string }) => call<string>("launch_managed", a),
   stopRun: (id: string, graceSecs?: number) => call<string>("stop_run", { id, graceSecs }),
+  stopRunNow: (id: string) => call<string>("stop_run_now", { id }),
   stopAllManaged: () => call<number>("stop_all_managed"),
   setKillSwitch: (on: boolean) => call<number>("set_kill_switch", { on }),
   claudeTelemetryPlan: () => call<{ path: string; exists: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),
