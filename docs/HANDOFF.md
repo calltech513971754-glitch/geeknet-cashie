@@ -27,7 +27,7 @@ See `docs/QA_REPORT.md` (round A local incl. real Docker daemon test; rounds B/C
 3. Updater signing key (+ optional Authenticode cert) as GitHub Secrets/Variable (docs/RELEASE_AND_UPDATE.md). The cloud
    session cannot reach the Actions secrets API; it must be done from the owner's machine (gh) or the GitHub web UI.
    After that, every push to `main` auto-publishes a signed update.
-4. (done 0.1.3) Logo received and used: `assets/brand/geeknet-logo.png`.
+4. (done) Original GeekNet logo received 2026-12-11: `apps/desktop/brand/geeknet-logo-original.png`; UI uses a trimmed transparent copy; app icon = the logo's connector mark on a white tile.
 5. Merge to `main` / tag a release — only with the owner's OK.
 
 ## Next steps

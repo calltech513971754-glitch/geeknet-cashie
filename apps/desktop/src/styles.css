@@ -42,9 +42,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .shell.collapsed { --sidebar-w: 72px; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .brand { display: flex; align-items: center; gap: 12px; min-width: 260px; }
+.brand-img { height: 64px; width: auto; display: block; user-select: none; -webkit-user-drag: none; }
 .brand-logo { font-weight: 900; letter-spacing: 1px; font-size: 26px; background: linear-gradient(90deg, #5b2bd9, #7c4dff 40%, #38bdf8); -webkit-background-clip: text; background-clip: text; color: transparent; line-height: 1; }
 .brand-sub { font-size: 9px; letter-spacing: 2px; color: var(--muted); }
-.brand-img { height: 46px; width: auto; display: block; }
 .temp-tag { font-size: 10px; color: var(--warn); border: 1px dashed var(--warn); border-radius: 6px; padding: 1px 5px; }
 .title { text-align: center; flex: 1; }
 .title h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: 0.2px; }

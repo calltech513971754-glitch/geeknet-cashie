@@ -21,6 +21,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [selected, setSelected] = useState<RequestRow | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
+  const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const since = startOfTodayIso();
@@ -39,7 +40,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   useEffect(() => {
     api.claudeTelemetryPlan()
       .then((p) => setTelemetry({ needed: p.changed_keys.length > 0, onlyHook: p.changed_keys.every((k) => k.startsWith("hooks.")), conflict: p.conflicts.length > 0, tokenOk: p.token_persisted }))
-      .catch(() => setTelemetry(null));
+      .catch((e) => { setTelemetry(null); setTelemetryErr(String(e)); });
   }, [refreshKey]);
   const enableTelemetry = async () => {
     try {
@@ -68,6 +69,9 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
 
   return (
     <>
+      {telemetryErr && !telemetryErr.includes("זמין רק באפליקציית") && (!provider || provider === "anthropic") && (
+        <div className="banner demo" role="alert"><Activity /> לא ניתן לבדוק את הגדרות Claude Code: {telemetryErr}<span style={{ flex: 1 }} /><button className="btn" onClick={() => go("settings")}>להגדרות</button></div>
+      )}
       {telemetry?.needed && (!provider || provider === "anthropic") && (
         <div className="banner demo" role="status">
           <Activity /> {telemetry.onlyHook ? "ניטור Claude Code פעיל — חסר רק זיהוי פרויקט אוטומטי לפי תיקיית העבודה" : "Claude Code עדיין לא שולח נתונים בזמן אמת לאפליקציה"}

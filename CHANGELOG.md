@@ -15,9 +15,16 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 - Automatic updates: every push to `main` builds, signs and publishes a release with an automatically bumped patch
   version; the app checks on start and every 6 hours and installs signed updates when no managed agent runs.
 - Upgrade safety: the database is snapshotted to `backups/` before any schema migration.
+### Fixed
+- Claude Code settings pointing at our own collector with an old token (e.g. from an earlier install) were reported as a
+  "conflict" and left stale, so the collector rejected the data (401). The token is now refreshed for our own endpoint.
+- Home and Settings no longer hide the Claude Code setup silently when settings.json cannot be read: the reason is shown.
+- Settings: the setup button names what it does (monitoring and/or project detection) and explains why it is disabled.
 
 ## [0.1.2] - 2026-12-11
 ### Added
+- Original GeekNet logo (supplied by the owner) in the header, replacing the marked temporary text logo; app/installer icon made
+  from the logo's own connector mark (no new artwork).
 - Local API gateway on 127.0.0.1:47822 (opt-in per client via base-URL overrides) for Anthropic, OpenAI, Gemini and xAI:
   forwards only to the official API hosts, meters usage from real JSON and SSE responses, enforces the kill switch and
   hard budgets *before* sending (all applicable budgets reserved atomically; unknown price with a hard budget = refused).

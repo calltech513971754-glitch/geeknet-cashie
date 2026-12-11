@@ -46,10 +46,13 @@ pub fn plan(existing: &Value, port: u16, token: &str, force: bool) -> Result<Pla
     };
     let mut conflicts = vec![];
     let mut changed = vec![];
+    // Already pointed at OUR loopback collector: a different bearer token there is a stale token of
+    // ours (e.g. from an earlier install), not someone else's destination, so it is refreshed.
+    let ours = env.get("OTEL_EXPORTER_OTLP_ENDPOINT").and_then(|x| x.as_str()) == Some(format!("http://127.0.0.1:{port}").as_str());
     for (k, v) in wanted_env(port, token) {
         match env.get(k).and_then(|x| x.as_str()) {
             Some(cur) if cur == v => {}
-            Some(cur) if k == "OTEL_EXPORTER_OTLP_HEADERS" && cur.starts_with("Authorization=Bearer ") && force => {
+            Some(cur) if k == "OTEL_EXPORTER_OTLP_HEADERS" && cur.starts_with("Authorization=Bearer ") && (force || ours) => {
                 env.insert(k.into(), Value::String(v));
                 changed.push(k.to_string());
             }
@@ -175,6 +178,15 @@ mod tests {
         assert_eq!(ss3.len(), 2);
         assert_eq!(ss3[1]["hooks"][0]["headers"]["Authorization"], "Bearer tok2");
         assert!(plan(&json!({"hooks": 3}), 1, "t", false).is_err());
+    }
+
+    #[test]
+    fn stale_token_for_our_own_collector_is_refreshed() {
+        let ex = json!({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:47821", "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer old"}});
+        let p = plan(&ex, 47821, "new", false).unwrap();
+        assert!(p.conflicts.is_empty());
+        assert_eq!(p.new_settings["env"]["OTEL_EXPORTER_OTLP_HEADERS"], "Authorization=Bearer new");
+        assert!(p.changed_keys.contains(&"OTEL_EXPORTER_OTLP_HEADERS".to_string()));
     }
 
     #[test]

@@ -58,7 +58,7 @@ export default function App() {
       <div className={`shell ${collapsed ? "collapsed" : ""}`} dir={dirOf(lang)}>
         <header className="topbar">
           <div className="brand">
-            <img className="brand-img" src={logoUrl} alt="GEEKNET — Network of Things" />
+            <img className="brand-img" src={logoUrl} alt="GeekNet — Network of Things" />
           </div>
           <div className="title">
             <h1 className="ltr">GeekNet_Cashier</h1>
