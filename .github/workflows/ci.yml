@@ -58,7 +58,8 @@ jobs:
     name: Windows installer (unsigned)
     needs: test
     # Build unless a test FAILED: a test leg cancelled by runner capacity (e.g. macOS queue) must not block installers.
-    if: ${{ always() && !contains(needs.*.result, 'failure') && contains(needs.*.result, 'success') }}
+    # (the matrix result is aggregated, so one cancelled leg makes it "cancelled"; only "failure" blocks)
+    if: ${{ !cancelled() && needs.test.result != 'failure' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,7 +103,8 @@ jobs:
     name: ${{ matrix.os }} bundle (unsigned, not tested on a real machine)
     needs: test
     # Build unless a test FAILED: a test leg cancelled by runner capacity (e.g. macOS queue) must not block installers.
-    if: ${{ always() && !contains(needs.*.result, 'failure') && contains(needs.*.result, 'success') }}
+    # (the matrix result is aggregated, so one cancelled leg makes it "cancelled"; only "failure" blocks)
+    if: ${{ !cancelled() && needs.test.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
