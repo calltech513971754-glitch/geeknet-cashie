@@ -319,6 +319,7 @@ fn plan_windows_per_subscription_with_names_and_reset() {
             provider_request_id: Some(format!("req_{ev}")),
             account_id: Some(acct.into()),
             session_id: Some(sid.into()),
+            model_reported: Some("claude-opus-x".into()),
             usage: from_anthropic(&json!({"input_tokens": 1000, "output_tokens": 200})),
             ..Default::default()
         })
@@ -352,12 +353,17 @@ fn plan_windows_per_subscription_with_names_and_reset() {
     assert_eq!(a.windows[0].used_percentage, Some(35.0));
     assert_eq!(a.windows[0].remaining_percentage, Some(65.0));
     assert_eq!(a.windows[0].tokens_in_window, Some(1200));
+    assert_eq!(a.windows[0].by_model.len(), 1);
+    assert_eq!(a.windows[0].by_model[0].model.as_deref(), Some("claude-opus-x"));
+    assert_eq!(a.windows[0].by_model[0].tokens, 1200);
+    assert_eq!(a.windows[0].by_model[0].share_percentage, Some(100.0));
     assert_eq!(a.windows[1].window, "seven_day");
     let b = u.iter().find(|x| x.account_id.as_deref() == Some("acct-2")).unwrap();
     assert_eq!(b.windows[0].used_percentage, Some(70.0));
     assert!(b.account_label.is_none()); // unknown, not invented
     let c = u.iter().find(|x| x.account_id.is_none()).unwrap();
     assert_eq!(c.windows[0].tokens_in_window, Some(0));
+    assert!(c.windows[0].by_model.is_empty());
 
     // after the reset time the old percentage is no longer shown as current
     let later = s.plan_usage(now + Duration::hours(3)).unwrap();
@@ -376,4 +382,46 @@ fn plan_windows_per_subscription_with_names_and_reset() {
     r.session_name = None;
     s.record_status(&r, "anthropic", "claude_code_statusline").unwrap();
     assert_eq!(s.session_name("sA").unwrap().as_deref(), Some("שיחה א"));
+}
+
+#[test]
+fn plan_window_splits_tokens_by_model_per_subscription() {
+    use chrono::{Duration, Utc};
+    use geeknet_core::plan::parse_statusline;
+    let mut s = Store::open_in_memory().unwrap();
+    let now = Utc::now();
+    let mk = |ev: &str, acct: &str, sid: &str, model: Option<&str>, i: u64, o: Option<u64>| Observation {
+        source: "claude_code_otel".into(),
+        source_event_id: ev.into(),
+        provider: Some("anthropic".into()),
+        provider_request_id: Some(format!("req_{ev}")),
+        account_id: Some(acct.into()),
+        session_id: Some(sid.into()),
+        model_reported: model.map(Into::into),
+        usage: match o {
+            Some(o) => from_anthropic(&json!({"input_tokens": i, "output_tokens": o})),
+            None => Default::default(),
+        },
+        ..Default::default()
+    };
+    s.ingest(&mk("1", "acct-1", "s1", Some("opus"), 700, Some(100))).unwrap();
+    s.ingest(&mk("2", "acct-1", "s1", Some("haiku"), 150, Some(50))).unwrap();
+    s.ingest(&mk("3", "acct-1", "s2", Some("opus"), 0, None)).unwrap(); // tokens unknown
+    s.ingest(&mk("4", "acct-2", "s3", Some("sonnet"), 10, Some(10))).unwrap();
+    let r5 = (now + Duration::hours(1)).timestamp();
+    for sid in ["s1", "s3"] {
+        let r = parse_statusline(&json!({"session_id": sid, "rate_limits": {"five_hour": {"used_percentage": 10, "resets_at": r5}}}), true).unwrap();
+        s.record_status(&r, "anthropic", "claude_code_statusline").unwrap();
+    }
+    let u = s.plan_usage(now).unwrap();
+    let a = u.iter().find(|x| x.account_id.as_deref() == Some("acct-1")).unwrap();
+    let bm = &a.windows[0].by_model;
+    assert_eq!(bm.len(), 2);
+    assert_eq!((bm[0].model.as_deref(), bm[0].tokens, bm[0].requests, bm[0].requests_without_tokens), (Some("opus"), 800, 2, 1));
+    assert_eq!((bm[1].model.as_deref(), bm[1].tokens), (Some("haiku"), 200));
+    assert_eq!(bm[0].share_percentage, Some(80.0));
+    // the other subscription only sees its own model
+    let b = u.iter().find(|x| x.account_id.as_deref() == Some("acct-2")).unwrap();
+    assert_eq!(b.windows[0].by_model.len(), 1);
+    assert_eq!(b.windows[0].by_model[0].model.as_deref(), Some("sonnet"));
 }

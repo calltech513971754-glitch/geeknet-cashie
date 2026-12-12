@@ -68,6 +68,14 @@ export function MiniPanel() {
                 <span className="hint">{w.resets_at ? (w.reset_since_report ? "התאפס" : `${resetAt(w.resets_at)} · ${untilText(w.resets_at, now)}`) : ""}</span>
               </div>
             ))}
+            {(() => {
+              const bm = a.windows.find((w) => w.window === "five_hour")?.by_model ?? a.windows[0]?.by_model ?? [];
+              return bm.length > 0 ? (
+                <div className="hint mini-models" data-testid="mini-models">
+                  {bm.slice(0, 3).map((m) => `${m.model ?? "לא ידוע"} ${m.share_percentage == null ? "—" : Math.round(m.share_percentage) + "%"}`).join(" · ")}
+                </div>
+              ) : null;
+            })()}
           </div>
         ))}
       </section>

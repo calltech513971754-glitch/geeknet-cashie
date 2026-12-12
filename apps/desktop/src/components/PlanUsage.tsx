@@ -65,6 +65,20 @@ function WindowRow({ w, now }: { w: PlanWindow; now: number }) {
           <> · נספרו כאן <span className="ltr">{tokens(w.tokens_in_window)}</span> טוקנים ב־{w.requests_in_window} בקשות{w.requests_without_tokens ? ` (${w.requests_without_tokens} בלי ספירה)` : ""}</>
         )}
       </div>
+      {w.by_model && w.by_model.length > 0 && (
+        <table className="plan-models" data-testid={`plan-models-${w.window}`}>
+          <tbody>
+            {w.by_model.map((m) => (
+              <tr key={m.model ?? "?"}>
+                <td className={m.model ? "ltr" : ""}>{m.model ?? "מודל לא ידוע"}</td>
+                <td className="ltr">{tokens(m.tokens)}</td>
+                <td className="ltr">{m.share_percentage == null ? "—" : `${Math.round(m.share_percentage)}%`}</td>
+                <td>{m.requests} בקשות{m.requests_without_tokens ? ` (${m.requests_without_tokens} בלי ספירה)` : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }
@@ -98,7 +112,7 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
               </div>
             </div>
           ))}
-          <p className="hint">האחוזים ומועדי האיפוס מגיעים מ־Claude Code. Anthropic לא מפרסמת את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
+          <p className="hint">האחוזים ומועדי האיפוס מגיעים מ־Claude Code. Anthropic לא מפרסמת את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה. גם הפירוק לפי מודל הוא ספירה שלנו: המנוי מדווח אחוז אחד לכל החלון, לא לכל מודל.</p>
         </div>
       )}
     </Card>

@@ -13,7 +13,8 @@ describe("subscription plans", () => {
   it("shows each subscription with % left, reset time and its last conversation", () => {
     const soon = new Date(Date.now() + 90 * 60000).toISOString();
     render(<PlanUsage provider={null} plans={[
-      base({ account_label: "a@example.com", last_session_name: "תיקון ייצוא", windows: [{ window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 55300, requests_in_window: 12, requests_without_tokens: 0 }] }),
+      base({ account_label: "a@example.com", last_session_name: "תיקון ייצוא", windows: [{ window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 55300, requests_in_window: 12, requests_without_tokens: 0,
+        by_model: [{ model: "claude-opus-x", tokens: 41200, requests: 7, requests_without_tokens: 1, share_percentage: 74.5 }, { model: null, tokens: 14100, requests: 5, requests_without_tokens: 0, share_percentage: 25.5 }] }] }),
       base({ account_id: null, windows: [{ window: "seven_day", used_percentage: null, remaining_percentage: null, resets_at: soon, reset_since_report: true, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: null, requests_in_window: null, requests_without_tokens: null }] }),
     ]} />);
     expect(screen.getAllByTestId("plan-account")).toHaveLength(2);
@@ -25,6 +26,11 @@ describe("subscription plans", () => {
     expect(five.textContent).toContain("66%");
     expect(five.textContent).toMatch(/בעוד 1:30 ש׳|בעוד 1:29 ש׳/);
     expect(five.textContent).toContain("55.3K");
+    const models = screen.getByTestId("plan-models-five_hour");
+    expect(models.textContent).toContain("claude-opus-x");
+    expect(models.textContent).toContain("75%");
+    expect(models.textContent).toContain("(1 בלי ספירה)");
+    expect(models.textContent).toContain("מודל לא ידוע");
     // after a reset the old value is not shown as current, and unknown is not 0
     const week = screen.getByTestId("plan-seven_day");
     expect(week.textContent).toContain("לא ידוע");
@@ -76,7 +82,8 @@ describe("compact quota panel", () => {
     const { MiniPanel } = await import("../components/MiniPanel");
     const soon = new Date(Date.now() + 30 * 60000).toISOString();
     vi.spyOn(api, "planUsage").mockResolvedValue([
-      base({ account_label: "a@example.com", windows: [{ window: "five_hour", used_percentage: 46.6, remaining_percentage: 53.4, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 1, requests_in_window: 1, requests_without_tokens: 0 }] }),
+      base({ account_label: "a@example.com", windows: [{ window: "five_hour", used_percentage: 46.6, remaining_percentage: 53.4, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 1, requests_in_window: 1, requests_without_tokens: 0,
+        by_model: [{ model: "opus", tokens: 1, requests: 1, requests_without_tokens: 0, share_percentage: 100 }] }] }),
       base({ account_id: "acct-b", account_label: "b@example.com", windows: [] }),
     ]);
     vi.spyOn(api, "summary").mockResolvedValue({ since: "", requests: 0, cost_known: null, requests_without_cost: 0, tokens_known: null, requests_without_tokens: 0, active_runs: 0, open_alerts: 0, by_provider: [] });
@@ -85,6 +92,7 @@ describe("compact quota panel", () => {
     expect(await screen.findByText("a@example.com")).toBeTruthy();
     expect(screen.getAllByTestId("mini-account")).toHaveLength(2);
     expect(screen.getByText("47%")).toBeTruthy();
+    expect(screen.getByTestId("mini-models").textContent).toBe("opus 100%");
     expect(screen.getByText(/בעוד 30 דק׳|בעוד 29 דק׳/)).toBeTruthy();
     expect(screen.getAllByText("מכסת מנוי: לא ידוע — אין מקור רשמי")).toHaveLength(3);
     expect((screen.getByRole("button", { name: /עצור את כל הפעילות/ }) as HTMLButtonElement).disabled).toBe(true);

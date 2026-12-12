@@ -195,3 +195,8 @@ dl.kv dd { margin: 0; }
 .mini-row .hint { margin: 0; font-size: 11px; }
 .mini-bar { height: 6px; border-radius: 999px; background: #ece9f7; overflow: hidden; display: block; }
 .mini-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--primary), var(--primary-2)); }
+
+.plan-models { width: 100%; font-size: 12px; margin-top: 4px; border-collapse: collapse; }
+.plan-models td { padding: 2px 4px; border-top: 1px dashed #ece9f7; color: var(--muted); }
+.plan-models td:first-child { color: inherit; font-weight: 600; }
+.mini-models { margin: 2px 0 0; font-size: 11px; }

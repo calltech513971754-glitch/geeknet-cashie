@@ -3,6 +3,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-12
 ### Added
+- Plan usage per subscription and per model: inside each 5-hour / weekly window, the tokens, requests and share counted
+  per model for that subscription (card and compact panel). Labelled as our own count: Claude Code reports one % per
+  subscription window, not per model.
 - Compact always-on-top quota panel (tray → "חלון מכסות קטן", or "חלון קטן" on the quotas card): every Claude
   subscription with 5-hour and weekly % and reset time, today's tokens per provider, stop-all button. Codex/ChatGPT, Gemini
   and Grok rows say "subscription quota: unknown, no official source".
