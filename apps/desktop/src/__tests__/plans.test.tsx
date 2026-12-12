@@ -68,3 +68,26 @@ describe("auto-update indicator", () => {
     vi.useRealTimers();
   });
 });
+
+describe("compact quota panel", () => {
+  it("lists every Claude subscription and marks the others as unknown, never 0", async () => {
+    const { vi } = await import("vitest");
+    const { api } = await import("../api");
+    const { MiniPanel } = await import("../components/MiniPanel");
+    const soon = new Date(Date.now() + 30 * 60000).toISOString();
+    vi.spyOn(api, "planUsage").mockResolvedValue([
+      base({ account_label: "a@example.com", windows: [{ window: "five_hour", used_percentage: 46.6, remaining_percentage: 53.4, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 1, requests_in_window: 1, requests_without_tokens: 0 }] }),
+      base({ account_id: "acct-b", account_label: "b@example.com", windows: [] }),
+    ]);
+    vi.spyOn(api, "summary").mockResolvedValue({ since: "", requests: 0, cost_known: null, requests_without_cost: 0, tokens_known: null, requests_without_tokens: 0, active_runs: 0, open_alerts: 0, by_provider: [] });
+    vi.spyOn(api, "listRuns").mockResolvedValue([]);
+    render(<MiniPanel />);
+    expect(await screen.findByText("a@example.com")).toBeTruthy();
+    expect(screen.getAllByTestId("mini-account")).toHaveLength(2);
+    expect(screen.getByText("47%")).toBeTruthy();
+    expect(screen.getByText(/בעוד 30 דק׳|בעוד 29 דק׳/)).toBeTruthy();
+    expect(screen.getAllByText("מכסת מנוי: לא ידוע — אין מקור רשמי")).toHaveLength(3);
+    expect((screen.getByRole("button", { name: /עצור את כל הפעילות/ }) as HTMLButtonElement).disabled).toBe(true);
+    vi.restoreAllMocks();
+  });
+});
