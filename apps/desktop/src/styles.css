@@ -180,8 +180,9 @@ dl.kv dd { margin: 0; }
 .update-chip.busy { color: var(--primary); border-color: var(--primary); }
 .spin { animation: geeknet-spin 1s linear infinite; }
 @keyframes geeknet-spin { to { transform: rotate(360deg); } }
-.settings-tabs { flex-wrap: wrap; }
-.settings-tabs .tab { font-size: 15px; min-width: 140px; }
+.settings-tabs .tab { font-size: 15px; white-space: nowrap; padding: 0 6px; }
+.more-dialog { background: #fff; width: min(600px, 92vw); line-height: 1.6; }
+.more-dialog p { margin: 0 0 14px; }
 /* compact quota panel */
 .mini { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .mini-head { display: flex; align-items: center; justify-content: space-between; }

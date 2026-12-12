@@ -17,6 +17,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   `GeekNet | 5h 34% (reset 14:05) | 7d 52%` at the bottom of Claude Code. An existing personal status line is never replaced
   silently. Settings switch to stop storing conversation names. Database schema v4 (backup is taken before migration).
 ### Changed
+- Settings: long explanations moved to a "מידע נוסף" dialog and the tabs stay on one row, so no tab scrolls at the minimum window
+  (1024x680); exception: "חיבור כלים" when Claude Code already has a personal status line (about 30 px).
+- Deleting old history asks for confirmation first.
 - Automatic update check every hour (was 6 hours), with a small always-visible indicator: "checking…", "installing…",
   or the time of the last and next check.
 
