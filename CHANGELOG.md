@@ -7,6 +7,7 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   5-hour and weekly windows is used/left and when each resets (local time + countdown), the tokens this app counted inside
   each window, number of conversations and the latest conversation name. Values are reported by Claude Code (Pro/Max/Ultra),
   kept in the database, and shown as unknown after a reset until a new report arrives.
+- Provider cards on the Main Cashier say whether usage was actually counted today; a verified key alone is labelled as "key OK, nothing counted" (a key does not pull usage).
 - Live activity now shows the conversation name, the subscription and the tokens of every request; CSV export gains
   "conversation" and "account" columns.
 - One-click setup adds a Claude Code status line (`statusLine`) that relays plan windows to the app and prints

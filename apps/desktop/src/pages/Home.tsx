@@ -221,6 +221,13 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                 <span className="row" style={{ gap: 8, fontSize: 18, fontWeight: 800 }}><ProviderGlyph p={p} size={24} /> {providerName[p]}</span>
                 {best ? <AccountStatus status={best.status} /> : <span className="badge bad">{t("not_connected")}</span>}
               </div>
+              <div className="hint" style={{ margin: "4px 0" }} data-testid={`counting-${p}`}>
+                {(sum?.by_provider.find((x) => x.provider === p)?.requests ?? 0) > 0
+                  ? `נספרו היום ${sum?.by_provider.find((x) => x.provider === p)?.requests} בקשות`
+                  : best?.status === "connected"
+                    ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש — צריך טלמטריה, gateway או ייבוא חיוב"
+                    : "לא נספר שימוש היום"}
+              </div>
               <button className="btn outline" onClick={() => go("accounts")}><Link size={16} /> {acc.length ? `${acc.length} חשבונות · ניהול` : t("connect_account")}</button>
             </Card>
           );
