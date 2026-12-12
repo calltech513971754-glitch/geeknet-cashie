@@ -94,6 +94,11 @@ Commit aeade28, release run 48871660586. UI checks re-run on the PC; Rust tests 
 - Not run: Windows PowerShell 5.1 on a real Windows PC (only pwsh 7 on Linux), a real Claude Code session with a Pro/Max
   subscription (the owner's PC has no Claude Code CLI), Git Bash routing on Windows. Rounds B/C (CI) pending for this commit.
 
+## Compact quota panel + hourly updates — Round A (2026-12-12)
+- `npx tsc` clean; `npx vitest run` 16 passed (new: hourly update check with checking → last/next indicator; compact panel lists
+  two subscriptions, others "unknown", stop disabled when nothing runs). `cargo clippy -p geeknet-cashier --all-targets -D warnings` clean.
+- Browser-preview screenshot of `#mini` (demo data, no console errors). Not run: the real tray menu and always-on-top window on Windows.
+
 ## Not run / open
 Automatic update from one signed version to the next (needs a release after 0.1.3); uninstall and upgrade from an older version on a real
 PC; "Stop now", loop guard popup and siren on a real PC; real Codex CLI export; tray menu interaction on Windows; DPI 150% on Windows;

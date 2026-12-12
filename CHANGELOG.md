@@ -3,6 +3,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-12
 ### Added
+- Compact always-on-top quota panel (tray → "חלון מכסות קטן", or "חלון קטן" on the quotas card): every Claude
+  subscription with 5-hour and weekly % and reset time, today's tokens per provider, stop-all button. Codex/ChatGPT, Gemini
+  and Grok rows say "subscription quota: unknown, no official source".
 - "Subscriptions & quotas" card on the Main Cashier: per Claude subscription (told apart by sign-in e-mail), how much of the
   5-hour and weekly windows is used/left and when each resets (local time + countdown), the tokens this app counted inside
   each window, number of conversations and the latest conversation name. Values are reported by Claude Code (Pro/Max/Ultra),
