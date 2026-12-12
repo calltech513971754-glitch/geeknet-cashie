@@ -13,6 +13,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 - One-click setup adds a Claude Code status line (`statusLine`) that relays plan windows to the app and prints
   `GeekNet | 5h 34% (reset 14:05) | 7d 52%` at the bottom of Claude Code. An existing personal status line is never replaced
   silently. Settings switch to stop storing conversation names. Database schema v4 (backup is taken before migration).
+### Changed
+- Automatic update check every hour (was 6 hours), with a small always-visible indicator: "checking…", "installing…",
+  or the time of the last and next check.
 
 ## [0.1.3] - 2026-12-11
 ### Added

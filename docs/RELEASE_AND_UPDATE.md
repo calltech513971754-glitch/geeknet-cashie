@@ -9,7 +9,7 @@ release workflow adds it. CI builds have none, so their Updates screen honestly 
 2. `.github/workflows/release.yml` runs on that push: checks the signing key, computes the next version
    (MAJOR.MINOR from `tauri.conf.json`, PATCH = one above the highest existing `vMAJOR.MINOR.*` tag), runs tests, builds the
    NSIS installer with `createUpdaterArtifacts`, signs the update, writes `latest.json` and **publishes** release `vX.Y.Z`.
-3. Installed apps check on start (after 20 s) and every 6 hours (Updates → "install automatically", on by default). When a
+3. Installed apps check on start (after 20 s) and every hour (Updates → "install automatically", on by default). When a
    signed update exists and no managed agent is running, it downloads, verifies the signature (`requireSignedVersion`) and
    installs over the existing app in passive mode.
 4. Nothing is overwritten: same app identifier (`net.geeknet.cashier`) → same data folder; keys stay in the OS credential

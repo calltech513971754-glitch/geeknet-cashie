@@ -43,7 +43,7 @@ export function Updates({ info }: { info: AppInfo | null }) {
           {configured ? <span className="badge ok">מוגדר (עדכונים חתומים בלבד)</span> : <span className="badge bad">לא מוגדר</span>}
         </div>
         <label className="row" style={{ gap: 8, marginTop: 8 }}>
-          <input type="checkbox" checked={auto} onChange={(e) => { setAutoUpdate(e.target.checked); setAuto(e.target.checked); }} /> התקן עדכונים אוטומטית (בהפעלה וכל 6 שעות, רק כשאין סוכן מנוהל פעיל)
+          <input type="checkbox" checked={auto} onChange={(e) => { setAutoUpdate(e.target.checked); setAuto(e.target.checked); }} /> התקן עדכונים אוטומטית (בהפעלה וכל שעה, רק כשאין סוכן מנוהל פעיל)
         </label>
         {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
         <p className="hint">

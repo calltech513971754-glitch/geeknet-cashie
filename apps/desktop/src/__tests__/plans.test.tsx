@@ -46,3 +46,25 @@ describe("subscription plans", () => {
     expect(untilText(new Date(n - 1000).toISOString(), n)).toBe("עבר");
   });
 });
+
+describe("auto-update indicator", () => {
+  it("checks hourly and shows checking, then last/next check time", async () => {
+    const { vi } = await import("vitest");
+    const { api } = await import("../api");
+    const { AutoUpdater } = await import("../components/AutoUpdater");
+    const { act } = await import("@testing-library/react");
+    vi.useFakeTimers();
+    localStorage.removeItem("autoUpdate");
+    let resolve: (v: { configured: boolean; available: boolean }) => void = () => {};
+    const spy = vi.spyOn(api, "checkUpdate").mockImplementation(() => new Promise((r) => { resolve = r; }));
+    render(<AutoUpdater info={{ updater_configured: true } as never} firstDelayMs={10} />);
+    expect(screen.getByTestId("update-chip").textContent).toContain("בעוד רגע");
+    await act(async () => { vi.advanceTimersByTime(20); });
+    expect(screen.getByTestId("update-chip").textContent).toContain("בודק עדכונים");
+    await act(async () => { resolve({ configured: true, available: false }); });
+    expect(screen.getByTestId("update-chip").textContent).toMatch(/נבדק ב.* · הבאה ב/);
+    await act(async () => { vi.advanceTimersByTime(3600_000); });
+    expect(spy).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+});
