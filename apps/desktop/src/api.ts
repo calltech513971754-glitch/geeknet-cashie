@@ -60,6 +60,7 @@ export const api = {
   loopCheck: (burnTokens: number) => call<LoopHit[]>("loop_check", { burnTokens }),
   loopDecision: (runId: string, decision: "continue" | "stop_now" | "auto_stop") => call<void>("loop_decision", { runId, decision }),
   focusMainWindow: () => call<void>("focus_main_window"),
+  openMiniWindow: () => call<void>("open_mini_window"),
   stopAllManaged: () => call<number>("stop_all_managed"),
   setKillSwitch: (on: boolean) => call<number>("set_kill_switch", { on }),
   claudeTelemetryPlan: () => call<{ path: string; exists: boolean; statusline_conflict?: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),

@@ -401,6 +401,29 @@ fn loop_decision(state: State<AppState>, run_id: String, decision: String) -> Cm
 
 /// Bring the main window to the front (loop alert popup).
 #[tauri::command]
+fn open_mini_window(app: tauri::AppHandle) -> CmdResult<()> {
+    show_mini(&app).map_err(err)
+}
+
+/// Compact always-on-top quota panel (same UI bundle, `#mini` route). Re-focuses it if already open.
+fn show_mini(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window("mini") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
+        .title("GeekNet_Cashier — מכסות")
+        .inner_size(380.0, 560.0)
+        .min_inner_size(320.0, 300.0)
+        .always_on_top(true)
+        .resizable(true)
+        .build()?;
+    Ok(())
+}
+
+#[tauri::command]
 fn focus_main_window(app: tauri::AppHandle) -> CmdResult<()> {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -751,11 +774,12 @@ fn collector_token() -> (String, bool) {
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "פתח את GeekNet_Cashier", true, None::<&str>)?;
+    let mini = MenuItem::with_id(app, "mini", "חלון מכסות קטן", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", "ניטור: פעיל כל עוד האפליקציה רצה", false, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop_all", "עצור את כל הפעילויות המנוהלות", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "יציאה מלאה (עוצר את הניטור)", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &status, &sep, &stop, &sep, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &mini, &status, &sep, &stop, &sep, &quit])?;
     let mut b = TrayIconBuilder::with_id("main").tooltip("GeekNet_Cashier").menu(&menu).show_menu_on_left_click(true);
     if let Some(icon) = app.default_window_icon() {
         b = b.icon(icon.clone());
@@ -766,6 +790,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = w.show();
                 let _ = w.set_focus();
             }
+        }
+        "mini" => {
+            let _ = show_mini(app);
         }
         "stop_all" => {
             let st = app.state::<AppState>();
@@ -983,6 +1010,7 @@ pub fn run() {
             loop_check,
             loop_decision,
             focus_main_window,
+            open_mini_window,
             set_kill_switch,
             claude_telemetry_plan,
             claude_telemetry_apply,

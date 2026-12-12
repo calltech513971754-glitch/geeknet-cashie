@@ -1,4 +1,5 @@
-import { Gauge, MessageSquare } from "lucide-react";
+import { Gauge, MessageSquare, PictureInPicture2 } from "lucide-react";
+import { api, inTauri } from "../api";
 import { useEffect, useState } from "react";
 import { tokens } from "../format";
 import type { PlanAccountUsage, PlanWindow } from "../types";
@@ -76,7 +77,8 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
   }, []);
   const list = plans.filter((p) => !provider || p.provider === provider);
   return (
-    <Card title={<><Gauge size={18} /> מנויים ומכסות {list.length > 1 && <small>({list.length} מנויים)</small>}</>}>
+    <Card title={<><Gauge size={18} /> מנויים ומכסות {list.length > 1 && <small>({list.length} מנויים)</small>}</>}
+      extra={inTauri ? <button className="btn outline" style={{ padding: "3px 10px" }} onClick={() => api.openMiniWindow().catch(() => {})} title="חלון קטן שנשאר מעל כל החלונות"><PictureInPicture2 size={14} /> חלון קטן</button> : undefined}>
       {list.length === 0 ? (
         <Empty>
           עדיין לא התקבל נתון מכסה. Claude Code מדווח כמה נוצל מהמנוי ומתי הוא מתאפס רק למנויי Pro/Max/Ultra, ורק אחרי הבקשה הראשונה בכל שיחה.

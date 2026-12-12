@@ -182,3 +182,16 @@ dl.kv dd { margin: 0; }
 @keyframes geeknet-spin { to { transform: rotate(360deg); } }
 .settings-tabs { flex-wrap: wrap; }
 .settings-tabs .tab { font-size: 15px; min-width: 140px; }
+/* compact quota panel */
+.mini { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.mini-head { display: flex; align-items: center; justify-content: space-between; }
+.mini-stop { width: 100%; justify-content: center; }
+.mini-provider { border: 1px solid #ece9f7; border-radius: 12px; padding: 8px 10px; background: rgba(255,255,255,.7); }
+.mini-title { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-bottom: 4px; }
+.mini-title .hint { font-weight: 400; margin: 0; }
+.mini-account + .mini-account { border-top: 1px dashed #ece9f7; margin-top: 6px; padding-top: 6px; }
+.mini-name { font-weight: 600; margin-bottom: 2px; }
+.mini-row { display: grid; grid-template-columns: 52px 1fr 52px auto; align-items: center; gap: 6px; }
+.mini-row .hint { margin: 0; font-size: 11px; }
+.mini-bar { height: 6px; border-radius: 999px; background: #ece9f7; overflow: hidden; display: block; }
+.mini-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--primary), var(--primary-2)); }
