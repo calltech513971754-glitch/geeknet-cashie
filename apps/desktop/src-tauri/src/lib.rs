@@ -82,7 +82,7 @@ fn machine_name() -> String {
 // ------------------------------------------------------------------ info / mode
 
 #[tauri::command]
-fn app_info(state: State<AppState>) -> CmdResult<Value> {
+fn app_info(app: tauri::AppHandle, state: State<AppState>) -> CmdResult<Value> {
     let g = state.inner.lock().map_err(err)?;
     let c = state.collector.lock().map_err(err)?.clone();
     let stats = state.collector_stats.lock().map_err(err)?.clone();
@@ -93,7 +93,9 @@ fn app_info(state: State<AppState>) -> CmdResult<Value> {
                "queued": s.queued.load(Relaxed)})
     });
     Ok(json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        // The release workflow stamps the version into tauri.conf.json (what the updater compares);
+        // the Cargo package version is not bumped, so show the app's real version.
+        "version": app.package_info().version.to_string(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "machine": machine_name(),
