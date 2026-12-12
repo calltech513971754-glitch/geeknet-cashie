@@ -55,7 +55,29 @@ All runs use synthetic fixtures/mocks. **No live provider call was made** (no ke
 - `npx tsc`, `npx vitest run`: 11 passed (new loop guard: continue / auto-stop after countdown / stop-now; guide HE/EN). `vite build` ok.
 - Not run: Windows "Stop now" on a real PC, real Codex CLI export (fixture only), siren audio on Windows WebView2, release
   workflow (needs signing secrets + a push to `main`), real auto-update install over 0.1.x.
-- Rounds B/C (CI) pending for this commit.
+- Merge with feat/windows-foundation (logo/icons, token refresh) re-tested locally after conflict resolution: Rust tests, clippy,
+  tsc, vitest all passed (2026-12-11 19:33 UTC).
+
+## v0.1.3 — Round B (CI run 48871660547, commit aeade28)
+- windows-latest: 70 Rust tests passed, 0 failed; ubuntu-24.04: 74 passed, 0 failed. UI tests, typecheck and clippy passed on both.
+- macos-latest: **not run** — tests and bundle were cancelled, so the CI run as a whole is marked failed. Not a pass.
+
+## v0.1.3 — Round C (signed release v0.1.3 on a real Windows 11 PC, build 26300, 2026-12-12)
+Commit aeade28, release run 48871660586. UI checks re-run on the PC; Rust tests were not (no Rust toolchain there).
+- UI on Windows: `tsc` clean, vitest 11/11, production build ok, `npm audit` 0 vulnerabilities.
+- Install over an existing unsigned 0.1.3: completed by the owner; app starts. The database file was still in place afterwards;
+  its contents were not compared before/after.
+- Update signature: valid for the published setup.exe against `GEEKNET_UPDATER_PUBKEY`; a copy with one flipped bit is rejected.
+  `latest.json` is publicly reachable (200) and carries the same signature. The installed exe embeds the public key and endpoint.
+- Network: the app process listens on 127.0.0.1:47821 and 127.0.0.1:47822 only. Collector: no token 401, wrong token 401,
+  foreign Origin 403, malformed body without token 401, hook without token 401. Gateway: foreign Origin 403, unknown provider 404.
+- Idle, one 60 s sample: 0.016 s CPU, 46.7 MB working set (main process only, WebView2 processes not included). No crash or hang
+  events for the app in the Windows Application log in the previous 48 h.
+- Release gates: signed release run 48871660586 passed after stripping a BOM from the signing secret (two attempts of run
+  48867934035 failed at signing: "Invalid symbol 239"). Release v0.1.3 published (not draft) with setup.exe, .sig, latest.json.
+- Owner's PC after install: collector accepted=3, no ingest errors, accounts still present (owner screenshot of Settings).
+- Authenticode: **not signed** (SmartScreen may warn).
+- Setup SHA-256: `9101e7258a86a66b0c3e8f2c5579ec3e5448ff1525957d00b0601e506e03c960`.
 
 ## v0.1.4 (subscriptions, quotas, conversation names) — Round A (local Linux container, 2026-12-12)
 - `cargo test --workspace --release`: 81 passed, 0 failed. New: `plan::tests` (2: only documented fields kept, cwd/paths
@@ -73,6 +95,8 @@ All runs use synthetic fixtures/mocks. **No live provider call was made** (no ke
   subscription (the owner's PC has no Claude Code CLI), Git Bash routing on Windows. Rounds B/C (CI) pending for this commit.
 
 ## Not run / open
-Install + upgrade + uninstall on a real Windows 11 PC; tray menu interaction on Windows; DPI 150% on Windows; keyboard-only and screen-reader pass;
-live connection checks; Chrome extension on live sites; update flow (not implemented); CPU/RAM idle/soak measurement; disk-full and sleep/wake tests.
+Automatic update from one signed version to the next (needs a release after 0.1.3); uninstall and upgrade from an older version on a real
+PC; "Stop now", loop guard popup and siren on a real PC; real Codex CLI export; tray menu interaction on Windows; DPI 150% on Windows;
+keyboard-only and screen-reader pass; live connection checks; Chrome extension on live sites; CPU/RAM soak; disk-full and sleep/wake
+tests; macOS.
 No open blocking failure in the implemented scope.
