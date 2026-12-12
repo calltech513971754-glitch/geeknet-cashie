@@ -13,6 +13,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [planErr, setPlanErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [days, setDays] = useState("180");
+  const [names, setNames] = useState<boolean | null>(null);
   const [loop, setLoop] = useState<LoopSettings>(loadLoopSettings);
   const setL = (p: Partial<LoopSettings>) => { const n = { ...loop, ...p }; setLoop(n); saveLoopSettings(n); };
   const num = (v: string) => (/^\d+$/.test(v) ? Number(v) : 0);
@@ -25,6 +26,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       api.claudeTelemetryPlan().then((p) => { setPlan(p); setPlanErr(null); }).catch((e) => setPlanErr(String(e)));
       api.codexTelemetryPlan().then(setCodex).catch((e) => setMsg(String(e)));
     }
+    api.getSessionNames().then(setNames).catch(() => setNames(null));
   }, [info]);
 
   return (
@@ -69,9 +71,22 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
                 title={plan.conflicts.length > 0 ? "קיים יעד טלמטריה אחר" : plan.changed_keys.length === 0 ? "כבר מוגדר, אין מה לשנות" : !plan.token_persisted ? "מאגר האישורים של Windows לא זמין, ולכן ההגדרה לא תשרוד הפעלה מחדש" : undefined} onClick={() => run(() => api.claudeTelemetryApply(false), (r) => `עודכן. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>{plan.changed_keys.length > 0 && plan.changed_keys.every((k) => k.startsWith("hooks.")) ? "הפעל זיהוי פרויקטים (עם גיבוי)" : "הגדר ניטור וזיהוי פרויקטים (עם גיבוי)"}</button>
               {plan.conflicts.length > 0 && <button className="btn danger" onClick={() => run(() => api.claudeTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים (עם גיבוי)</button>}
             </div>
-            <p className="hint">נכתבים רק בלוק env ו־hook של SessionStart (לזיהוי תיקיית הפרויקט) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). תוכן prompts נשאר כבוי. הפעל מחדש את Claude Code לאחר השינוי.</p>
+            {plan.statusline_conflict && (
+              <div className="row" style={{ marginTop: 8 }}>
+                <div className="err" style={{ flex: 1 }}>יש לך כבר שורת סטטוס (statusLine) משלך ב־Claude Code. לא נחליף אותה בשקט, ולכן מכסת המנוי ושמות השיחות לא ייאספו.</div>
+                <button className="btn danger" onClick={() => run(() => api.claudeTelemetryApply(true), () => "שורת הסטטוס הוחלפה בשל GeekNet_Cashier; הקובץ הקודם גובה")}>החלף בשורת הסטטוס שלנו (עם גיבוי)</button>
+              </div>
+            )}
+            <p className="hint">נכתבים רק בלוק env, hook של SessionStart (לזיהוי תיקיית הפרויקט) ושורת סטטוס (statusLine) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). שורת הסטטוס מריצה סקריפט קטן שנכתב ליד הקובץ ושולח ל־collector המקומי רק את אחוז הניצול של המנוי, מועד האיפוס, שם השיחה והמודל, ומציגה אותם בתחתית Claude Code. תוכן prompts נשאר כבוי. הפעל מחדש את Claude Code לאחר השינוי.</p>
           </>
         ) : planErr ? <div className="err">לא ניתן לקרוא את הגדרות Claude Code: {planErr}</div> : <p className="hint">{info?.preview ? "זמין באפליקציה בלבד" : "טוען..."}</p>}
+      </Card>
+      <Card title="שמות שיחות">
+        <label className="row" style={{ gap: 8 }}>
+          <input type="checkbox" checked={names ?? true} disabled={names == null} onChange={(e) => run(async () => { await api.setSessionNames(e.target.checked); setNames(e.target.checked); }, () => e.target.checked ? "שמות שיחות יישמרו ויוצגו" : "שמות שיחות חדשים לא יישמרו")} />
+          שמור והצג את שם השיחה (כפי ש־Claude Code קורא לה) ליד כל בקשה
+        </label>
+        <p className="hint">שם השיחה עלול לרמוז על התוכן שלה. הוא נשמר רק במחשב הזה, ונכלל ביצוא CSV. כיבוי עוצר שמירה של שמות חדשים; שמות שכבר נשמרו נמחקים יחד עם הנתונים במחיקה לפי תאריך.</p>
       </Card>
       <Card title="OpenAI Codex CLI (GPT) — טלמטריה רשמית">
         {codex ? (

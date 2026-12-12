@@ -26,8 +26,8 @@ export interface CapRow {
 }
 
 export const capabilities: CapRow[] = [
-  { provider: "anthropic", channel: "Claude Code (CLI)", measure: "fixture", actualModel: "fixture", billing: "fixture", subscription: "unsupported", history: "unsupported", destination: "planned", stop: "unverified", hardBudget: "unsupported",
-    note: "טלמטריה רשמית OTLP/http-json ל־collector מקומי. עלות = אומדן של Claude Code עצמו, לא חשבונית מנוי. עצירה רק לריצה שהופעלה דרך המערכת (נבדק בלינוקס; ב־Windows לא נבדק על מחשב אמיתי). היסטוריה רק מרגע ההגדרה." },
+  { provider: "anthropic", channel: "Claude Code (CLI)", measure: "fixture", actualModel: "fixture", billing: "fixture", subscription: "fixture", history: "unsupported", destination: "planned", stop: "unverified", hardBudget: "unsupported",
+    note: "טלמטריה רשמית OTLP/http-json ל־collector מקומי. עלות = אומדן של Claude Code עצמו, לא חשבונית מנוי. עצירה רק לריצה שהופעלה דרך המערכת (נבדק בלינוקס; ב־Windows לא נבדק על מחשב אמיתי). היסטוריה רק מרגע ההגדרה. מכסת מנוי (Pro/Max/Ultra): אחוז ניצול ומועד איפוס של חלון 5 שעות והשבועי, ושם השיחה — דרך שורת הסטטוס של Claude Code; נבדק בהרצת סקריפט אמיתית בלינוקס, לא על Windows אמיתי." },
   { provider: "anthropic", channel: "API", measure: "fixture", actualModel: "fixture", billing: "unverified", subscription: "unsupported", history: "planned", destination: "fixture", stop: "planned", hardBudget: "fixture",
     note: "דרך ה־gateway המקומי (אופציונלי, ANTHROPIC_BASE_URL): שימוש מהתשובה האמיתית כולל זרם SSE; נבדק מול שרת דמה מקומי, לא מול הספק החי. חסם תקציב קשיח ומתג עצירה נבדקים לפני שליחה. עלות = אומדן ממחירון רשמי מתוארך." },
   { provider: "anthropic", channel: "claude.ai (דפדפן)", measure: "unverified", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "planned", hardBudget: "unsupported",

@@ -1,6 +1,6 @@
 // Thin typed bridge to the Rust host. Outside the desktop app (plain browser preview used for
 // screenshots and UI tests) a clearly-labelled demo backend answers instead.
-import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary, BillingRow } from "./types";
+import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary, BillingRow, PlanAccountUsage } from "./types";
 import { previewInvoke } from "./preview";
 import type { LoopHit } from "./components/LoopGuard";
 
@@ -29,6 +29,9 @@ export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   setDemoMode: (demo: boolean) => call<void>("set_demo_mode", { demo }),
   summary: (since: string) => call<Summary>("summary", { since }),
+  planUsage: () => call<PlanAccountUsage[]>("plan_usage"),
+  getSessionNames: () => call<boolean>("get_session_names_enabled"),
+  setSessionNames: (on: boolean) => call<void>("set_session_names_enabled", { on }),
   listRequests: (filter: Filter) => call<RequestRow[]>("list_requests", { filter }),
   exportCsv: (filter: Filter) => call<string>("export_csv", { filter }),
   backupNow: () => call<string>("backup_now"),
@@ -59,8 +62,8 @@ export const api = {
   focusMainWindow: () => call<void>("focus_main_window"),
   stopAllManaged: () => call<number>("stop_all_managed"),
   setKillSwitch: (on: boolean) => call<number>("set_kill_switch", { on }),
-  claudeTelemetryPlan: () => call<{ path: string; exists: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),
-  claudeTelemetryApply: (force: boolean) => call<{ backup: string | null; changed_keys: string[] }>("claude_telemetry_apply", { force }),
+  claudeTelemetryPlan: () => call<{ path: string; exists: boolean; statusline_conflict?: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),
+  claudeTelemetryApply: (force: boolean) => call<{ backup: string | null; changed_keys: string[]; statusline_conflict?: boolean }>("claude_telemetry_apply", { force }),
   codexTelemetryPlan: () => call<{ path: string; exists: boolean; changed: boolean; conflict: string | null; token_persisted: boolean }>("codex_telemetry_plan"),
   codexTelemetryApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("codex_telemetry_apply", { force }),
   probeEnvironment: () => call<EnvComponent[]>("probe_environment"),

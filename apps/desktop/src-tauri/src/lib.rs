@@ -141,7 +141,7 @@ fn list_requests(state: State<AppState>, filter: Filter) -> CmdResult<Vec<geekne
 #[tauri::command]
 fn export_csv(app: AppHandle, state: State<AppState>, filter: Filter) -> CmdResult<String> {
     let rows = state.store(|s| s.list_requests(&Filter { limit: Some(1000), ..filter }))?;
-    let headers = ["time", "provider", "channel", "machine", "project", "agent", "model_requested", "model_reported", "model_displayed", "input_total", "cache_read", "cache_write", "output_total", "reasoning", "cost", "currency", "cost_state", "cost_source", "status", "demo"];
+    let headers = ["time", "provider", "channel", "machine", "project", "conversation", "account", "agent", "model_requested", "model_reported", "model_displayed", "input_total", "cache_read", "cache_write", "output_total", "reasoning", "cost", "currency", "cost_state", "cost_source", "status", "demo"];
     let o = |v: &Option<String>| v.clone().unwrap_or_default();
     let n = |v: Option<u64>| v.map(|x| x.to_string()).unwrap_or_default();
     let data: Vec<Vec<String>> = rows
@@ -153,6 +153,8 @@ fn export_csv(app: AppHandle, state: State<AppState>, filter: Filter) -> CmdResu
                 o(&r.channel),
                 o(&r.machine),
                 o(&r.project),
+                o(&r.session_name),
+                r.account_label.clone().or_else(|| r.account_id.clone()).unwrap_or_default(),
                 o(&r.agent),
                 o(&r.model_requested),
                 o(&r.model_reported),
@@ -618,10 +620,16 @@ fn claude_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
         Ok(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
         Err(_) => Value::Null,
     };
-    let plan = claude_settings::plan(&existing, c.port, &token, false)?;
+    let (script, cmd, content) = statusline_parts(&path, c.port, &token);
+    let mut plan = claude_settings::plan(&existing, c.port, &token, false, Some(&cmd))?;
+    // our script holds the collector token: a stale copy needs rewriting even if settings.json is current
+    if !plan.statusline_conflict && std::fs::read_to_string(&script).ok().as_deref() != Some(content.as_str()) {
+        plan.changed_keys.push("statusLine.script".into());
+    }
     Ok(json!({
         "path": path.to_string_lossy(),
         "exists": path.exists(),
+        "statusline_conflict": plan.statusline_conflict,
         "changed_keys": plan.changed_keys,
         "conflicts": plan.conflicts.iter().map(|c| json!({"key": c.key, "existing": c.existing, "wanted": c.wanted})).collect::<Vec<_>>(),
         "token_persisted": c.token_persisted,
@@ -640,13 +648,45 @@ fn claude_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
         Ok(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
         Err(_) => Value::Null,
     };
-    let plan = claude_settings::plan(&existing, c.port, &token, force)?;
+    let (script, cmd, content) = statusline_parts(&path, c.port, &token);
+    let plan = claude_settings::plan(&existing, c.port, &token, force, Some(&cmd))?;
     if !plan.conflicts.is_empty() {
         return Err("קיים יעד טלמטריה אחר. לא בוצע שינוי".into());
     }
+    if !plan.statusline_conflict {
+        claude_settings::write_statusline_script(&script, &content).map_err(err)?;
+    }
     let backup = claude_settings::apply(&path, &plan).map_err(err)?;
     state.store(|s| s.audit("user", "claude_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
-    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys}))
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys, "statusline_conflict": plan.statusline_conflict}))
+}
+
+/// Script path, `statusLine.command` and script content for this OS.
+fn statusline_parts(settings: &std::path::Path, port: u16, token: &str) -> (std::path::PathBuf, String, String) {
+    let win = cfg!(windows);
+    let script = claude_settings::statusline_script_path(settings, win);
+    let cmd = claude_settings::statusline_command(&script, win);
+    (script.clone(), cmd, claude_settings::statusline_script(port, token, win))
+}
+
+// ------------------------------------------------------------------ subscription plans
+
+#[tauri::command]
+fn plan_usage(state: State<AppState>) -> CmdResult<Vec<geeknet_core::plan::PlanAccountUsage>> {
+    state.store(|s| s.plan_usage(chrono::Utc::now()))
+}
+
+#[tauri::command]
+fn get_session_names_enabled(state: State<AppState>) -> CmdResult<bool> {
+    state.store(|s| Ok(s.get_setting(geeknet_collector::SETTING_SESSION_NAMES)?.as_deref() != Some("0")))
+}
+
+#[tauri::command]
+fn set_session_names_enabled(state: State<AppState>, on: bool) -> CmdResult<()> {
+    state.store(|s| {
+        s.set_setting(geeknet_collector::SETTING_SESSION_NAMES, if on { "1" } else { "0" })?;
+        s.audit("user", "session_names", if on { "on" } else { "off" }, "ok", None)
+    })
 }
 
 /// OpenAI Codex CLI: same idea as Claude Code, in `~/.codex/config.toml` `[otel]`.
@@ -911,6 +951,9 @@ pub fn run() {
             install_update,
             set_demo_mode,
             summary,
+            plan_usage,
+            get_session_names_enabled,
+            set_session_names_enabled,
             list_requests,
             export_csv,
             backup_now,

@@ -34,6 +34,35 @@ export interface RequestRow {
   last_seen_at: string;
   observation_count: number;
   demo: boolean;
+  /** Conversation name from Claude Code's status line; null = not known. */
+  session_name?: string | null;
+  /** Sign-in e-mail of the subscription, from telemetry; null = not known. */
+  account_label?: string | null;
+}
+
+export interface PlanWindow {
+  window: "five_hour" | "seven_day" | "spend_limit" | string;
+  used_percentage: number | null;
+  remaining_percentage: number | null;
+  resets_at: string | null;
+  reset_since_report: boolean;
+  used_usd: string | null;
+  limit_usd: string | null;
+  observed_at: string;
+  tokens_in_window: number | null;
+  requests_in_window: number | null;
+  requests_without_tokens: number | null;
+}
+
+export interface PlanAccountUsage {
+  provider: string;
+  account_id: string | null;
+  account_label: string | null;
+  organization_id: string | null;
+  sessions: number;
+  last_session_name: string | null;
+  windows: PlanWindow[];
+  source: string;
 }
 
 export interface ProviderSummary {

@@ -1,5 +1,5 @@
 // Browser-preview backend. Everything here is DEMO data and the UI labels it as such.
-import type { Account, AppInfo, BudgetStatus, ManagedRun, RequestRow, Summary } from "./types";
+import type { Account, AppInfo, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "./types";
 
 const now = Date.now();
 const iso = (minsAgo: number) => new Date(now - minsAgo * 60000).toISOString();
@@ -15,13 +15,28 @@ function row(i: number, provider: string, model: string | null, displayed: strin
 }
 
 const requests: RequestRow[] = [
-  row(1, "anthropic", "claude-sonnet-demo", null, "GeekNet One", "WIN11", "cli", [53200, 2100], "5.20", "run-1"),
+  { ...row(1, "anthropic", "claude-sonnet-demo", null, "GeekNet One", "WIN11", "cli", [53200, 2100], "5.20", "run-1"), session_name: "הדגמה: תיקון כפתור ייצוא", account_label: "demo-a@example.com" },
   row(2, "openai", "gpt-demo", null, "Studio", "Ubuntu (WSL)", "api", [8000, 900], "3.60", "Studio API"),
   row(3, "google", null, "Auto", "מחקר", "Chrome", "browser", null, null, "Gemini web"),
   row(4, "xai", null, null, "שיווק", "Chrome", "browser", null, null, "Grok web"),
   row(5, "google", "gemini-demo", null, "Studio", "WIN11", "api", [4000, 1300], "2.40", "Studio API"),
   row(6, "xai", "grok-demo", null, "Studio", "WIN11", "api", [900, 520], "1.20", "Studio API"),
 ];
+
+const inMins = (m: number) => new Date(now + m * 60000).toISOString();
+const plans: PlanAccountUsage[] = [
+  { provider: "anthropic", account_id: "demo-account-a", account_label: "demo-a@example.com", organization_id: null, sessions: 2, last_session_name: "הדגמה: תיקון כפתור ייצוא", source: "demo",
+    windows: [
+      { window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: inMins(125), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(1), tokens_in_window: 55300, requests_in_window: 12, requests_without_tokens: 0 },
+      { window: "seven_day", used_percentage: 52, remaining_percentage: 48, resets_at: inMins(3 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(1), tokens_in_window: 912000, requests_in_window: 240, requests_without_tokens: 3 },
+    ] },
+  { provider: "anthropic", account_id: "demo-account-b", account_label: "demo-b@example.com", organization_id: null, sessions: 1, last_session_name: "הדגמה: עיצוב מסך הבית", source: "demo",
+    windows: [
+      { window: "five_hour", used_percentage: 71.5, remaining_percentage: 28.5, resets_at: inMins(70), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(3), tokens_in_window: 120400, requests_in_window: 30, requests_without_tokens: 0 },
+      { window: "seven_day", used_percentage: 18, remaining_percentage: 82, resets_at: inMins(5 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(3), tokens_in_window: 301000, requests_in_window: 80, requests_without_tokens: 0 },
+    ] },
+];
+let sessionNames = true;
 
 let runs: ManagedRun[] = [
   { id: "run-1", label: "Claude Code — GeekNet One", provider: "anthropic", project: "GeekNet One", command: "claude", pid: 4242, state: "running", created_at: iso(30), updated_at: iso(1) },
@@ -50,6 +65,9 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "app_info":
         return { version: "0.1.0", os: "browser", arch: "-", machine: "preview", demo: true, preview: true, kill_switch: killSwitch, schema_version: 1, data_dir: "-", collector: { running: false, addr: null, port: 47821, token_persisted: false, error: "תצוגת דפדפן: אין collector" }, collector_health: null, gateway: { running: false, port: 47822, error: "תצוגת דפדפן: אין gateway" }, gateway_stats: null, updater_configured: false } satisfies AppInfo;
       case "summary": return summary();
+      case "plan_usage": return plans;
+      case "get_session_names_enabled": return sessionNames;
+      case "set_session_names_enabled": sessionNames = Boolean(args.on); return null;
       case "list_requests": {
         const f = (args.filter ?? {}) as { provider?: string };
         return requests.filter((r) => !f.provider || r.provider === f.provider);

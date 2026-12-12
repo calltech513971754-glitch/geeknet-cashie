@@ -18,6 +18,9 @@ pub struct Plan {
     pub new_settings: Value,
     pub conflicts: Vec<Conflict>,
     pub changed_keys: Vec<String>,
+    /// The user already has a status line of their own; we leave it alone (plan tracking stays off)
+    /// unless `force`. Not a blocking conflict for telemetry.
+    pub statusline_conflict: bool,
 }
 
 pub fn wanted_env(port: u16, token: &str) -> Vec<(&'static str, String)> {
@@ -33,7 +36,8 @@ pub fn wanted_env(port: u16, token: &str) -> Vec<(&'static str, String)> {
 
 /// Compute the merged settings. Keys that already hold a *different* value are reported as
 /// conflicts and left untouched unless `force` is set.
-pub fn plan(existing: &Value, port: u16, token: &str, force: bool) -> Result<Plan, String> {
+/// `statusline`: the command that runs our status line script (None = leave `statusLine` alone).
+pub fn plan(existing: &Value, port: u16, token: &str, force: bool, statusline: Option<&str>) -> Result<Plan, String> {
     let mut root = match existing {
         Value::Object(m) => m.clone(),
         Value::Null => Map::new(),
@@ -71,7 +75,86 @@ pub fn plan(existing: &Value, port: u16, token: &str, force: bool) -> Result<Pla
     if merge_session_hook(&mut root, port, token)? {
         changed.push("hooks.SessionStart".to_string());
     }
-    Ok(Plan { new_settings: Value::Object(root), conflicts, changed_keys: changed })
+    let mut statusline_conflict = false;
+    if let Some(cmd) = statusline {
+        let want = serde_json::json!({ "type": "command", "command": cmd, "padding": 0 });
+        match root.get("statusLine") {
+            Some(cur) if *cur == want => {}
+            Some(cur) if !is_our_statusline(cur) && !force => statusline_conflict = true,
+            _ => {
+                root.insert("statusLine".into(), want);
+                changed.push("statusLine".to_string());
+            }
+        }
+    }
+    Ok(Plan { new_settings: Value::Object(root), conflicts, changed_keys: changed, statusline_conflict })
+}
+
+/// File name of the status line relay script we write next to `settings.json`.
+pub const STATUSLINE_SCRIPT_STEM: &str = "geeknet-statusline";
+
+fn is_our_statusline(v: &Value) -> bool {
+    v.get("command").and_then(|c| c.as_str()).is_some_and(|c| c.contains(STATUSLINE_SCRIPT_STEM))
+}
+
+/// Path of the relay script for this OS, in the same folder as `settings.json`.
+pub fn statusline_script_path(settings_path: &Path, windows: bool) -> PathBuf {
+    let dir = settings_path.parent().unwrap_or(Path::new("."));
+    dir.join(format!("{STATUSLINE_SCRIPT_STEM}.{}", if windows { "ps1" } else { "sh" }))
+}
+
+/// The `statusLine.command`. Forward slashes on Windows: Claude Code runs it through Git Bash when
+/// installed, which eats backslashes (code.claude.com/docs/en/statusline, Windows configuration).
+pub fn statusline_command(script: &Path, windows: bool) -> String {
+    let p = script.to_string_lossy().replace('\\', "/");
+    if windows {
+        format!("powershell -NoProfile -ExecutionPolicy Bypass -File \"{p}\"")
+    } else {
+        format!("sh \"{p}\"")
+    }
+}
+
+/// Relay script: hands Claude Code's status line JSON to the local collector (loopback only, with
+/// the collector token) and prints the short text it answers. Never blocks Claude Code for more
+/// than ~2 s; when the app is not running it prints a short notice instead.
+pub fn statusline_script(port: u16, token: &str, windows: bool) -> String {
+    let url = format!("http://127.0.0.1:{port}/hooks/claude/statusline");
+    if windows {
+        format!(
+            "# GeekNet_Cashier status line relay. Written by the app; deleting it only turns plan tracking off.\r\n\
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8\r\n\
+$ErrorActionPreference = 'SilentlyContinue'\r\n\
+$raw = [Console]::In.ReadToEnd()\r\n\
+try {{\r\n\
+  $r = Invoke-RestMethod -UseBasicParsing -Uri '{url}' -Method Post -ContentType 'application/json; charset=utf-8' -Headers @{{ Authorization = 'Bearer {token}' }} -Body ([System.Text.Encoding]::UTF8.GetBytes($raw)) -TimeoutSec 2\r\n\
+  Write-Output $r\r\n\
+}} catch {{ Write-Output 'GeekNet: app not running' }}\r\n"
+        )
+    } else {
+        format!(
+            "#!/bin/sh\n# GeekNet_Cashier status line relay. Written by the app; deleting it only turns plan tracking off.\n\
+curl -sf -m 2 -X POST -H 'Content-Type: application/json' -H 'Authorization: Bearer {token}' --data-binary @- '{url}' || printf 'GeekNet: app not running'\n"
+        )
+    }
+}
+
+/// Write the relay script (owner-only permissions on Unix). Returns true if the content changed.
+pub fn write_statusline_script(path: &Path, content: &str) -> std::io::Result<bool> {
+    if std::fs::read_to_string(path).ok().as_deref() == Some(content) {
+        return Ok(false);
+    }
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = path.with_extension("geeknet-tmp");
+    std::fs::write(&tmp, content)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::fs::rename(&tmp, path)?;
+    Ok(true)
 }
 
 pub fn hook_url(port: u16) -> String {
@@ -142,7 +225,7 @@ mod tests {
     #[test]
     fn merges_without_touching_other_settings() {
         let ex = json!({"model": "opus", "env": {"FOO": "bar"}});
-        let p = plan(&ex, 47821, "tok", false).unwrap();
+        let p = plan(&ex, 47821, "tok", false, None).unwrap();
         assert!(p.conflicts.is_empty());
         assert_eq!(p.new_settings["model"], "opus");
         assert_eq!(p.new_settings["env"]["FOO"], "bar");
@@ -152,7 +235,7 @@ mod tests {
     #[test]
     fn existing_destination_is_a_conflict_not_overwritten() {
         let ex = json!({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://corp-collector:4318", "OTEL_EXPORTER_OTLP_HEADERS": "x=secret"}});
-        let p = plan(&ex, 47821, "tok", false).unwrap();
+        let p = plan(&ex, 47821, "tok", false, None).unwrap();
         assert_eq!(p.new_settings["env"]["OTEL_EXPORTER_OTLP_ENDPOINT"], "https://corp-collector:4318");
         assert_eq!(p.conflicts.len(), 2);
         assert!(!format!("{:?}", p.conflicts).contains("secret"));
@@ -161,7 +244,7 @@ mod tests {
     #[test]
     fn session_hook_is_added_once_and_keeps_other_hooks() {
         let ex = json!({"hooks": {"SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "echo hi"}]}], "Stop": []}});
-        let p = plan(&ex, 47821, "tok", false).unwrap();
+        let p = plan(&ex, 47821, "tok", false, None).unwrap();
         let ss = p.new_settings["hooks"]["SessionStart"].as_array().unwrap();
         assert_eq!(ss.len(), 2);
         assert_eq!(ss[0]["hooks"][0]["command"], "echo hi");
@@ -169,24 +252,62 @@ mod tests {
         assert!(p.new_settings["hooks"]["Stop"].is_array());
         assert!(p.changed_keys.contains(&"hooks.SessionStart".to_string()));
         // idempotent
-        let p2 = plan(&p.new_settings, 47821, "tok", false).unwrap();
+        let p2 = plan(&p.new_settings, 47821, "tok", false, None).unwrap();
         assert_eq!(p2.new_settings["hooks"]["SessionStart"].as_array().unwrap().len(), 2);
         assert!(!p2.changed_keys.contains(&"hooks.SessionStart".to_string()));
         // new token refreshes our hook in place
-        let p3 = plan(&p.new_settings, 47821, "tok2", false).unwrap();
+        let p3 = plan(&p.new_settings, 47821, "tok2", false, None).unwrap();
         let ss3 = p3.new_settings["hooks"]["SessionStart"].as_array().unwrap();
         assert_eq!(ss3.len(), 2);
         assert_eq!(ss3[1]["hooks"][0]["headers"]["Authorization"], "Bearer tok2");
-        assert!(plan(&json!({"hooks": 3}), 1, "t", false).is_err());
+        assert!(plan(&json!({"hooks": 3}), 1, "t", false, None).is_err());
     }
 
     #[test]
     fn stale_token_for_our_own_collector_is_refreshed() {
         let ex = json!({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:47821", "OTEL_EXPORTER_OTLP_HEADERS": "Authorization=Bearer old"}});
-        let p = plan(&ex, 47821, "new", false).unwrap();
+        let p = plan(&ex, 47821, "new", false, None).unwrap();
         assert!(p.conflicts.is_empty());
         assert_eq!(p.new_settings["env"]["OTEL_EXPORTER_OTLP_HEADERS"], "Authorization=Bearer new");
         assert!(p.changed_keys.contains(&"OTEL_EXPORTER_OTLP_HEADERS".to_string()));
+    }
+
+    #[test]
+    fn statusline_added_refreshed_and_never_steals_users_own() {
+        let cmd = statusline_command(Path::new("C:\\Users\\u\\.claude\\geeknet-statusline.ps1"), true);
+        assert_eq!(cmd, "powershell -NoProfile -ExecutionPolicy Bypass -File \"C:/Users/u/.claude/geeknet-statusline.ps1\"");
+        let p = plan(&json!({}), 1, "t", false, Some(&cmd)).unwrap();
+        assert_eq!(p.new_settings["statusLine"]["command"], cmd.as_str());
+        assert!(p.changed_keys.contains(&"statusLine".to_string()) && !p.statusline_conflict);
+        // idempotent
+        let p2 = plan(&p.new_settings, 1, "t", false, Some(&cmd)).unwrap();
+        assert!(!p2.changed_keys.contains(&"statusLine".to_string()));
+        // the user's own status line is kept, reported, and does not block telemetry
+        let mine = json!({"statusLine": {"type": "command", "command": "~/.claude/my.sh"}});
+        let p3 = plan(&mine, 1, "t", false, Some(&cmd)).unwrap();
+        assert!(p3.statusline_conflict && p3.conflicts.is_empty());
+        assert_eq!(p3.new_settings["statusLine"]["command"], "~/.claude/my.sh");
+        let p4 = plan(&mine, 1, "t", true, Some(&cmd)).unwrap();
+        assert_eq!(p4.new_settings["statusLine"]["command"], cmd.as_str());
+    }
+
+    #[test]
+    fn statusline_scripts_post_to_loopback_with_token() {
+        for win in [true, false] {
+            let s = statusline_script(47821, "abc", win);
+            assert!(s.contains("http://127.0.0.1:47821/hooks/claude/statusline"));
+            assert!(s.contains("Bearer abc"));
+            assert!(s.contains("app not running"));
+        }
+        let d = tempfile::tempdir().unwrap();
+        let f = statusline_script_path(&d.path().join("settings.json"), false);
+        assert!(write_statusline_script(&f, "x").unwrap());
+        assert!(!write_statusline_script(&f, "x").unwrap());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        }
     }
 
     #[test]
@@ -194,7 +315,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("settings.json");
         std::fs::write(&f, "{\"a\":1}").unwrap();
-        let p = plan(&serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap(), 1, "t", false).unwrap();
+        let p = plan(&serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap(), 1, "t", false, None).unwrap();
         let b = apply(&f, &p).unwrap().unwrap();
         assert_eq!(std::fs::read_to_string(b).unwrap(), "{\"a\":1}");
         let now: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();

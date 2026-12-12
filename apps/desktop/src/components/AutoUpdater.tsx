@@ -1,5 +1,6 @@
-// Automatic updates: check on start and every 6 hours; when a signed update exists and no managed
+// Automatic updates: check on start and every hour (owner's request, 2026-12-12); when a signed update exists and no managed
 // agent is running, install it over the existing app (data, accounts and keys are kept).
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { AppInfo } from "../types";
@@ -7,8 +8,10 @@ import type { AppInfo } from "../types";
 export const autoUpdateOn = () => localStorage.getItem("autoUpdate") !== "off";
 export const setAutoUpdate = (on: boolean) => localStorage.setItem("autoUpdate", on ? "on" : "off");
 
-export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 6 * 3600_000 }: { info: AppInfo | null; firstDelayMs?: number; everyMs?: number }) {
+export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 3600_000 }: { info: AppInfo | null; firstDelayMs?: number; everyMs?: number }) {
   const [msg, setMsg] = useState<string | null>(null);
+  const [phase, setPhase] = useState<"idle" | "checking" | "installing">("idle");
+  const [lastCheck, setLastCheck] = useState<{ at: number; ok: boolean; next: number } | null>(null);
   const configured = info?.updater_configured ?? false;
   useEffect(() => {
     if (!configured) return;
@@ -16,22 +19,41 @@ export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 6 * 3600_00
     const run = async () => {
       if (busy || !autoUpdateOn()) return;
       busy = true;
+      setPhase("checking");
+      let ok = true;
       try {
         const r = await api.checkUpdate();
         if (r.configured && r.available) {
+          setPhase("installing");
           setMsg(`מתקין עדכון לגרסה ${r.version ?? ""}… הנתונים והחשבונות נשמרים`);
           setMsg(await api.installUpdate());
         }
       } catch (e) {
         // e.g. managed agents are running: try again on the next round
+        ok = false;
         setMsg(String(e));
       }
+      const at = Date.now();
+      setLastCheck({ at, ok, next: at + everyMs });
+      setPhase("idle");
       busy = false;
     };
     const first = window.setTimeout(run, firstDelayMs);
     const iv = window.setInterval(run, everyMs);
     return () => { window.clearTimeout(first); window.clearInterval(iv); };
   }, [configured, firstDelayMs, everyMs]);
-  if (!msg) return null;
-  return <div className="banner demo" role="status" onClick={() => setMsg(null)}>{msg}</div>;
+  const hm = (t: number) => new Date(t).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <>
+      {configured && autoUpdateOn() && (
+        <div className={`update-chip ${phase !== "idle" ? "busy" : ""}`} role="status" aria-live="polite" data-testid="update-chip"
+          title="האפליקציה בודקת עדכונים בכל שעה ומתקינה אותם לבד כשאין סוכן מנוהל פעיל">
+          <RefreshCw size={13} className={phase !== "idle" ? "spin" : ""} />
+          {phase === "checking" ? "בודק עדכונים…" : phase === "installing" ? "מתקין עדכון…"
+            : lastCheck ? `${lastCheck.ok ? "נבדק" : "הבדיקה נכשלה"} ב־${hm(lastCheck.at)} · הבאה ב־${hm(lastCheck.next)}` : "בדיקת עדכונים בעוד רגע"}
+        </div>
+      )}
+      {msg && <div className="banner demo" role="status" onClick={() => setMsg(null)}>{msg}</div>}
+    </>
+  );
 }

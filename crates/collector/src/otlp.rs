@@ -164,6 +164,34 @@ pub fn observations_from_logs(body: &Value, default_machine: &str) -> (Vec<Obser
     (out, st)
 }
 
+/// Sign-in e-mail and organization per account uuid, from the standard attributes Claude Code puts
+/// on its events ("when authenticated"; code.claude.com/docs/en/monitoring-usage, checked 2026-12-12).
+/// Used only to tell several subscriptions apart on screen. De-duplicated per batch.
+pub fn account_labels_from_logs(body: &Value) -> Vec<(String, Option<String>, Option<String>)> {
+    let mut out: Vec<(String, Option<String>, Option<String>)> = vec![];
+    let empty = vec![];
+    for rl in body.get("resourceLogs").and_then(|v| v.as_array()).unwrap_or(&empty) {
+        let res = flatten_attrs(rl.get("resource").and_then(|r| r.get("attributes")));
+        for sl in rl.get("scopeLogs").and_then(|v| v.as_array()).unwrap_or(&empty) {
+            for rec in sl.get("logRecords").and_then(|v| v.as_array()).unwrap_or(&empty) {
+                let attrs = flatten_attrs(rec.get("attributes"));
+                let get = |k: &str| s(&attrs, k).or_else(|| s(&res, k)).filter(|v| v.len() <= 200);
+                let Some(id) = get("user.account_uuid") else { continue };
+                let email = get("user.email").filter(|e| e.contains('@'));
+                let org = get("organization.id");
+                if email.is_none() && org.is_none() {
+                    continue;
+                }
+                let item = (id, email, org);
+                if !out.contains(&item) {
+                    out.push(item);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn record_hash(rec: &Value) -> String {
     let mut h = Sha256::new();
     h.update(rec.to_string().as_bytes());

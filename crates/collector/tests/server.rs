@@ -113,3 +113,122 @@ fn project_name_is_folder_name_only() {
     std::fs::create_dir_all(&p).unwrap();
     assert_eq!(geeknet_collector::project_from_cwd(&p.to_string_lossy()).as_deref(), Some("plain-folder"));
 }
+
+async fn post_text(app: &axum::Router, path: &str, auth: &str, body: String) -> (StatusCode, String) {
+    let b = Request::post(path).header("content-type", "application/json").header("authorization", format!("Bearer {auth}"));
+    let r = app.clone().oneshot(b.body(Body::from(body)).unwrap()).await.unwrap();
+    let s = r.status();
+    let bytes = r.into_body().collect().await.unwrap().to_bytes();
+    (s, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[tokio::test]
+async fn statusline_reports_plan_windows_names_and_account_labels() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("c.sqlite");
+    let stats = Arc::new(Stats::default());
+    let tx = spawn_writer(db.clone(), stats.clone(), None);
+    let app = router("tok".into(), tx, stats.clone(), "M".into());
+
+    // telemetry ties session s-9 to account acct-9 and carries the sign-in e-mail
+    let tele = sample().replace(
+        r#"{"key":"request_id""#,
+        r#"{"key":"session.id","value":{"stringValue":"s-9"}},{"key":"user.account_uuid","value":{"stringValue":"acct-9"}},{"key":"user.email","value":{"stringValue":"me@example.com"}},{"key":"request_id""#,
+    )
+    .replace("1765437000000000000", &(chrono::Utc::now().timestamp() * 1_000_000_000).to_string());
+    assert_eq!(post(&app, "/v1/logs", Some("tok"), None, tele).await, StatusCode::OK);
+    for _ in 0..100 {
+        if stats.accepted.load(Ordering::Relaxed) >= 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let reset = chrono::Utc::now().timestamp() + 3600;
+    let sl = serde_json::json!({
+        "session_id": "s-9", "session_name": "בדיקת מכסה", "cwd": "/private/dir",
+        "rate_limits": {"five_hour": {"used_percentage": 12.0, "resets_at": reset}}
+    })
+    .to_string();
+    assert_eq!(post(&app, "/hooks/claude/statusline", None, None, sl.clone()).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(post(&app, "/hooks/claude/statusline", Some("tok"), Some("https://evil.example"), sl.clone()).await, StatusCode::FORBIDDEN);
+    assert_eq!(post(&app, "/hooks/claude/statusline", Some("tok"), None, "{}".into()).await, StatusCode::BAD_REQUEST);
+    let (code, text) = post_text(&app, "/hooks/claude/statusline", "tok", sl).await;
+    assert_eq!(code, StatusCode::OK);
+    assert!(text.starts_with("GeekNet | 5h 12%"), "{text}");
+
+    let mut usage = vec![];
+    for _ in 0..100 {
+        let s = Store::open(&db).unwrap();
+        usage = s.plan_usage(chrono::Utc::now()).unwrap();
+        if usage.first().is_some_and(|u| u.account_label.is_some()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(usage.len(), 1);
+    assert_eq!(usage[0].account_id.as_deref(), Some("acct-9"));
+    assert_eq!(usage[0].account_label.as_deref(), Some("me@example.com"));
+    assert_eq!(usage[0].windows[0].used_percentage, Some(12.0));
+    assert_eq!(usage[0].windows[0].tokens_in_window, Some(7));
+    let s = Store::open(&db).unwrap();
+    assert_eq!(s.session_name("s-9").unwrap().as_deref(), Some("בדיקת מכסה"));
+
+    // user switched conversation names off: a new session's name is not stored
+    s.set_setting(geeknet_collector::SETTING_SESSION_NAMES, "0").unwrap();
+    let sl2 = serde_json::json!({"session_id": "s-10", "session_name": "סודי"}).to_string();
+    assert_eq!(post_text(&app, "/hooks/claude/statusline", "tok", sl2).await.0, StatusCode::OK);
+    for _ in 0..100 {
+        if s.session_known("s-10").unwrap() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(s.session_name("s-10").unwrap(), None);
+}
+
+/// Runs the real relay script against a real collector on loopback: `sh` + curl always (Unix),
+/// and the PowerShell script too when `GEEKNET_PWSH` points at a pwsh/powershell binary.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn statusline_relay_scripts_end_to_end() {
+    use geeknet_collector::claude_settings::{statusline_script, statusline_script_path, write_statusline_script};
+    use std::io::Write;
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("c.sqlite");
+    let mut h = geeknet_collector::start(db.clone(), "tok-e2e".into(), 0, "m".into(), None).await.unwrap();
+    let port = h.addr.port();
+    let mut shells: Vec<(bool, String)> = vec![(false, "sh".into())];
+    if let Ok(p) = std::env::var("GEEKNET_PWSH") {
+        shells.push((true, p));
+    }
+    for (i, (win, shell)) in shells.into_iter().enumerate() {
+        let script = statusline_script_path(&d.path().join("settings.json"), win);
+        write_statusline_script(&script, &statusline_script(port, "tok-e2e", win)).unwrap();
+        let sid = format!("e2e-{i}");
+        let input = serde_json::json!({"session_id": sid, "session_name": "שיחה בעברית", "rate_limits": {"five_hour": {"used_percentage": 42, "resets_at": chrono::Utc::now().timestamp() + 600}}}).to_string();
+        let out = tokio::task::spawn_blocking(move || {
+            let mut cmd = if win { let mut c = std::process::Command::new(shell); c.args(["-NoProfile", "-File"]); c } else { std::process::Command::new(shell) };
+            let mut child = cmd.arg(&script).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+            child.wait_with_output().unwrap()
+        })
+        .await
+        .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("GeekNet | 5h 42%"), "shell {i}: {text}");
+        let mut name = None;
+        for _ in 0..100 {
+            name = Store::open(&db).unwrap().session_name(&sid).unwrap();
+            if name.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(name.as_deref(), Some("שיחה בעברית"), "UTF-8 must survive the relay");
+    }
+    h.shutdown();
+    // collector gone: the script still prints something and exits quickly
+    let script = statusline_script_path(&d.path().join("settings.json"), false);
+    let out = std::process::Command::new("sh").arg(&script).stdin(std::process::Stdio::null()).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stdout).contains("app not running"));
+}

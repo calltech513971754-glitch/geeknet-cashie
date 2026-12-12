@@ -6,7 +6,7 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 
 | Provider / channel | Measure | Actual model | Cost | Subscription | History | Destination | Stop | Hard budget |
 |---|---|---|---|---|---|---|---|---|
-| Claude Code (CLI) | F | F | F (Claude Code's own estimate) | N | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
+| Claude Code (CLI) | F | F | F (Claude Code's own estimate) | F (Pro/Max/Ultra only: % used + reset time of 5-hour / weekly windows, via status line; real script run on Linux sh + pwsh 7, **U** on Windows PowerShell 5.1) | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
 | Anthropic API (via local gateway) | F (mock upstream, JSON + SSE) | F | U (dated catalog estimate) | N | P | F (fixed host allowlist) | P (kill switch blocks new requests) | F |
 | claude.ai (Chrome) | U (visible model only) | U | N | N | N | N | P | N |
 | OpenAI Codex CLI (GPT, OTLP) | F (fixture `codex.sse_event`) | F | U (catalog estimate) | N | N (from setup on) | P | U (managed launch only) | N |
@@ -22,6 +22,12 @@ xAI `GET /v1/api-key`; admin scopes: Anthropic usage report, OpenAI `/v1/organiz
 mapping; never run against live providers in this environment — no keys were provided).
 
 Other:
+- Subscription windows (v0.1.4): Claude Code passes `rate_limits.five_hour/seven_day` (`used_percentage`, `resets_at`) and
+  `session_name` to its status line command. Our status line script relays that JSON to the loopback collector; only the plan
+  windows, conversation name, model id and version are kept. Several subscriptions are told apart by the `user.account_uuid` /
+  `user.email` that the same session's telemetry carries. Anthropic does not publish the plan size in tokens, so the app shows
+  the reported percent and, separately, the tokens it counted itself inside the window. Codex/ChatGPT, Gemini, Grok: no official
+  source for subscription quota → **N**. claude.ai web chat / Claude desktop chat: not visible (no status line there).
 - Docker managed run (**T** on Linux with a real Docker daemon: outsider container survived, see qa-evidence/logs/docker_stop_linux.txt; **U** on Windows Docker Desktop): container started with `--label geeknet.managed=<run_id>` and a unique
   name; stop = `docker stop` of the ids carrying exactly that label. Argument builder unit-tested (**F**).
 - WSL managed run (**F** for the shell logic under plain `sh` on Linux; **U** on real WSL): command runs via `setsid`, pgid recorded in
