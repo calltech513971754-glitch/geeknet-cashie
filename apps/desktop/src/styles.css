@@ -180,3 +180,5 @@ dl.kv dd { margin: 0; }
 .update-chip.busy { color: var(--primary); border-color: var(--primary); }
 .spin { animation: geeknet-spin 1s linear infinite; }
 @keyframes geeknet-spin { to { transform: rotate(360deg); } }
+.settings-tabs { flex-wrap: wrap; }
+.settings-tabs .tab { font-size: 15px; min-width: 140px; }

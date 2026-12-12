@@ -7,11 +7,15 @@ import type { AppInfo } from "../types";
 type Plan = Awaited<ReturnType<typeof api.claudeTelemetryPlan>>;
 type CodexPlan = Awaited<ReturnType<typeof api.codexTelemetryPlan>>;
 
+type SettingsTab = "connect" | "alerts" | "general" | "local" | "data";
+const tabs: [SettingsTab, string][] = [["connect", "חיבור כלים"], ["alerts", "התראת לולאה"], ["general", "כללי ועצירה"], ["local", "שרתים מקומיים"], ["data", "נתונים וגיבוי"]];
+
 export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [codex, setCodex] = useState<CodexPlan | null>(null);
   const [planErr, setPlanErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [tab, setTab] = useState<SettingsTab>("connect");
   const [days, setDays] = useState("180");
   const [names, setNames] = useState<boolean | null>(null);
   const [loop, setLoop] = useState<LoopSettings>(loadLoopSettings);
@@ -32,23 +36,28 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   return (
     <>
       <div className="page-head"><h2>הגדרות</h2></div>
+      <div className="card tabs settings-tabs" role="tablist" aria-label="קטגוריות הגדרות">
+        {tabs.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => { setTab(k); setMsg(null); }}>{label}</button>
+        ))}
+      </div>
       {msg && <div className="banner demo" role="status">{msg}</div>}
-      <Card title="מצב נתונים">
+      {tab === "general" && <Card title="מצב נתונים">
         <div className="row">
           <button className={`btn ${info?.demo ? "" : "primary"}`} disabled={info?.preview || !info?.demo} onClick={() => run(() => api.setDemoMode(false), () => "עברת לנתונים אמיתיים")}>נתונים אמיתיים</button>
           <button className={`btn ${info?.demo ? "primary" : ""}`} disabled={info?.preview || info?.demo} onClick={() => run(() => api.setDemoMode(true), () => "מצב הדגמה: מסד נתונים נפרד, מסומן בכל מסך")}>מצב הדגמה</button>
         </div>
         <p className="hint">מצב הדגמה משתמש בקובץ נתונים נפרד ואינו מערבב דוגמאות עם נתונים אמיתיים.</p>
-      </Card>
-      <Card title="Collector מקומי">
+      </Card>}
+      {tab === "local" && <Card title="Collector מקומי">
         <dl className="kv">
           <dt>מצב</dt><dd>{info?.collector.running ? <span className="badge ok">פועל</span> : <span className="badge bad">לא פועל</span>} {info?.collector.error}</dd>
           <dt>כתובת</dt><dd className="ltr">{info?.collector.addr ?? "—"} (127.0.0.1 בלבד, דורש אסימון)</dd>
           <dt>אסימון</dt><dd>{info?.collector.token_persisted ? "נשמר במאגר האישורים של מערכת ההפעלה" : "זמני — מאגר האישורים לא זמין; לא נשמר בקובץ"}</dd>
           <dt>סטטיסטיקה</dt><dd className="ltr">{info?.collector_health ? Object.entries(info.collector_health).map(([k, v]) => `${k}=${v}`).join(" · ") : "—"}</dd>
         </dl>
-      </Card>
-      <Card title="Gateway מקומי ל־API">
+      </Card>}
+      {tab === "local" && <Card title="Gateway מקומי ל־API">
         <dl className="kv">
           <dt>מצב</dt><dd>{info?.gateway?.running ? <span className="badge ok">פועל</span> : <span className="badge bad">לא פועל</span>} {info?.gateway?.error}</dd>
           <dt>Claude / Anthropic</dt><dd className="ltr">ANTHROPIC_BASE_URL=http://127.0.0.1:{info?.gateway?.port ?? 47822}/anthropic</dd>
@@ -58,8 +67,8 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           <dt>סטטיסטיקה</dt><dd className="ltr">{info?.gateway_stats ? Object.entries(info.gateway_stats).map(([k, v]) => `${k}=${v}`).join(" · ") : "—"}</dd>
         </dl>
         <p className="hint">אופציונלי: כלי שמכוון לכתובת הזו שולח דרכה את בקשות ה־API. המפתח שלך עובר כמו שהוא לשרת הרשמי של הספק ואינו נשמר. השימוש נמדד מהתשובה האמיתית, וחסם תקציב קשיח ומתג העצירה נבדקים לפני שהבקשה יוצאת. נשמרים רק מזהים, מודל, טוקנים ועלות, בלי תוכן. בזרם של OpenAI Chat השימוש ידוע רק אם הלקוח ביקש stream_options.include_usage, אחרת הוא יוצג כ"לא ידוע".</p>
-      </Card>
-      <Card title="Claude Code — טלמטריה רשמית">
+      </Card>}
+      {tab === "connect" && <Card title="Claude Code — טלמטריה רשמית">
         {plan ? (
           <>
             <p className="hint ltr">{plan.path}</p>
@@ -80,15 +89,15 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
             <p className="hint">נכתבים רק בלוק env, hook של SessionStart (לזיהוי תיקיית הפרויקט) ושורת סטטוס (statusLine) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). שורת הסטטוס מריצה סקריפט קטן שנכתב ליד הקובץ ושולח ל־collector המקומי רק את אחוז הניצול של המנוי, מועד האיפוס, שם השיחה והמודל, ומציגה אותם בתחתית Claude Code. תוכן prompts נשאר כבוי. הפעל מחדש את Claude Code לאחר השינוי.</p>
           </>
         ) : planErr ? <div className="err">לא ניתן לקרוא את הגדרות Claude Code: {planErr}</div> : <p className="hint">{info?.preview ? "זמין באפליקציה בלבד" : "טוען..."}</p>}
-      </Card>
-      <Card title="שמות שיחות">
+      </Card>}
+      {tab === "data" && <Card title="שמות שיחות">
         <label className="row" style={{ gap: 8 }}>
           <input type="checkbox" checked={names ?? true} disabled={names == null} onChange={(e) => run(async () => { await api.setSessionNames(e.target.checked); setNames(e.target.checked); }, () => e.target.checked ? "שמות שיחות יישמרו ויוצגו" : "שמות שיחות חדשים לא יישמרו")} />
           שמור והצג את שם השיחה (כפי ש־Claude Code קורא לה) ליד כל בקשה
         </label>
         <p className="hint">שם השיחה עלול לרמוז על התוכן שלה. הוא נשמר רק במחשב הזה, ונכלל ביצוא CSV. כיבוי עוצר שמירה של שמות חדשים; שמות שכבר נשמרו נמחקים יחד עם הנתונים במחיקה לפי תאריך.</p>
-      </Card>
-      <Card title="OpenAI Codex CLI (GPT) — טלמטריה רשמית">
+      </Card>}
+      {tab === "connect" && <Card title="OpenAI Codex CLI (GPT) — טלמטריה רשמית">
         {codex ? (
           <>
             <p className="hint ltr">{codex.path}</p>
@@ -101,8 +110,8 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
             <p className="hint">כך נספרים טוקנים של GPT מ־Codex CLI (גם בחשבון ChatGPT וגם במפתח API). תוכן prompts נשאר כבוי. הפעל מחדש את Codex לאחר השינוי. שימוש באתר או באפליקציית ChatGPT אינו מדווח טוקנים: הוא נמדד רק דרך התוסף לדפדפן (חלקי) או דרך ה־gateway / ייבוא חיוב של מפתח Admin.</p>
           </>
         ) : <p className="hint">זמין באפליקציה בלבד</p>}
-      </Card>
-      <Card title="התראת לולאה (סוכן ששורף טוקנים)">
+      </Card>}
+      {tab === "alerts" && <Card title="התראת לולאה (סוכן ששורף טוקנים)">
         <div className="form">
           <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.enabled} onChange={(e) => setL({ enabled: e.target.checked })} /> התראה פעילה</label>
           <label>אורך הסירנה (שניות)<input className="ltr" style={{ width: 90 }} value={loop.sirenSecs} onChange={(e) => setL({ sirenSecs: Math.min(60, num(e.target.value)) })} /></label>
@@ -116,23 +125,23 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           </div>
         </div>
         <p className="hint">סוכן נחשב "בלולאה" כשאותה בקשה נשלחת 4 פעמים או יותר ב־5 דקות, כשיש 5 שגיאות או ניסיונות חוזרים, או כשהוא עובר את סף הטוקנים. יופיע חלון קופץ עם סירנה וספירה לאחור, ובסופה הסוכן נעצר מייד. אפשר ללחוץ "עצור מייד" או "זה בסדר, שימשיך". חל על סוכנים שהופעלו מתוך האפליקציה (רק אותם ניתן לעצור).</p>
-      </Card>
-      <Card title="עצירה כללית">
+      </Card>}
+      {tab === "general" && <Card title="עצירה כללית">
         <div className="row">
           <button className={`btn ${info?.kill_switch ? "primary" : "danger"}`} onClick={() => run(() => api.setKillSwitch(!info?.kill_switch), (n) => info?.kill_switch ? "מתג העצירה כובה" : `מתג העצירה הופעל; נעצרו ${n} פעילויות מנוהלות`)}>
             {info?.kill_switch ? "כבה מתג עצירה" : "הפעל מתג עצירה (Kill switch)"}
           </button>
           <span className="hint">חוסם הפעלות חדשות ושמירות תקציב, ועוצר פעילויות שבבעלות המערכת בלבד. לא נוגע ב־WSL, Docker או תהליכים אחרים.</span>
         </div>
-      </Card>
-      <Card title="פרטיות, שמירה וגיבוי">
+      </Card>}
+      {tab === "data" && <Card title="פרטיות, שמירה וגיבוי">
         <div className="row">
           <button className="btn" onClick={() => run(() => api.backupNow(), (p) => `גיבוי נשמר: ${p}`)} disabled={info?.preview}>גבה עכשיו</button>
           <label className="row">מחק היסטוריה ישנה מ־<input style={{ width: 80 }} className="ltr" value={days} onChange={(e) => setDays(e.target.value)} /> ימים</label>
           <button className="btn danger" disabled={info?.preview || !/^\d+$/.test(days)} onClick={() => run(() => api.purge(Number(days)), (n) => `נמחקו ${n} רשומות`)}>מחק</button>
         </div>
         <p className="hint">הנתונים נשמרים מקומית בלבד ({info?.data_dir}). גיבוי אינו כולל מפתחות — הם במאגר האישורים של מערכת ההפעלה. סגירת החלון מסתירה אותו למגש; הניטור ממשיך עד "יציאה מלאה" בתפריט המגש.</p>
-      </Card>
+      </Card>}
     </>
   );
 }
