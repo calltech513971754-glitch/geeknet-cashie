@@ -55,7 +55,22 @@ All runs use synthetic fixtures/mocks. **No live provider call was made** (no ke
 - `npx tsc`, `npx vitest run`: 11 passed (new loop guard: continue / auto-stop after countdown / stop-now; guide HE/EN). `vite build` ok.
 - Not run: Windows "Stop now" on a real PC, real Codex CLI export (fixture only), siren audio on Windows WebView2, release
   workflow (needs signing secrets + a push to `main`), real auto-update install over 0.1.x.
-- Rounds B/C (CI) pending for this commit.
+- Merge with feat/windows-foundation (logo/icons, token refresh) re-tested locally after conflict resolution: Rust tests, clippy,
+  tsc, vitest all passed (2026-12-11 19:33 UTC).
+
+## v0.1.3 — Round B (CI on main, commit aeade28, runs 48871660547 / 48871661166)
+- tests (windows-latest): passed · tests (ubuntu-24.04): passed · tests (macos-latest): **cancelled** (runner capacity; not passed).
+- Windows installer (unsigned) and Linux bundles: built. macOS bundle: cancelled → no macOS build exists.
+
+## v0.1.3 — Round C (release gates, 2026-12-11/12)
+- Signed release workflow run 48871660586: **passed** after fixing a BOM in the signing secret (two earlier attempts of run
+  48867934035 failed at signing: "Invalid symbol 239").
+- Release v0.1.3 published (not draft) with setup.exe, .sig and latest.json. latest.json fetched from
+  `releases/latest/download/latest.json`: version 0.1.3, signature present, URL points at the v0.1.3 setup.exe (checked 2026-12-12).
+- Owner's PC: signed v0.1.3 installed over the unsigned build via "add/reinstall" (2026-12-12 23:24 Asia/Jerusalem); app running,
+  collector accepted=3, no ingest errors; accounts kept (owner screenshot of Settings).
+- Not yet verified: Updates screen shows "configured" on the signed build (screenshot pending); an actual auto-update from
+  0.1.3 to a newer version (needs the next release); Stop now / siren / loop popup on real Windows; real Codex CLI telemetry; macOS.
 
 ## Not run / open
 Install + upgrade + uninstall on a real Windows 11 PC; tray menu interaction on Windows; DPI 150% on Windows; keyboard-only and screen-reader pass;
