@@ -4,7 +4,8 @@ import { api } from "../api";
 import { AccountStatus, Card, Certainty, Empty, ProviderGlyph, StateBadge } from "../components/common";
 import { money, modelLabel, startOfTodayIso, tokens } from "../format";
 import { providerName, useT } from "../i18n";
-import type { Account, AlertRow, BudgetStatus, ManagedRun, RequestRow, Summary } from "../types";
+import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
+import { PlanUsage } from "../components/PlanUsage";
 import { RequestDetails } from "./RequestDetails";
 
 const PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
@@ -18,6 +19,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [budgets, setBudgets] = useState<BudgetStatus[]>([]);
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [plans, setPlans] = useState<PlanAccountUsage[]>([]);
   const [selected, setSelected] = useState<RequestRow | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
@@ -25,27 +27,28 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
 
   const load = useCallback(async () => {
     const since = startOfTodayIso();
-    const [s, r, ru, b, a, ac] = await Promise.all([
+    const [s, r, ru, b, a, ac, pl] = await Promise.all([
       api.summary(since),
       api.listRequests({ provider: provider ?? undefined, limit: 200 }),
       api.listRuns(),
       api.budgetStatus(),
       api.listAlerts(false),
       api.listAccounts(),
+      api.planUsage().catch(() => [] as PlanAccountUsage[]),
     ]);
-    setSum(s); setRows(r); setRuns(ru); setBudgets(b); setAlerts(a); setAccounts(ac);
+    setSum(s); setRows(r); setRuns(ru); setBudgets(b); setAlerts(a); setAccounts(ac); setPlans(pl);
   }, [provider]);
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
   useEffect(() => {
     api.claudeTelemetryPlan()
-      .then((p) => setTelemetry({ needed: p.changed_keys.length > 0, onlyHook: p.changed_keys.every((k) => k.startsWith("hooks.")), conflict: p.conflicts.length > 0, tokenOk: p.token_persisted }))
+      .then((p) => setTelemetry({ needed: p.changed_keys.length > 0, onlyHook: p.changed_keys.every((k) => k.startsWith("hooks.") || k.startsWith("statusLine")), conflict: p.conflicts.length > 0, tokenOk: p.token_persisted }))
       .catch((e) => { setTelemetry(null); setTelemetryErr(String(e)); });
   }, [refreshKey]);
   const enableTelemetry = async () => {
     try {
       const r = await api.claudeTelemetryApply(false);
-      setMsg(`ניטור בזמן אמת ל־Claude Code הופעל${r.backup ? " (ההגדרות הקודמות גובו)" : ""}. סגור ופתח מחדש את Claude Code — הנתונים יופיעו כאן תוך שניות מכל בקשה.`);
+      setMsg(`ניטור בזמן אמת ל־Claude Code הופעל${r.backup ? " (ההגדרות הקודמות גובו)" : ""}${r.statusline_conflict ? ". יש לך כבר שורת סטטוס משלך ולכן מכסת המנוי לא הופעלה — ראה הגדרות" : ""}. סגור ופתח מחדש את Claude Code — הנתונים יופיעו כאן תוך שניות מכל בקשה.`);
       setTelemetry({ needed: false, onlyHook: false, conflict: false, tokenOk: true });
     } catch (e) { setMsg(String(e)); }
   };
@@ -74,10 +77,10 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       )}
       {telemetry?.needed && (!provider || provider === "anthropic") && (
         <div className="banner demo" role="status">
-          <Activity /> {telemetry.onlyHook ? "ניטור Claude Code פעיל — חסר רק זיהוי פרויקט אוטומטי לפי תיקיית העבודה" : "Claude Code עדיין לא שולח נתונים בזמן אמת לאפליקציה"}
+          <Activity /> {telemetry.onlyHook ? "ניטור Claude Code פעיל — חסרים זיהוי פרויקט, מכסת המנוי ושמות השיחות" : "Claude Code עדיין לא שולח נתונים בזמן אמת לאפליקציה"}
           <span className="sub">{telemetry.conflict ? "• קיים יעד טלמטריה אחר — ראה הגדרות" : !telemetry.tokenOk ? "• מאגר האישורים לא זמין" : "• לחיצה אחת, עם גיבוי של קובץ ההגדרות"}</span>
           <span style={{ flex: 1 }} />
-          <button className="btn primary" onClick={enableTelemetry} disabled={telemetry.conflict || !telemetry.tokenOk} title={telemetry.conflict ? "קיים יעד טלמטריה אחר" : !telemetry.tokenOk ? "מאגר האישורים לא זמין" : undefined}>{telemetry.onlyHook ? "הפעל זיהוי פרויקטים" : "הפעל ניטור בזמן אמת"}</button>
+          <button className="btn primary" onClick={enableTelemetry} disabled={telemetry.conflict || !telemetry.tokenOk} title={telemetry.conflict ? "קיים יעד טלמטריה אחר" : !telemetry.tokenOk ? "מאגר האישורים לא זמין" : undefined}>{telemetry.onlyHook ? "הפעל מכסות ושמות שיחות" : "הפעל ניטור בזמן אמת"}</button>
           <button className="btn" onClick={() => go("agents")}>או הפעל Claude Code מכאן</button>
         </div>
       )}
@@ -119,6 +122,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
 
       <div className="grid-main">
         <div className="col">
+          {(!provider || provider === "anthropic" || plans.some((p) => p.provider === provider)) && <PlanUsage plans={plans} provider={provider} />}
           <Card title={<><BarChart3 size={18} /> {t("cost_by_provider")} <small>(להמחשה: אומדן)</small></>}>
             {sum && sum.by_provider.length > 0 ? (
               <div className="bars">
@@ -167,12 +171,12 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
             <table>
               <thead>
                 <tr>
-                  <th>{t("col_provider")}</th><th>{t("col_model")}</th><th>{t("col_project")}</th><th>{t("col_machine")}</th><th>{t("col_state")}</th><th>{t("col_action")}</th>
+                  <th>{t("col_provider")}</th><th>שיחה / מנוי</th><th>טוקנים</th><th>{t("col_model")}</th><th>{t("col_project")}</th><th>{t("col_machine")}</th><th>{t("col_state")}</th><th>{t("col_action")}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={6}><Empty>{t("empty_activity")}</Empty></td></tr>
+                  <tr><td colSpan={8}><Empty>{t("empty_activity")}</Empty></td></tr>
                 )}
                 {rows.map((r) => {
                   const run = r.parent_agent ? runs.find((x) => x.id === r.parent_agent) : undefined;
@@ -181,6 +185,11 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                   return (
                     <tr key={r.id} onClick={() => setSelected(r)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSelected(r)}>
                       <td><span className="row" style={{ gap: 6 }}><ProviderGlyph p={r.provider ?? ""} /> <strong>{providerName[r.provider ?? ""] ?? t("unknown")}</strong></span></td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{r.session_name ?? <span className="muted">{r.session_id ? "שיחה ללא שם" : t("unknown")}</span>}</div>
+                        <div className="hint ltr" style={{ margin: 0 }}>{r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : "")}</div>
+                      </td>
+                      <td className="ltr">{tokens(r.usage.input_total != null && r.usage.output_total != null ? r.usage.input_total + r.usage.output_total : null)}</td>
                       <td><span className={r.model_reported ? "ltr" : ""}>{modelLabel(r, t("model_auto_unknown"), t("unknown"))}</span></td>
                       <td>{r.project ?? t("unknown")}</td>
                       <td>{r.machine ?? t("unknown")}</td>

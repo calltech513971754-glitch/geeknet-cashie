@@ -14,3 +14,10 @@ collector (loopback) ↔ local exporters; native host ↔ Chrome extension.
 - **Stop**: only owned process trees; never by name; no WSL/Docker global stop. Separate permission for monitoring vs stopping is planned.
 - **Pairing of other PCs**: not implemented; no listening port beyond loopback.
 - Content of prompts/responses: never collected (Claude Code content gates stay off; extension reads no content).
+- Conversation names (v0.1.4, owner's request): the title Claude Code gives a session (`session_name`) is stored locally and
+  shown next to its requests, and included in CSV export. A title can hint at content, so Settings has an off switch ("שמות שיחות");
+  when off, new names are dropped by the collector before storage. Transcripts (`transcript_path`) are never read.
+- Status line relay script (`~/.claude/geeknet-statusline.ps1|.sh`): contains the loopback collector token (same token that is
+  already in `~/.claude/settings.json`); file mode 0600 on Unix; posts only to 127.0.0.1; the collector keeps only the plan
+  windows, conversation name, model id and client version from the posted JSON (cwd, paths, git data are discarded).
+- Account e-mail (`user.email` from Claude Code telemetry) is stored locally only to tell subscriptions apart.

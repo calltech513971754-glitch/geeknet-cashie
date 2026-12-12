@@ -1,6 +1,18 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-12
+### Added
+- "Subscriptions & quotas" card on the Main Cashier: per Claude subscription (told apart by sign-in e-mail), how much of the
+  5-hour and weekly windows is used/left and when each resets (local time + countdown), the tokens this app counted inside
+  each window, number of conversations and the latest conversation name. Values are reported by Claude Code (Pro/Max/Ultra),
+  kept in the database, and shown as unknown after a reset until a new report arrives.
+- Live activity now shows the conversation name, the subscription and the tokens of every request; CSV export gains
+  "conversation" and "account" columns.
+- One-click setup adds a Claude Code status line (`statusLine`) that relays plan windows to the app and prints
+  `GeekNet | 5h 34% (reset 14:05) | 7d 52%` at the bottom of Claude Code. An existing personal status line is never replaced
+  silently. Settings switch to stop storing conversation names. Database schema v4 (backup is taken before migration).
+
 ## [0.1.3] - 2026-12-11
 ### Added
 - Owner's GeekNet logo in the header; "Overview" renamed to "Main Cashier" (קופה ראשית).

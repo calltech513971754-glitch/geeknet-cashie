@@ -36,7 +36,14 @@ pub enum WriterMsg {
     Observation(Box<Observation>),
     /// From the Claude Code `SessionStart` hook: which project (folder name only) a session runs in.
     SessionProject { session_id: String, project: String },
+    /// From Claude Code's status line command: plan windows (% used, reset time) and conversation name.
+    Status(Box<geeknet_core::plan::StatusReport>),
+    /// From Claude Code telemetry: sign-in e-mail / organization of an account uuid.
+    AccountLabel { account_id: String, email: Option<String>, organization_id: Option<String> },
 }
+
+/// Setting key: keep conversation names reported by Claude Code (default on; "0" turns it off).
+pub const SETTING_SESSION_NAMES: &str = "collect_session_names";
 
 /// Project name for a working directory: the name of the enclosing git repository's folder if there
 /// is one, otherwise the folder's own name. Only the name is kept, never the full path.
@@ -136,7 +143,9 @@ async fn logs(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<J
     }
     let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
     let (obs, _) = otlp::observations_from_logs(&v, &st.machine);
+    let labels = otlp::account_labels_from_logs(&v);
     enqueue(&st, obs)?;
+    enqueue_msgs(&st, labels.into_iter().map(|(account_id, email, organization_id)| WriterMsg::AccountLabel { account_id, email, organization_id }))?;
     Ok(Json(json!({})))
 }
 
@@ -173,6 +182,18 @@ async fn claude_hook(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> R
     Ok(Json(json!({})))
 }
 
+/// Claude Code status line command (our small script posts its stdin JSON here). Only the plan
+/// windows, the conversation name, the model id and the client version are kept. The answer is the
+/// short text the script prints in Claude Code's status bar.
+async fn claude_statusline(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<String, StatusCode> {
+    authorized(&st, &h)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let r = geeknet_core::plan::parse_statusline(&v, true).ok_or(StatusCode::BAD_REQUEST)?;
+    let text = geeknet_core::plan::status_line_text(&r);
+    enqueue_msgs(&st, [WriterMsg::Status(Box::new(r))])?;
+    Ok(text)
+}
+
 async fn health(State(st): State<AppState>, h: HeaderMap) -> Result<Json<Value>, StatusCode> {
     authorized(&st, &h)?;
     let s = &st.stats;
@@ -196,6 +217,7 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .route("/v1/metrics", post(metrics))
         .route("/ingest/observation", post(observation))
         .route("/hooks/claude", post(claude_hook))
+        .route("/hooks/claude/statusline", post(claude_statusline))
         .route("/health", get(health))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(st)
@@ -218,6 +240,39 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                 stats.queued.fetch_sub(1, Ordering::Relaxed);
                 let o = match msg {
                     WriterMsg::Observation(o) => o,
+                    WriterMsg::Status(mut r) => {
+                        if store.get_setting(SETTING_SESSION_NAMES).ok().flatten().as_deref() == Some("0") {
+                            r.session_name = None;
+                        }
+                        match store.record_status(&r, "anthropic", "claude_code_statusline") {
+                            Ok(true) => {
+                                if let Some(cb) = &on_ingest {
+                                    cb();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("status report failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
+                        continue;
+                    }
+                    WriterMsg::AccountLabel { account_id, email, organization_id } => {
+                        match store.set_account_label(&account_id, email.as_deref(), organization_id.as_deref()) {
+                            Ok(true) => {
+                                if let Some(cb) = &on_ingest {
+                                    cb();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("account label failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
+                        continue;
+                    }
                     WriterMsg::SessionProject { session_id, project } => {
                         match store.set_session_project(&session_id, &project, "claude_hook") {
                             Ok(n) => {

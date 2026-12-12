@@ -57,6 +57,21 @@ All runs use synthetic fixtures/mocks. **No live provider call was made** (no ke
   workflow (needs signing secrets + a push to `main`), real auto-update install over 0.1.x.
 - Rounds B/C (CI) pending for this commit.
 
+## v0.1.4 (subscriptions, quotas, conversation names) — Round A (local Linux container, 2026-12-12)
+- `cargo test --workspace --release`: 81 passed, 0 failed. New: `plan::tests` (2: only documented fields kept, cwd/paths
+  dropped, bad values skipped not zeroed, ASCII status text), `plan_windows_per_subscription_with_names_and_reset` (two
+  subscriptions, unresolved session, de-duplication, value hidden after reset, names on live rows),
+  `statusline_reports_plan_windows_names_and_account_labels` (auth 401/403/400, e-mail label from telemetry, tokens inside the
+  window, names switch off), `statusline_added_refreshed_and_never_steals_users_own`, `statusline_scripts_post_to_loopback_with_token`.
+- **Real script run**: `statusline_relay_scripts_end_to_end` executed the generated `.sh` (sh + curl) and the generated `.ps1`
+  under PowerShell 7.4.6 (`GEEKNET_PWSH`) against a real collector on 127.0.0.1: status text printed, Hebrew conversation
+  name stored intact (UTF-8), and "app not running" printed when the collector is down.
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean. `npx tsc`: clean. `npx vitest run`: 14 passed (new
+  `plans.test.tsx`: two subscriptions, % left, countdown, reset → "לא ידוע" not 0%, empty state).
+- Browser preview screenshot (demo data, no console errors): Main Cashier with the new card and columns.
+- Not run: Windows PowerShell 5.1 on a real Windows PC (only pwsh 7 on Linux), a real Claude Code session with a Pro/Max
+  subscription (the owner's PC has no Claude Code CLI), Git Bash routing on Windows. Rounds B/C (CI) pending for this commit.
+
 ## Not run / open
 Install + upgrade + uninstall on a real Windows 11 PC; tray menu interaction on Windows; DPI 150% on Windows; keyboard-only and screen-reader pass;
 live connection checks; Chrome extension on live sites; update flow (not implemented); CPU/RAM idle/soak measurement; disk-full and sleep/wake tests.

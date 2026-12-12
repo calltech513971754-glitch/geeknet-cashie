@@ -220,13 +220,45 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_requests_session ON requests(session_id);
     "#,
+    // v4: subscription plan windows (5-hour / weekly / spend limit) and session names, as reported
+    // by Claude Code to its status line command; e-mail/organization labels of accounts from OTEL.
+    r#"
+    CREATE TABLE session_meta (
+        session_id TEXT PRIMARY KEY,
+        session_name TEXT,
+        model TEXT,
+        client_version TEXT,
+        source TEXT NOT NULL,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+    );
+    CREATE TABLE plan_limit_snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        window TEXT NOT NULL,
+        used_percentage REAL NOT NULL,
+        resets_at TEXT,
+        used_usd TEXT,
+        limit_usd TEXT,
+        observed_at TEXT NOT NULL,
+        source TEXT NOT NULL
+    );
+    CREATE INDEX idx_plan_limit_latest ON plan_limit_snapshots(session_id, window, observed_at);
+    CREATE TABLE account_labels (
+        account_id TEXT PRIMARY KEY,
+        email TEXT,
+        organization_id TEXT,
+        last_seen_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
     Utc::now().to_rfc3339()
 }
 
@@ -270,6 +302,12 @@ pub struct RequestRow {
     pub last_seen_at: String,
     pub observation_count: i64,
     pub demo: bool,
+    /// Conversation name reported by Claude Code's status line (None = not known).
+    #[serde(default)]
+    pub session_name: Option<String>,
+    /// Sign-in e-mail of the account, from Claude Code telemetry (None = not known).
+    #[serde(default)]
+    pub account_label: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -825,7 +863,10 @@ impl Store {
         let mut sql = String::from(
             "SELECT id,provider,provider_request_id,channel,machine,account_id,project,session_id,agent,model_requested,model_reported,model_displayed,status,
                     input_total,cache_read,cache_write,output_total,reasoning,cost_amount,cost_currency,cost_state,cost_source,match_certainty,destination_host,
-                    first_seen_at,last_seen_at,observation_count,demo,parent_agent FROM requests WHERE 1=1",
+                    first_seen_at,last_seen_at,observation_count,demo,parent_agent,
+                    (SELECT session_name FROM session_meta m WHERE m.session_id = requests.session_id),
+                    (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id)
+               FROM requests WHERE 1=1",
         );
         let mut args: Vec<String> = vec![];
         let mut push = |cond: &str, v: &Option<String>| {
@@ -872,6 +913,8 @@ impl Store {
                 observation_count: r.get(26)?,
                 demo: r.get::<_, i64>(27)? != 0,
                 parent_agent: r.get(28)?,
+                session_name: r.get(29)?,
+                account_label: r.get(30)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -1349,6 +1392,8 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM observations WHERE request_id IN (SELECT id FROM requests WHERE first_seen_at < ?1)", [cutoff_rfc3339])?;
         let n = tx.execute("DELETE FROM requests WHERE first_seen_at < ?1", [cutoff_rfc3339])?;
+        tx.execute("DELETE FROM plan_limit_snapshots WHERE observed_at < ?1", [cutoff_rfc3339])?;
+        tx.execute("DELETE FROM session_meta WHERE last_seen_at < ?1", [cutoff_rfc3339])?;
         tx.commit()?;
         self.audit("user", "purge", cutoff_rfc3339, "ok", Some(&n.to_string()))?;
         Ok(n)

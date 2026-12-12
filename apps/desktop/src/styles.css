@@ -167,3 +167,9 @@ dl.kv dd { margin: 0; }
 .siren-icon { animation: siren-blink 0.6s steps(2, start) infinite; }
 @keyframes siren-blink { to { visibility: hidden; } }
 .guide-steps { margin: 0; padding-inline-start: 22px; line-height: 1.8; }
+
+/* subscription plans */
+.plans { display: flex; flex-direction: column; gap: 12px; }
+.plan-account { border: 1px solid #ece9f7; border-radius: 14px; padding: 10px 12px; background: rgba(255,255,255,.6); }
+.plan-window + .plan-window { margin-top: 8px; }
+.muted { color: var(--muted); }
