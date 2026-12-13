@@ -69,7 +69,7 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
             <table>
               <thead><tr><th>שם</th><th>פרויקט</th><th>PID</th><th>מצב</th><th>עודכן</th><th>פעולה</th></tr></thead>
               <tbody>
-                {runs.map((r) => (
+                {[...runs].sort((a, b) => Number(b.state === "running") - Number(a.state === "running")).map((r) => (
                   <tr key={r.id}>
                     <td>{r.label}<div className="hint ltr">{r.command}</div></td>
                     <td>{r.project ?? "—"}</td>

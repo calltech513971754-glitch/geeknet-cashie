@@ -119,9 +119,9 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .activity .conv-name { font-weight: 600; }
 .activity .conv .hint { font-size: 12px; }
 [dir="rtl"] .activity td.ltr, [dir="rtl"] .activity .conv .hint { text-align: right; }
-.c-time { width: 54px; } .c-tok { width: 72px; } .c-model { width: 24%; } .c-proj { width: 15%; } .c-state { width: 92px; } .c-act { width: 98px; }
+.c-time { width: 64px; } .c-tok { width: 72px; } .c-model { width: 24%; } .c-proj { width: 15%; } .c-state { width: 92px; } .c-act { width: 98px; }
 @container (max-width: 640px) { .c-proj, .c-state { display: none; } }
-@container (max-width: 460px) { .c-time { width: 48px; } .c-tok { width: 60px; } .c-model { width: 96px; } .c-act { width: 78px; } .activity tbody td, .activity thead th { padding: 0 5px; } .activity .btn { padding: 3px 7px !important; font-size: 12px !important; } }
+@container (max-width: 460px) { .c-time { width: 54px; } .c-tok { width: 60px; } .c-model { width: 96px; } .c-act { width: 78px; } .activity tbody td, .activity thead th { padding: 0 5px; } .activity .btn { padding: 3px 7px !important; font-size: 12px !important; } }
 .providers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .provider { display: flex; align-items: center; gap: 8px; text-align: start; }
 .provider > svg { flex: none; }

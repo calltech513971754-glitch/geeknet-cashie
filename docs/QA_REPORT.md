@@ -131,3 +131,11 @@ No open blocking failure in the implemented scope.
   list frames (activity table, runs, alerts, quota panel with two demo subscriptions) scroll inside themselves.
 - `tsc` clean, `vitest` 22/22. Rust unchanged since the last full run (98 passed).
 - NOT run: WebView2 on Windows, real data volumes. Round C pending on the owner's PC.
+
+### Update: paged Main Cashier (932c522 + follow-up)
+- Main Cashier now pages quotas and activity instead of scrolling inside cards (Home side tabs and alert banner removed; newest alert is the note on the alerts figure).
+- `tsc` clean, `vitest` 24/24. Rust unchanged since the last full run (98 passed).
+- Browser preview, demo data: no page overflow on all 11 screens at 1366x768 and 1024x680. Inner list scrolling remains only at 1024x680 on Agents (runs table, running agents now listed first), Budgets (3 px) and Alerts (list).
+- Main Cashier at 1024/1366/1920: time column not cut, stop buttons inside the card. The preview-only "browser preview" pill makes the header 1102 px wide; without it the page fits 1024.
+- The PC session measured 5 window sizes with a mocked backend (normal data after the last CSS trim; banner/empty/long-list scenarios before it). Capability map measured for the default provider only.
+- NOT run: WebView2 / the installed app.
