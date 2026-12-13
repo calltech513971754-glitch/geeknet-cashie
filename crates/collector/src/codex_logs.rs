@@ -92,7 +92,7 @@ fn parse_rate_limits(rl: &Value, line_time: Option<&str>) -> Vec<WindowReport> {
                 Some(t.with_timezone(&chrono::Utc) + chrono::Duration::seconds(secs))
             })
             .map(|d| d.to_rfc3339());
-        out.push(WindowReport { window: window_name(minutes, fallback, limit_id), used_percentage: pct, resets_at, used_usd: None, limit_usd: None });
+        out.push(WindowReport { window: window_name(minutes, fallback, limit_id), used_percentage: pct, resets_at, used_usd: None, limit_usd: None, observed_at: line_time.map(Into::into) });
     }
     out
 }
@@ -403,5 +403,29 @@ mod tests {
             let all: Vec<_> = plans.iter().flat_map(|p| p.windows.iter()).filter(|w| w.window == "five_hour").map(|w| w.used_percentage).collect();
             assert_eq!(all, vec![Some(40.0)]);
         }
+    }
+
+    /// A later per-model line must not make an earlier main-quota line look newer than it is.
+    #[test]
+    fn each_window_keeps_its_own_time() {
+        let d = tempfile::tempdir().unwrap();
+        let store = geeknet_core::store::Store::open(&d.path().join("t.sqlite")).unwrap();
+        let now = chrono::Utc::now();
+        let reset = now.timestamp() + 3600;
+        let ts = |mins_ago: i64| (now - chrono::Duration::minutes(mins_ago)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let meta = |id: &str| format!("{{\"timestamp\":\"{}\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"creator_account_id\":\"acct-9\",\"model_provider\":\"openai\"}}}}\n", ts(200));
+        let line = |mins_ago: i64, limit: &str, pct: f64| {
+            format!("{{\"timestamp\":\"{}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null,\"rate_limits\":{{\"limit_id\":\"{limit}\",\"primary\":{{\"used_percent\":{pct},\"window_minutes\":300,\"resets_at\":{reset}}}}}}}}}\n", ts(mins_ago))
+        };
+        let a = meta("A") + &line(120, "codex", 10.0) + &line(5, "mini", 77.0);
+        let b = meta("B") + &line(60, "codex", 40.0);
+        for text in [&b, &a] {
+            let out = process_lines(text, &mut FileState::default(), "PC", true);
+            store.record_status(&out.status.unwrap(), "openai", SOURCE).unwrap();
+        }
+        let plans = store.plan_usage(now).unwrap();
+        let w: Vec<_> = plans.iter().flat_map(|p| p.windows.iter()).map(|w| (w.window.clone(), w.used_percentage)).collect();
+        assert!(w.contains(&("five_hour".to_string(), Some(40.0))), "{w:?}");
+        assert!(w.contains(&("five_hour:mini".to_string(), Some(77.0))), "{w:?}");
     }
 }

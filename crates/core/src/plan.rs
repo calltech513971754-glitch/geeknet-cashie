@@ -27,6 +27,9 @@ pub struct WindowReport {
     pub resets_at: Option<String>,
     pub used_usd: Option<String>,
     pub limit_usd: Option<String>,
+    /// When the tool reported this window (RFC 3339). None = the report's time.
+    #[serde(default)]
+    pub observed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,6 +88,7 @@ pub fn parse_statusline(v: &Value, keep_name: bool) -> Option<StatusReport> {
                 resets_at: epoch_to_rfc3339(w.get("resets_at")),
                 used_usd: money_str(w.get("used_usd")),
                 limit_usd: money_str(w.get("limit_usd")),
+                observed_at: None,
             });
         }
     }
@@ -183,13 +187,10 @@ impl Store {
         }
         let t = now();
         // Reports read from a tool's files carry their own time; an old report must not look fresh.
-        let seen = r
-            .observed_at
-            .as_deref()
-            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
-            .map(|d| d.with_timezone(&Utc).to_rfc3339())
-            .filter(|s| s.as_str() <= t.as_str())
-            .unwrap_or_else(|| t.clone());
+        let at = |o: Option<&str>| -> Option<String> {
+            o.and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc).to_rfc3339()).filter(|s| s.as_str() <= t.as_str())
+        };
+        let report_seen = at(r.observed_at.as_deref()).unwrap_or_else(|| t.clone());
         let before: Option<(Option<String>, Option<String>)> = self
             .conn
             .query_row("SELECT session_name, model FROM session_meta WHERE session_id=?1", [&r.session_id], |x| Ok((x.get(0)?, x.get(1)?)))
@@ -205,6 +206,7 @@ impl Store {
             params![r.session_id, r.session_name, r.model, r.client_version, source, t],
         )?;
         for w in &r.windows {
+            let seen = at(w.observed_at.as_deref()).unwrap_or_else(|| report_seen.clone());
             let last: Option<(f64, Option<String>, Option<String>, Option<String>)> = self
                 .conn
                 .query_row(

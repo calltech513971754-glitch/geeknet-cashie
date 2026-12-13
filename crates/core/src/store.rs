@@ -252,6 +252,11 @@ const MIGRATIONS: &[&str] = &[
         last_seen_at TEXT NOT NULL
     );
     "#,
+    // Codex quota rows written by 0.1.9 carried the import time instead of the report time;
+    // the scanner rebuilds them from Codex's files (last 8 days) with the right time.
+    r#"
+    DELETE FROM plan_limit_snapshots WHERE source = 'codex_session_log';
+    "#,
 ];
 
 pub struct Store {
@@ -492,6 +497,16 @@ impl Store {
         let mut st = self.conn.prepare("SELECT source, COUNT(*), MAX(received_at) FROM observations GROUP BY source")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
         Ok(rows)
+    }
+
+    /// True when Codex's own telemetry already reported requests of this session (then the same
+    /// calls read from its session file would count twice).
+    pub fn session_has_source(&self, session_id: &str, source: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row("SELECT 1 FROM observations o JOIN requests r ON r.id = o.request_id WHERE o.source = ?1 AND r.session_id = ?2 LIMIT 1", params![source, session_id], |_| Ok(()))
+            .optional()?
+            .is_some())
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {

@@ -312,6 +312,11 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         continue;
                     }
                 };
+                // Codex session file lines of a session that Codex telemetry already reported: skip (no double count).
+                if o.source == codex_logs::SOURCE && o.session_id.as_deref().is_some_and(|s| store.session_has_source(s, "codex_otel").unwrap_or(false)) {
+                    stats.duplicates.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
                 match store.ingest(&o) {
                     Ok(geeknet_core::store::IngestOutcome::Duplicate) => {
                         stats.duplicates.fetch_add(1, Ordering::Relaxed);
