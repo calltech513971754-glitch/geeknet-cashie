@@ -1,6 +1,11 @@
 //! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
 
 mod billing;
+mod browser_ext;
+
+pub fn native_host_main(origin: &str) -> i32 {
+    browser_ext::native_host_main(origin)
+}
 mod claude_usage;
 mod demo;
 mod env_probe;
@@ -864,6 +869,13 @@ fn set_claude_usage_auto(state: State<AppState>, on: bool) -> CmdResult<()> {
 /// `counted` (data arrived), `waiting` (connected, nothing arrived yet), `not_connected`.
 /// Nothing is assumed: "counted" only when observations from that tool are stored.
 #[tauri::command]
+fn browser_extension_setup(state: State<AppState>) -> CmdResult<Value> {
+    let r = browser_ext::setup()?;
+    state.store(|s| s.audit("user", "browser_extension_setup", r["folder"].as_str().unwrap_or(""), "ok", Some(&r["registered"].to_string())))?;
+    Ok(r)
+}
+
+#[tauri::command]
 fn tool_status(state: State<AppState>) -> CmdResult<Value> {
     let c = state.collector.lock().map_err(err)?.clone();
     let token = state.collector_token.lock().map_err(err)?.clone();
@@ -903,6 +915,7 @@ fn tool_status(state: State<AppState>) -> CmdResult<Value> {
         entry("codex", codex_ok, &[codex_logs::SOURCE, "codex_otel"]),
         entry("gemini_cli", gemini_ok, &["gemini_cli_otel"]),
         entry("gateway", state.gateway.lock().map_err(err)?.running, &["gateway"]),
+        entry("browser", browser_ext::installed(), &["chrome_ext", "chrome_ext_message"]),
     ]))
 }
 
@@ -1188,6 +1201,7 @@ pub fn run() {
             loop_decision,
             focus_main_window,
             open_mini_window,
+            browser_extension_setup,
             set_kill_switch,
             claude_telemetry_plan,
             claude_telemetry_apply,

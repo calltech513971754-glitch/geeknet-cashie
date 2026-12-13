@@ -35,6 +35,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [days, setDays] = useState("180");
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [names, setNames] = useState<boolean | null>(null);
+  const [extFolder, setExtFolder] = useState<string | null>(null);
   const [loop, setLoop] = useState<LoopSettings>(loadLoopSettings);
   const setL = (p: Partial<LoopSettings>) => { const n = { ...loop, ...p }; setLoop(n); saveLoopSettings(n); };
   const num = (v: string) => (/^\d+$/.test(v) ? Number(v) : 0);
@@ -86,7 +87,8 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           <dt>סטטיסטיקה</dt><dd className="ltr">{info?.gateway_stats ? Object.entries(info.gateway_stats).map(([k, v]) => `${k}=${v}`).join(" · ") : "—"}</dd>
         </dl>
       </Card>}
-      {tab === "connect" && <Card title="Claude Code — טלמטריה רשמית" extra={<div className="row"><ToolBadge s={status("claude_code")} /><More title="Claude Code — טלמטריה רשמית">{plan && <p>קובץ ההגדרות: <span className="ltr">{plan.path}</span></p>}<p>נכתבים רק בלוק env, hook של SessionStart (לזיהוי תיקיית הפרויקט) ושורת סטטוס (statusLine) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). שורת הסטטוס מריצה סקריפט קטן שנכתב ליד הקובץ ושולח ל־collector המקומי רק את אחוז הניצול של המנוי, מועד האיפוס, שם השיחה והמודל, ומציגה אותם בתחתית Claude Code. תוכן prompts נשאר כבוי.</p><p>הפעל מחדש את Claude Code לאחר השינוי.</p></More></div>}>
+      {tab === "connect" && <div className="settings-pair">
+      <Card title="Claude Code — טלמטריה רשמית" extra={<div className="row"><ToolBadge s={status("claude_code")} /><More title="Claude Code — טלמטריה רשמית">{plan && <p>קובץ ההגדרות: <span className="ltr">{plan.path}</span></p>}<p>נכתבים רק בלוק env, hook של SessionStart (לזיהוי תיקיית הפרויקט) ושורת סטטוס (statusLine) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). שורת הסטטוס מריצה סקריפט קטן שנכתב ליד הקובץ ושולח ל־collector המקומי רק את אחוז הניצול של המנוי, מועד האיפוס, שם השיחה והמודל, ומציגה אותם בתחתית Claude Code. תוכן prompts נשאר כבוי.</p><p>הפעל מחדש את Claude Code לאחר השינוי.</p></More></div>}>
         {plan ? (
           <>
             {plan.conflicts.length > 0 ? (
@@ -105,7 +107,24 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
             )}
           </>
         ) : planErr ? <div className="err">לא ניתן לקרוא את הגדרות Claude Code: {planErr}</div> : <p className="hint">{info?.preview ? "זמין באפליקציה בלבד" : "טוען..."}</p>}
-      </Card>}
+      </Card>
+      <Card title="אתרי AI בדפדפן" extra={<div className="row"><ToolBadge s={status("browser")} /><More title="תוסף דפדפן">
+        <p>באתרים של Gemini, Grok, ChatGPT ו־Claude (Chrome או Edge) אף ספק לא מדווח כמה טוקנים נוצלו. התוסף סופר כל הודעה שאתה שולח כבקשה אחת, עם שם המודל שמוצג באתר. הטוקנים נשארים "לא ידוע". התוסף לא קורא את תוכן השיחה, עוגיות או סיסמאות.</p>
+        <p>Chrome לא מאפשר לאפליקציה להתקין תוסף לבד. אחרי "התקן": פתח <span className="ltr">chrome://extensions</span> (או <span className="ltr">edge://extensions</span>), הפעל "מצב מפתח", לחץ "טען פריט לא ארוז" ובחר את התיקייה שמוצגת כאן. פעם אחת בלבד.</p>
+        <p>לא נספרים: Gemini שבתוך Chrome (חלונית הצד), אפליקציות שולחן העבודה והטלפון. נבדק בבדיקות אוטומטיות, עדיין לא מול האתרים עצמם.</p>
+      </More></div>}>
+        {extFolder ? (
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <span>שלב אחרון בדפדפן: טען את התיקייה</span>
+            <code className="ltr" style={{ userSelect: "all" }}>{extFolder}</code>
+            <button className="btn" onClick={() => navigator.clipboard?.writeText(extFolder).then(() => setMsg("הנתיב הועתק"), () => {})}>העתק נתיב</button>
+          </div>
+        ) : <div>Gemini, Grok, ChatGPT ו־Claude באתר: סופר הודעות (טוקנים: אין מקור).</div>}
+        <div className="row" style={{ marginTop: 8 }}>
+          <button className="btn primary" disabled={info?.preview} onClick={() => run(async () => { const r = await api.browserExtensionSetup(); setExtFolder(r.folder); return r; }, (r) => { const x = r as { registered: string[] }; return `התוסף הוכן${x.registered.length ? ` ונרשם ל־${x.registered.join(" ו־")}` : ""}. עכשיו טען את התיקייה בדפדפן (פרטים ב־"מידע נוסף").`; })}>התקן</button>
+        </div>
+      </Card>
+      </div>}
       {tab === "data" && <Card title="שמות שיחות">
         <label className="row" style={{ gap: 8 }}>
           <input type="checkbox" checked={names ?? true} disabled={names == null} onChange={(e) => run(async () => { await api.setSessionNames(e.target.checked); setNames(e.target.checked); }, () => e.target.checked ? "שמות שיחות יישמרו ויוצגו" : "שמות שיחות חדשים לא יישמרו")} />
@@ -139,6 +158,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
         ) : geminiErr ? <div className="err">{geminiErr}</div> : <p className="hint">זמין באפליקציה בלבד</p>}
       </Card>
       </div>}
+
       {tab === "alerts" && <Card title="התראת לולאה (סוכן ששורף טוקנים)">
         <div className="form">
           <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.enabled} onChange={(e) => setL({ enabled: e.target.checked })} /> התראה פעילה</label>

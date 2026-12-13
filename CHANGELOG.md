@@ -1,7 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased] - 2026-12-12
+## [Unreleased] - 2026-12-13
+### Added
+- Gemini, Grok, ChatGPT and Claude websites are counted on Windows (Chrome / Edge): every message you send is one request with the
+  model shown; tokens stay "unknown" (these sites publish none). One-click setup in Settings → חיבור כלים → "אתרי AI בדפדפן";
+  the browser then needs the folder loaded once. The extension now ships inside the app, and the app itself is its native host.
+- Home: the Gemini and Grok cards point to the browser setup when nothing was counted.
+
 ### Changed
 - Main Cashier redesigned to fit the window with no scrolling (checked from 1024x680 up): subscriptions and quotas first, one line
   per quota (label, bar, percent, reset); five small numbers of the day that open the screen behind them, including the monthly

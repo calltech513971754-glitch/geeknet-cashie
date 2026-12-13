@@ -179,13 +179,14 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
           const ps = sum?.by_provider.find((x) => x.provider === p);
           const n = ps?.requests ?? 0;
           const keyOk = accounts.some((a) => a.provider === p && a.status === "connected");
-          const hint = n > 0 ? "" : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
+          const web = p === "google" || p === "xai";
+          const hint = n > 0 ? "" : web ? `באתר של ${providerName[p]} הספק לא מדווח טוקנים. לספירת הודעות: הגדרות ← חיבור כלים ← אתרי AI בדפדפן` : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
           return (
             <button key={p} className="card provider" onClick={() => go(n > 0 ? "accounts" : "settings")} title={hint || "לחשבונות"}>
               <ProviderGlyph p={p} size={22} />
               <span className="provider-text">
                 <strong>{providerName[p]}</strong>
-                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
+                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
               </span>
               <span className={`dot-state ${n > 0 ? "ok" : keyOk ? "warn" : ""}`} aria-hidden />
               <strong className="ltr">{n > 0 ? money(ps?.cost_known ?? null) : ""}</strong>
