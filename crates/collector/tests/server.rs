@@ -247,14 +247,14 @@ async fn browser_message_reaches_collector_once_with_unknown_tokens() {
         let r = tokio::task::spawn_blocking(move || geeknet_collector::native::handle_message(&m, Some("tok-ext"), "PC", port)).await.unwrap();
         assert_eq!(r["ok"], true, "{r}");
     }
-    let mut rows = vec![];
-    for _ in 0..100 {
-        rows = Store::open(&db).unwrap().list_requests(&Filter::default()).unwrap();
-        if !rows.is_empty() && h.stats.duplicates.load(Ordering::Relaxed) >= 1 {
+    // open the database only after the writer thread has created it (no race with its migration)
+    for _ in 0..200 {
+        if h.stats.accepted.load(Ordering::Relaxed) >= 1 && h.stats.duplicates.load(Ordering::Relaxed) >= 1 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
+    let rows = Store::open(&db).unwrap().list_requests(&Filter::default()).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].provider.as_deref(), Some("xai"));
     assert_eq!(rows[0].model_displayed.as_deref(), Some("Grok 4"));
