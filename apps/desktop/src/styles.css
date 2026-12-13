@@ -283,3 +283,8 @@ dl.kv dd { margin: 0; }
   .bottombar button.home { padding: 10px 18px; }
 }
 @media (max-width: 1500px) { .home .banner .sub { display: none; } }
+
+.cap-list { display: flex; flex-direction: column; gap: 4px; }
+.cap-row { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 10px; align-items: center; padding: 4px 10px; border: 1px solid #ece9f7; border-radius: 12px; background: rgba(255,255,255,.6); }
+.cap-badges { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.cap-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

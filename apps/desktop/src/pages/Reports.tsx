@@ -7,6 +7,7 @@ import { providerName } from "../i18n";
 import type { AuditRow, BillingRow } from "../types";
 import { money } from "../format";
 
+const short: Record<CapStatus, string> = { tested: "נבדק", fixture: "דוגמה", unverified: "לא אומת", planned: "מתוכנן", unsupported: "לא נתמך" };
 const cls: Record<CapStatus, string> = { tested: "ok", fixture: "warn", unverified: "warn", planned: "muted", unsupported: "bad" };
 const cols: [keyof (typeof capabilities)[0], string][] = [["measure", "מדידה"], ["actualModel", "מודל בפועל"], ["billing", "עלות"], ["subscription", "מנוי"], ["history", "היסטוריה"], ["destination", "יעד חיבור"], ["stop", "עצירה"], ["hardBudget", "תקציב קשיח"]];
 
@@ -15,6 +16,7 @@ export function Reports() {
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [billing, setBilling] = useState<BillingRow[]>([]);
   const [tab, setTab] = useState<"export" | "billing" | "caps" | "audit">("export");
+  const [capProvider, setCapProvider] = useState<string>("anthropic");
   useEffect(() => { api.auditLog().then(setAudit).catch(() => {}); api.billingOverview(31).then(setBilling).catch(() => {}); }, []);
   return (
     <>
@@ -56,18 +58,26 @@ export function Reports() {
         )}
         <p className="hint">הפרש חיובי הוא בדרך כלל פעילות שלא עברה דרך המערכת (למשל מחשב אחר או כלי לא מנוטר). דוח הספק מתעדכן באיחור של עד כמה שעות.</p>
       </Card>}
-      {tab === "caps" && <Card className="fill" title={<>מפת יכולות (לפי בדיקה, לא לפי כוונה) <small>· הסבר מלא: עמוד עם העכבר על שורה</small></>}>
-        <div className="table-wrap" style={{ maxHeight: 460 }}>
-          <table>
-            <thead><tr><th>ספק / ערוץ</th>{cols.map(([, l]) => <th key={l}>{l}</th>)}</tr></thead>
-            <tbody>{capabilities.map((c) => (
-              <tr key={c.provider + c.channel} title={c.note}>
-                <td><strong>{providerName[c.provider]}</strong><div className="hint">{c.channel}</div></td>
-                {cols.map(([k]) => { const v = c[k] as CapStatus; return <td key={k}><span className={`badge nodot ${cls[v]}`} style={{ fontSize: 11 }}>{capLabel[v]}</span></td>; })}
-              </tr>
-            ))}</tbody>
-          </table>
+      {tab === "caps" && <Card className="fill" title={<>מפת יכולות (לפי בדיקה, לא לפי כוונה)</>}
+        extra={<div className="seg" role="tablist" aria-label="ספק">
+          {[...new Set(capabilities.map((c) => c.provider))].map((p) => (
+            <button key={p} role="tab" aria-selected={capProvider === p} className={`seg-btn ${capProvider === p ? "active" : ""}`} style={{ padding: "0 14px" }} onClick={() => setCapProvider(p)}>{providerName[p] ?? p}</button>
+          ))}
+        </div>}>
+        <div className="cap-list">
+          {capabilities.filter((c) => c.provider === capProvider).map((c) => (
+            <div key={c.provider + c.channel} className="cap-row" title={c.note}>
+              <strong>{c.channel}</strong>
+              <div className="cap-badges">
+                {cols.map(([k, l]) => { const v = c[k] as CapStatus; return <span key={k} className="cap-item"><span className="hint" style={{ margin: 0 }}>{l}</span> <span className={`badge nodot ${cls[v]}`} style={{ fontSize: 11 }} title={capLabel[v]}>{short[v]}</span></span>; })}
+              </div>
+            </div>
+          ))}
         </div>
+        <p className="hint" style={{ marginBottom: 0 }}>
+          {(Object.keys(short) as CapStatus[]).map((k) => <span key={k} style={{ marginInlineEnd: 12 }}><span className={`badge nodot ${cls[k]}`} style={{ fontSize: 11 }}>{short[k]}</span> = {capLabel[k]}</span>)}
+          · הסבר לכל שורה: עמוד עליה עם העכבר.
+        </p>
       </Card>}
       {tab === "audit" && <Card className="fill" title="יומן ביקורת">
         <div className="table-wrap">
