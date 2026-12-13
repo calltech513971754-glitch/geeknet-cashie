@@ -59,11 +59,13 @@ export function byModelText(w: PlanWindow): string | null {
 function WindowRow({ w, now, tool, compact }: { w: PlanWindow; now: number; tool: string; compact: boolean }) {
   const pct = w.used_percentage;
   const tone = pct == null ? undefined : pct >= 90 ? "#e11d48" : pct >= 70 ? "#f59e0b" : "#14b8a6";
+  // 0% and no reset time: the provider reports that no window is running (it starts with the next request)
+  const idle = !w.resets_at && pct === 0;
   const reset = w.resets_at
     ? w.reset_since_report
       ? `התאפס ${when(w.resets_at)} · ממתין לנתון חדש מ־${tool}`
       : `איפוס ${when(w.resets_at)}`
-    : "מועד האיפוס לא ידוע";
+    : idle ? "אין חלון פעיל כרגע" : "מועד האיפוס לא ידוע";
   const more = [
     w.resets_at && !w.reset_since_report ? untilText(w.resets_at, now) : null,
     pct != null ? `נותרו ${Math.round(w.remaining_percentage ?? 0)}%` : null,
@@ -77,7 +79,7 @@ function WindowRow({ w, now, tool, compact }: { w: PlanWindow; now: number; tool
         <span className="plan-label">{windowLabel(w.window, true)}</span>
         <span className="progress"><span style={{ width: `${Math.min(100, pct ?? 0)}%`, background: tone }} /></span>
         {pct == null ? <span className="muted plan-pct">לא ידוע</span> : <strong className="ltr plan-pct" style={{ color: pct >= 90 ? tone : undefined }}>{Math.round(pct)}%</strong>}
-        <span className="plan-reset">{compact ? (w.resets_at ? (w.reset_since_report ? "התאפס" : when(w.resets_at)) : "לא ידוע") : reset}</span>
+        <span className="plan-reset">{compact ? (w.resets_at ? (w.reset_since_report ? "התאפס" : when(w.resets_at)) : idle ? "לא פעיל" : "לא ידוע") : reset}</span>
       </div>
       {!compact && more && <div className="hint plan-more">{more}</div>}
     </div>
