@@ -804,7 +804,7 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
         let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
         Ok(match claude_usage::check(exe.as_deref(), &cwd) {
             claude_usage::Outcome::Report { windows, email } => {
-                let sid = format!("{}default", geeknet_core::plan::USAGE_SESSION_PREFIX);
+                let sid = geeknet_core::plan::usage_session_id(email.as_deref());
                 if let Some(e) = &email {
                     store.set_session_email(&sid, e).map_err(err)?;
                 }

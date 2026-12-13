@@ -3,6 +3,10 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-12
 ### Fixed
+- Claude `/usage` check: the reset time is rounded to the nearest minute (Claude reports 09:09:59 on one call and 09:10:00 on
+  the next, which looked like a change every 10 minutes and showed 11:09 instead of 11:10); the user's hooks and MCP servers
+  are never started by a check (settings file + `--strict-mcp-config`, also for npm installs); quota reports are kept per
+  sign-in, so switching to a second subscription cannot show the first one's percent.
 - Codex quota: a report now keeps the time Codex wrote it, so with several Codex conversations in the last week the newest
   report is shown (before, the last file scanned won and an old percent could appear after starting the app). A 5-hour-only
   report no longer hides the weekly window. Codex tokens are read from the session files unless Codex telemetry points at

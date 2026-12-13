@@ -24,17 +24,26 @@ pub const SETTING_BLOCKED: &str = "claude_usage_blocked";
 pub const SETTING_EXE: &str = "claude_exe_path";
 pub const SOURCE: &str = "claude_usage_command";
 
-/// The exact arguments. `/usage` must stay a single untouched argument.
-pub fn usage_args(with_settings: bool) -> Vec<&'static str> {
-    let mut a = vec!["-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence"];
-    if with_settings {
-        a.extend(["--settings", r#"{"disableAllHooks":true}"#]);
+/// File with `{"disableAllHooks":true}` passed to `--settings`, so a check never runs the user's
+/// hooks (a file works for `claude.exe` and for an npm `claude.cmd` alike; inline JSON does not
+/// survive batch-file quoting).
+pub fn write_settings_file(dir: &Path) -> std::io::Result<PathBuf> {
+    let p = dir.join("claude-usage-settings.json");
+    let want = r#"{"disableAllHooks":true}"#;
+    if std::fs::read_to_string(&p).ok().as_deref() != Some(want) {
+        std::fs::write(&p, want)?;
     }
-    a
+    Ok(p)
 }
 
-fn is_batch(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+/// The exact arguments (tested on Claude Code 2.1.345: report returned, zero cost, zero turns).
+/// `/usage` must stay a single untouched argument. `--strict-mcp-config` with no config keeps the
+/// user's MCP servers from starting on every check.
+pub fn usage_args(settings_file: &Path) -> Vec<String> {
+    let mut a: Vec<String> = ["-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--settings"].iter().map(|s| s.to_string()).collect();
+    a.push(settings_file.to_string_lossy().into_owned());
+    a.push("--strict-mcp-config".into());
+    a
 }
 
 fn newest(paths: Vec<PathBuf>) -> Option<PathBuf> {
@@ -86,7 +95,7 @@ pub fn find_claude(configured: Option<&str>) -> Option<PathBuf> {
 }
 
 /// Run a program directly (no shell), capture stdout, kill it after `timeout`.
-pub fn run_capture(exe: &Path, args: &[&str], cwd: &Path, timeout: Duration) -> Result<String, String> {
+pub fn run_capture<S: AsRef<std::ffi::OsStr>>(exe: &Path, args: &[S], cwd: &Path, timeout: Duration) -> Result<String, String> {
     let mut c = Command::new(exe);
     c.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
@@ -142,7 +151,11 @@ pub fn check(configured_exe: Option<&str>, cwd: &Path) -> Outcome {
     if let Some((false, _)) = auth {
         return Outcome::LoginNeeded;
     }
-    let out = match run_capture(&exe, &usage_args(!is_batch(&exe)), cwd, Duration::from_secs(90)) {
+    let settings = match write_settings_file(cwd) {
+        Ok(p) => p,
+        Err(e) => return Outcome::Failed(e.to_string()),
+    };
+    let out = match run_capture(&exe, &usage_args(&settings), cwd, Duration::from_secs(90)) {
         Ok(o) => o,
         Err(e) => return Outcome::Failed(e),
     };
@@ -160,10 +173,14 @@ mod tests {
 
     #[test]
     fn usage_is_one_plain_argument() {
-        let a = usage_args(true);
+        let d = tempfile::tempdir().unwrap();
+        let f = write_settings_file(d.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), r#"{"disableAllHooks":true}"#);
+        let a = usage_args(&f);
         assert_eq!(&a[..2], &["-p", "/usage"]);
-        assert!(a.contains(&r#"{"disableAllHooks":true}"#));
-        assert!(!usage_args(false).contains(&"--settings"));
+        let i = a.iter().position(|x| x == "--settings").unwrap();
+        assert_eq!(a[i + 1], f.to_string_lossy());
+        assert_eq!(a.last().map(String::as_str), Some("--strict-mcp-config"));
     }
 
     #[test]
@@ -194,7 +211,7 @@ mod tests {
         };
         let ok = r#"{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"weekly_scoped","percent":2,"resets_at":"2026-12-19T09:59:59.6+00:00","scope":{"model":{"display_name":"Fable"}}}]}}}
 {"type":"result","is_error":false,"total_cost_usd":0,"num_turns":0}"#;
-        script(&format!("if [ \"$1\" = auth ]; then echo '{{\"loggedIn\":true,\"email\":\"a@b.co\"}}'; exit 0; fi\n[ \"$2\" = /usage ] || exit 3\ncat <<'X'\n{ok}\nX"));
+        script(&format!("if [ \"$1\" = auth ]; then echo '{{\"loggedIn\":true,\"email\":\"a@b.co\"}}'; exit 0; fi\n[ \"$2\" = /usage ] || exit 3\ngrep -q disableAllHooks \"$8\" || exit 4\n[ \"$9\" = --strict-mcp-config ] || exit 5\ncat <<'X'\n{ok}\nX"));
         let p = exe.to_string_lossy().into_owned();
         match check(Some(&p), d.path()) {
             Outcome::Report { windows, email } => {

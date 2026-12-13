@@ -133,9 +133,19 @@ pub enum UsageRun {
 
 fn minute(iso: &str) -> Option<String> {
     use chrono::Timelike;
-    let d = DateTime::parse_from_rfc3339(iso).ok()?.with_timezone(&Utc);
-    // sub-second jitter between calls must not look like a new reset time
+    // Claude reports e.g. 09:09:59.6 on one call and 09:10:00.1 on the next: round to the NEAREST
+    // minute so the same reset time does not look like a change.
+    let d = DateTime::parse_from_rfc3339(iso).ok()?.with_timezone(&Utc) + Duration::seconds(30);
     Some(d.with_second(0)?.with_nanosecond(0)?.to_rfc3339())
+}
+
+/// Stable local id for the quota reports of one sign-in (no e-mail inside the id).
+pub fn usage_session_id(email: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+    match email.map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()) {
+        Some(e) => format!("{USAGE_SESSION_PREFIX}{}", &hex::encode(Sha256::digest(e.as_bytes()))[..16]),
+        None => format!("{USAGE_SESSION_PREFIX}default"),
+    }
 }
 
 /// Read the stream-json lines of a `/usage` run. Only `usage_report.rate_limits.limits` and the
@@ -519,11 +529,18 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                ("five_hour", 5.0, Some("2026-12-13T09:09:00+00:00")),
-                ("seven_day", 2.0, Some("2026-12-19T09:59:00+00:00")),
-                ("seven_day:Fable", 2.0, Some("2026-12-19T09:59:00+00:00")),
+                ("five_hour", 5.0, Some("2026-12-13T09:10:00+00:00")),
+                ("seven_day", 2.0, Some("2026-12-19T10:00:00+00:00")),
+                ("seven_day:Fable", 2.0, Some("2026-12-19T10:00:00+00:00")),
             ]
         );
+        // two real values of the same reset, seen on consecutive calls
+        assert_eq!(minute("2026-12-13T09:09:59.617565+00:00"), minute("2026-12-13T09:10:00.116607+00:00"));
+        // one id per sign-in, without the e-mail in it
+        assert_eq!(usage_session_id(Some(" Owner@Example.com ")), usage_session_id(Some("owner@example.com")));
+        assert_ne!(usage_session_id(Some("a@b.co")), usage_session_id(Some("c@d.co")));
+        assert!(!usage_session_id(Some("a@b.co")).contains('@'));
+        assert_eq!(usage_session_id(None), "claude-usage:default");
         // not logged in (real output of the same version): result says "success" but is_error
         let nl = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Not logged in · Please run /login"}]},"error":"authentication_failed","is_api_error_message":true}
 {"type":"result","subtype":"success","is_error":true,"total_cost_usd":0,"num_turns":0}"#;
