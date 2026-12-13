@@ -65,3 +65,13 @@ Research by the owner's PC session (docs read, nothing executed unless stated). 
 - Built 2026-12-13: Claude `/usage` runner (`apps/desktop/src-tauri/src/claude_usage.rs`, parser in `crates/core/src/plan.rs`
   `parse_usage_run`). Still open from the research list: Codex bonus reset (app-server), Antigravity, Grok Build OTel, several
   Claude accounts per PC, `--strict-mcp-config` to speed the 12 s run (untested).
+
+## 2026-12-13 (later): Grok Build
+- The "Grok Build" desktop app on the owner's PC is Cursor-based (installs to `%LOCALAPPDATA%\Programs\cursor`, data in
+  `%APPDATA%\Cursor`), no `~/.grok`, no OTEL. `crates/collector/src/grok_desktop.rs` reads `state.vscdb` read-only
+  (`cursorDiskKV`, keys `bubbleId:<conversation>:<message>`; type 1 = user message). Tokens there are 0 on the free plan.
+  `composerData.contextTokensUsed` is context size, not usage: do not sum it.
+- The real xai-org Grok Build CLI has a documented external OTEL stream (protobuf only, headers only via env): handled by
+  `/grok/<derived key>/v1/logs` + `grok_settings.rs`. Unverified against the real CLI.
+- No documented source for Grok subscription quota. Do not use cursor.com / grok.com billing endpoints.
+- Extension is per Chrome profile; 0.2.1 injects into open tabs. Selectors still unverified on live sites.

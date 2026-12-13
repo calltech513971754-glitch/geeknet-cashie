@@ -25,7 +25,7 @@ export async function onDataChanged(cb: () => void): Promise<() => void> {
   };
 }
 
-export type ToolStatus = { tool: "claude_code" | "codex" | "gemini_cli" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected"; observations: number; last_at: string | null };
+export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected"; observations: number; last_at: string | null };
 
 /** Result of the Claude Code `/usage` check that brings the weekly percent per model. */
 export type ClaudeUsageState = { state: "never" | "busy" | "ok" | "login_needed" | "not_found" | "no_report" | "charged" | "error"; at?: string; detail?: string; auto?: boolean; windows?: number };
@@ -76,6 +76,8 @@ export const api = {
   claudeUsageState: () => call<ClaudeUsageState>("claude_usage_state"),
   claudeUsageRefresh: () => call<ClaudeUsageState>("claude_usage_refresh"),
   setClaudeUsageAuto: (on: boolean) => call<void>("set_claude_usage_auto", { on }),
+  grokTelemetryPlan: () => call<{ path: string; exists: boolean; cli_present: boolean; desktop_present: boolean; changed: boolean; conflict: string | null; token_persisted: boolean }>("grok_telemetry_plan"),
+  grokTelemetryApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("grok_telemetry_apply", { force }),
   toolStatus: () => call<ToolStatus[]>("tool_status"),
   browserExtensionSetup: () => call<{ folder: string; extension_id: string; registered: string[]; manifest: string }>("browser_extension_setup"),
   codexTelemetryApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("codex_telemetry_apply", { force }),

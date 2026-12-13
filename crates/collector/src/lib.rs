@@ -10,12 +10,15 @@ pub mod claude_settings;
 pub mod codex_logs;
 pub mod codex_settings;
 pub mod gemini_settings;
+pub mod grok_desktop;
+pub mod grok_settings;
+pub mod otlp_proto;
 pub mod gateway;
 pub mod native;
 pub mod otlp;
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -153,6 +156,42 @@ async fn logs(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<J
     Ok(Json(json!({})))
 }
 
+/// Grok Build cannot keep collector headers in its config file (only in environment variables), so
+/// its config points at `/grok/<key>`; the key is derived from the collector token and opens only
+/// these two routes. Grok Build sends OTLP protobuf.
+fn grok_authorized(st: &AppState, h: &HeaderMap, key: &str) -> Result<(), StatusCode> {
+    if h.contains_key("origin") {
+        st.stats.rejected_auth.fetch_add(1, Ordering::Relaxed);
+        return Err(StatusCode::FORBIDDEN);
+    }
+    if st.token.is_empty() || !ct_eq(key.as_bytes(), grok_settings::path_key(&st.token).as_bytes()) {
+        st.stats.rejected_auth.fetch_add(1, Ordering::Relaxed);
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(())
+}
+
+async fn grok_logs(State(st): State<AppState>, Path(key): Path<String>, h: HeaderMap, body: Bytes) -> Result<StatusCode, StatusCode> {
+    grok_authorized(&st, &h, &key)?;
+    let ct = h.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("");
+    let v: Value = if ct.starts_with("application/json") {
+        serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?
+    } else {
+        otlp_proto::logs_request_to_json(&body).ok_or(StatusCode::BAD_REQUEST)?
+    };
+    let (obs, _) = otlp::observations_from_logs(&v, &st.machine);
+    // only Grok Build records may come in through this key
+    enqueue(&st, obs.into_iter().filter(|o| o.source == "grok_build_otel").collect())?;
+    // an empty body is a valid (empty) ExportLogsServiceResponse in protobuf
+    Ok(StatusCode::OK)
+}
+
+async fn grok_metrics(State(st): State<AppState>, Path(key): Path<String>, h: HeaderMap, _body: Bytes) -> Result<StatusCode, StatusCode> {
+    grok_authorized(&st, &h, &key)?;
+    st.stats.metrics_batches.fetch_add(1, Ordering::Relaxed);
+    Ok(StatusCode::OK)
+}
+
 async fn metrics(State(st): State<AppState>, h: HeaderMap, _body: Bytes) -> Result<Json<Value>, StatusCode> {
     authorized(&st, &h)?;
     // Metrics are cumulative aggregates of the same requests the log events describe.
@@ -221,6 +260,8 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .route("/v1/metrics", post(metrics))
         // Gemini CLI always exports traces too; accepted (authenticated) and discarded.
         .route("/v1/traces", post(metrics))
+        .route("/grok/{key}/v1/logs", post(grok_logs))
+        .route("/grok/{key}/v1/metrics", post(grok_metrics))
         .route("/ingest/observation", post(observation))
         .route("/hooks/claude", post(claude_hook))
         .route("/hooks/claude/statusline", post(claude_statusline))

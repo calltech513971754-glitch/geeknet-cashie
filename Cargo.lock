@@ -1490,6 +1490,7 @@ dependencies = [
  "http-body-util",
  "keyring",
  "reqwest 0.12.28",
+ "rusqlite",
  "rust_decimal",
  "serde",
  "serde_json",

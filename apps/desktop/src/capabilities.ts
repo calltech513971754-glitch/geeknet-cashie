@@ -46,6 +46,10 @@ export const capabilities: CapRow[] = [
     note: "תוסף Chrome בעמודים מאושרים בלבד." },
   { provider: "xai", channel: "API", measure: "fixture", actualModel: "fixture", billing: "unverified", subscription: "unsupported", history: "planned", destination: "fixture", stop: "planned", hardBudget: "fixture",
     note: "דרך ה־gateway (base_url של הלקוח): Chat ו־Responses בפורמט OpenAI; reasoning נפרד מ־completion. נבדק מול נתוני דוגמה בלבד." },
+  { provider: "xai", channel: "Grok Build (תוכנה)", measure: "unverified", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unverified", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
+    note: "נספר לבד, בלי הגדרה: קריאה בלבד של קובץ המצב המקומי של התוכנה (שעת הודעה ושם מודל בלבד). כל הודעה שנשלחה = בקשה אחת. התוכנה רושמת 0 טוקנים, ולכן הטוקנים 'לא ידוע'. מבנה לא מתועד, נראה על שיחה אחת בלבד." },
+  { provider: "xai", channel: "Grok Build CLI", measure: "fixture", actualModel: "fixture", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "unverified", hardBudget: "unsupported",
+    note: "טלמטריה רשמית של Grok Build CLI (OTLP protobuf, אירוע grok_code.api_request) ל־collector מקומי, מוגדרת בהגדרות. טוקנים לכל בקשה ומודל. נבדק מול נתוני דוגמה בלבד, לא מול הכלי עצמו." },
   { provider: "xai", channel: "Grok (דפדפן)", measure: "fixture", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "planned", hardBudget: "unsupported",
     note: "grok.com בלבד, דרך תוסף הדפדפן: כל הודעה שנשלחת = בקשה אחת, טוקנים לא ידועים. מכסת מנוי לא נחשפת = 'לא זמינה'." },
 ];

@@ -27,6 +27,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [codex, setCodex] = useState<CodexPlan | null>(null);
   const [gemini, setGemini] = useState<CodexPlan | null>(null);
   const [geminiErr, setGeminiErr] = useState<string | null>(null);
+  const [grok, setGrok] = useState<Awaited<ReturnType<typeof api.grokTelemetryPlan>> | null>(null);
   const [tools, setTools] = useState<ToolStatus[]>([]);
   const status = (tool: ToolStatus["tool"]) => tools.find((x) => x.tool === tool);
   const [planErr, setPlanErr] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
     if (info && !info.preview) {
       api.claudeTelemetryPlan().then((p) => { setPlan(p); setPlanErr(null); }).catch((e) => setPlanErr(String(e)));
       api.codexTelemetryPlan().then(setCodex).catch((e) => setMsg(String(e)));
+      api.grokTelemetryPlan().then(setGrok).catch(() => setGrok(null));
       api.geminiTelemetryPlan().then((g) => { setGemini(g); setGeminiErr(null); }).catch((e) => setGeminiErr(String(e)));
     }
     api.toolStatus().then(setTools).catch(() => setTools([]));
@@ -88,7 +90,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
         </dl>
       </Card>}
       {tab === "connect" && <div className="settings-pair">
-      <Card title="Claude Code — טלמטריה רשמית" extra={<div className="row"><ToolBadge s={status("claude_code")} /><More title="Claude Code — טלמטריה רשמית">{plan && <p>קובץ ההגדרות: <span className="ltr">{plan.path}</span></p>}<p>נכתבים רק בלוק env, hook של SessionStart (לזיהוי תיקיית הפרויקט) ושורת סטטוס (statusLine) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). שורת הסטטוס מריצה סקריפט קטן שנכתב ליד הקובץ ושולח ל־collector המקומי רק את אחוז הניצול של המנוי, מועד האיפוס, שם השיחה והמודל, ומציגה אותם בתחתית Claude Code. תוכן prompts נשאר כבוי.</p><p>הפעל מחדש את Claude Code לאחר השינוי.</p></More></div>}>
+      <Card title="Claude Code — טלמטריה רשמית" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("claude_code")} /><More iconOnly title="Claude Code — טלמטריה רשמית">{plan && <p>קובץ ההגדרות: <span className="ltr">{plan.path}</span></p>}<p>נכתבים רק בלוק env, hook של SessionStart (לזיהוי תיקיית הפרויקט) ושורת סטטוס (statusLine) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). שורת הסטטוס מריצה סקריפט קטן שנכתב ליד הקובץ ושולח ל־collector המקומי רק את אחוז הניצול של המנוי, מועד האיפוס, שם השיחה והמודל, ומציגה אותם בתחתית Claude Code. תוכן prompts נשאר כבוי.</p><p>הפעל מחדש את Claude Code לאחר השינוי.</p></More></div>}>
         {plan ? (
           <>
             {plan.conflicts.length > 0 ? (
@@ -108,14 +110,15 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           </>
         ) : planErr ? <div className="err">לא ניתן לקרוא את הגדרות Claude Code: {planErr}</div> : <p className="hint">{info?.preview ? "זמין באפליקציה בלבד" : "טוען..."}</p>}
       </Card>
-      <Card title="אתרי AI בדפדפן" extra={<div className="row"><ToolBadge s={status("browser")} /><More title="תוסף דפדפן">
+      <Card title="אתרי AI בדפדפן" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("browser")} /><More iconOnly title="תוסף דפדפן">
         <p>באתרים של Gemini, Grok, ChatGPT ו־Claude (Chrome או Edge) אף ספק לא מדווח כמה טוקנים נוצלו. התוסף סופר כל הודעה שאתה שולח כבקשה אחת, עם שם המודל שמוצג באתר. הטוקנים נשארים "לא ידוע". התוסף לא קורא את תוכן השיחה, עוגיות או סיסמאות.</p>
-        <p>Chrome לא מאפשר לאפליקציה להתקין תוסף לבד. אחרי "התקן": פתח <span className="ltr">chrome://extensions</span> (או <span className="ltr">edge://extensions</span>), הפעל "מצב מפתח", לחץ "טען פריט לא ארוז" ובחר את התיקייה שמוצגת כאן. פעם אחת בלבד.</p>
+        <p>Chrome לא מאפשר לאפליקציה להתקין תוסף לבד. אחרי "התקן": פתח <span className="ltr">chrome://extensions</span> (או <span className="ltr">edge://extensions</span>), הפעל "מצב מפתח", לחץ "טען פריט לא ארוז" ובחר את התיקייה שמוצגת כאן.</p>
+        <p><strong>חשוב:</strong> התוסף נטען לכל פרופיל של Chrome בנפרד. אם יש לך כמה פרופילים, טען אותו בפרופיל שבו אתה גולש ב־Grok וב־Gemini. אחרי הטעינה רענן (F5) לשוניות של האתרים שכבר היו פתוחות.</p>
         <p>לא נספרים: Gemini שבתוך Chrome (חלונית הצד), אפליקציות שולחן העבודה והטלפון. נבדק בבדיקות אוטומטיות, עדיין לא מול האתרים עצמם.</p>
       </More></div>}>
         {extFolder ? (
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <span>שלב אחרון בדפדפן: טען את התיקייה</span>
+            <span>שלב אחרון, בפרופיל הדפדפן שבו אתה גולש: טען את התיקייה</span>
             <code className="ltr" style={{ userSelect: "all" }}>{extFolder}</code>
             <button className="btn" onClick={() => navigator.clipboard?.writeText(extFolder).then(() => setMsg("הנתיב הועתק"), () => {})}>העתק נתיב</button>
           </div>
@@ -132,8 +135,8 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
         </label>
         <p className="hint">שם השיחה עלול לרמוז על התוכן שלה. הוא נשמר רק במחשב הזה, ונכלל ביצוא CSV. כיבוי עוצר שמירה של שמות חדשים; שמות שכבר נשמרו נמחקים יחד עם הנתונים במחיקה לפי תאריך.</p>
       </Card>}
-      {tab === "connect" && <div className="settings-pair">
-      <Card title="Codex (GPT)" extra={<div className="row"><ToolBadge s={status("codex")} /><More title="Codex (GPT)">{codex && <p>קובץ ההגדרות: <span className="ltr">{codex.path}</span></p>}<p>Codex (בטרמינל, ב־VS Code ובאפליקציה) שומר במחשב קובץ לכל שיחה, ובו מספר הטוקנים של כל בקשה, אחוז הניצול של המנוי ומועד האיפוס. האפליקציה קוראת משם רק את המספרים האלה, בלי תוכן השיחה, ולא משנה את הקבצים. לכן אין צורך בהגדרה: מספיק לעבוד ב־Codex.</p><p>הלחצן "הגדר" מוסיף גם טלמטריה רשמית (בלוק <span className="ltr">[otel]</span>) לדיווח מיידי. תוכן prompts נשאר כבוי. האתר והאפליקציה של ChatGPT לא מדווחים טוקנים.</p></More></div>}>
+      {tab === "connect" && <div className="settings-pair three">
+      <Card title="Codex (GPT)" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("codex")} /><More iconOnly title="Codex (GPT)">{codex && <p>קובץ ההגדרות: <span className="ltr">{codex.path}</span></p>}<p>Codex (בטרמינל, ב־VS Code ובאפליקציה) שומר במחשב קובץ לכל שיחה, ובו מספר הטוקנים של כל בקשה, אחוז הניצול של המנוי ומועד האיפוס. האפליקציה קוראת משם רק את המספרים האלה, בלי תוכן השיחה, ולא משנה את הקבצים. לכן אין צורך בהגדרה: מספיק לעבוד ב־Codex.</p><p>הלחצן "הגדר" מוסיף גם טלמטריה רשמית (בלוק <span className="ltr">[otel]</span>) לדיווח מיידי. תוכן prompts נשאר כבוי. האתר והאפליקציה של ChatGPT לא מדווחים טוקנים.</p></More></div>}>
         {codex ? (
           <>
             {codex.conflict ? <div className="err">ב־Codex מוגדר יעד טלמטריה אחר (<span className="ltr">{codex.conflict}</span>). לא נחליף אותו בשקט.</div>
@@ -145,7 +148,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           </>
         ) : <p className="hint">זמין באפליקציה בלבד</p>}
       </Card>
-      <Card title="Gemini CLI" extra={<div className="row"><ToolBadge s={status("gemini_cli")} /><More title="Gemini CLI">{gemini && <p>קובץ ההגדרות: <span className="ltr">{gemini.path}</span></p>}<p>נכתב רק בלוק <span className="ltr">telemetry</span> בקובץ ההגדרות של Gemini CLI, שמפנה את הדיווח הרשמי שלו ל־collector המקומי. נספרים טוקנים לכל בקשה ולכל מודל. תוכן prompts נשאר כבוי, וכתובת הדוא"ל שלך לא נשמרת.</p><p>הפעל מחדש את Gemini CLI לאחר השינוי. האתר והאפליקציה של Gemini לא מדווחים טוקנים. שים לב: לפי Google, מאז 18.6.2026 Gemini CLI עובד רק עם מפתח API בתשלום או רישיון ארגוני; מנויי Pro/Ultra עברו ל־Antigravity, שעדיין לא נתמך כאן. עדיין לא נוסה מול Gemini CLI אמיתי.</p></More></div>}>
+      <Card title="Gemini CLI" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("gemini_cli")} /><More iconOnly title="Gemini CLI">{gemini && <p>קובץ ההגדרות: <span className="ltr">{gemini.path}</span></p>}<p>נכתב רק בלוק <span className="ltr">telemetry</span> בקובץ ההגדרות של Gemini CLI, שמפנה את הדיווח הרשמי שלו ל־collector המקומי. נספרים טוקנים לכל בקשה ולכל מודל. תוכן prompts נשאר כבוי, וכתובת הדוא"ל שלך לא נשמרת.</p><p>הפעל מחדש את Gemini CLI לאחר השינוי. האתר והאפליקציה של Gemini לא מדווחים טוקנים. שים לב: לפי Google, מאז 18.6.2026 Gemini CLI עובד רק עם מפתח API בתשלום או רישיון ארגוני; מנויי Pro/Ultra עברו ל־Antigravity, שעדיין לא נתמך כאן. עדיין לא נוסה מול Gemini CLI אמיתי.</p></More></div>}>
         {gemini ? (
           <>
             {gemini.conflict ? <div className="err">ב־Gemini CLI מוגדר יעד טלמטריה אחר (<span className="ltr">{gemini.conflict}</span>). לא נחליף אותו בשקט.</div>
@@ -156,6 +159,23 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
             </div>
           </>
         ) : geminiErr ? <div className="err">{geminiErr}</div> : <p className="hint">זמין באפליקציה בלבד</p>}
+      </Card>
+      <Card title="Grok Build" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("grok_build")} /><More iconOnly title="Grok Build">
+        <p><strong>התוכנה (Grok Build לשולחן העבודה):</strong> נספרת לבד, בלי הגדרה. התוכנה שומרת במחשב רשומה לכל הודעה, ו־GeekNet_Cashier קורא משם, לקריאה בלבד, רק את שעת ההודעה ושם המודל. תוכן השיחה ופרטי ההתחברות לא נקראים. כל הודעה ששלחת נספרת כבקשה אחת. התוכנה עצמה רושמת 0 במונה הטוקנים, ולכן הטוקנים מוצגים "לא ידוע" ולא 0. המבנה לא מתועד ונבדק על שיחה אחת בלבד.</p>
+        <p><strong>Grok Build CLI (בטרמינל):</strong> הלחצן "הגדר" כותב את בלוק <span className="ltr">[telemetry]</span> בקובץ {grok ? <span className="ltr">{grok.path}</span> : <span className="ltr">~/.grok/config.toml</span>}, שמפנה את הדיווח הרשמי של הכלי ל־collector המקומי. כך נספרים טוקנים לכל בקשה ולכל מודל. תוכן prompts, תשובות וכלים נשאר כבוי. נבדק בבדיקות אוטומטיות, עדיין לא מול הכלי עצמו.</p>
+        <p>מכסת מנוי של Grok: לספק אין מקור רשמי לקריאה, ולכן היא לא מוצגת.</p>
+      </More></div>}>
+        {grok ? (
+          <>
+            <div>{grok.desktop_present ? "התוכנה: נספרת לבד (הודעות ומודל)." : "התוכנה לא נמצאה במחשב הזה."}</div>
+            {grok.conflict ? <div className="err">ב־Grok Build CLI מוגדר יעד טלמטריה אחר (<span className="ltr">{grok.conflict}</span>). לא נחליף אותו בשקט.</div>
+              : <div className="hint" style={{ margin: 0 }}>CLI: {!grok.changed ? "דיווח טוקנים מוגדר" : grok.cli_present ? "אפשר להוסיף דיווח טוקנים" : "לא נמצא במחשב הזה"}</div>}
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn primary" disabled={!!grok.conflict || !grok.changed || !grok.token_persisted || !grok.cli_present} onClick={() => run(() => api.grokTelemetryApply(false), (r) => `עודכן, הפעל מחדש את הכלי. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר CLI (עם גיבוי)</button>
+              {grok.conflict && <button className="btn danger" onClick={() => run(() => api.grokTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים</button>}
+            </div>
+          </>
+        ) : <p className="hint">זמין באפליקציה בלבד</p>}
       </Card>
       </div>}
 

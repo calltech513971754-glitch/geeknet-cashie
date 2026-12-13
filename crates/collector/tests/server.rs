@@ -264,3 +264,66 @@ async fn browser_message_reaches_collector_once_with_unknown_tokens() {
     assert_eq!((x.requests, x.tokens_known, x.requests_without_tokens), (1, None, 1));
     h.shutdown();
 }
+
+/// Grok Build sends OTLP protobuf to `/grok/<key>/v1/logs` (it cannot send collector headers).
+#[tokio::test]
+async fn grok_build_protobuf_logs_need_the_derived_key_and_count_tokens() {
+    use geeknet_collector::otlp_proto::tests::{kv_int, kv_str, request};
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("t.sqlite");
+    let stats = std::sync::Arc::new(geeknet_collector::Stats::default());
+    let tx = geeknet_collector::spawn_writer(db.clone(), stats.clone(), None);
+    let app = geeknet_collector::router("tok".into(), tx, stats.clone(), "pc".into());
+    let body = request(
+        &[kv_str("service.name", "grok-cli")],
+        1_797_163_200_000_000_000,
+        &[
+            kv_str("event.name", "grok_code.api_request"),
+            kv_str("model", "grok-4.7"),
+            kv_str("session.id", "s-1"),
+            kv_str("user.email", "secret@example.com"),
+            kv_int("input_tokens", 1000),
+            kv_int("cache_read_tokens", 800),
+            kv_int("output_tokens", 50),
+            kv_int("reasoning_tokens", 20),
+            kv_int("duration_ms", 900),
+        ],
+        None,
+    );
+    let send = |path: String, origin: bool, body: Vec<u8>| {
+        let app = app.clone();
+        async move {
+            let mut req = axum::http::Request::post(path).header("content-type", "application/x-protobuf");
+            if origin {
+                req = req.header("origin", "https://evil.example");
+            }
+            app.oneshot(req.body(axum::body::Body::from(body)).unwrap()).await.unwrap().status()
+        }
+    };
+    let key = geeknet_collector::grok_settings::path_key("tok");
+    assert_eq!(send("/grok/wrong/v1/logs".into(), false, body.clone()).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(send("/grok/tok/v1/logs".into(), false, body.clone()).await, StatusCode::UNAUTHORIZED, "the collector token itself is not the key");
+    assert_eq!(send(format!("/grok/{key}/v1/logs"), true, body.clone()).await, StatusCode::FORBIDDEN);
+    assert_eq!(send(format!("/grok/{key}/v1/logs"), false, vec![0xff; 20]).await, StatusCode::BAD_REQUEST);
+    assert_eq!(send(format!("/grok/{key}/v1/logs"), false, body.clone()).await, StatusCode::OK);
+    assert_eq!(send(format!("/grok/{key}/v1/logs"), false, body.clone()).await, StatusCode::OK, "replay");
+    assert_eq!(send(format!("/grok/{key}/v1/metrics"), false, vec![]).await, StatusCode::OK);
+    // the key opens nothing else
+    assert_eq!(post(&app, "/v1/logs", Some(&key), None, sample()).await, StatusCode::UNAUTHORIZED);
+    for _ in 0..100 {
+        if stats.accepted.load(std::sync::atomic::Ordering::Relaxed) >= 1 && stats.duplicates.load(std::sync::atomic::Ordering::Relaxed) >= 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let s = geeknet_core::store::Store::open(&db).unwrap();
+    let rows = s.list_requests(&Filter::default()).unwrap();
+    assert_eq!(rows.len(), 1);
+    let r = &rows[0];
+    assert_eq!(r.provider.as_deref(), Some("xai"));
+    assert_eq!(r.model_reported.as_deref(), Some("grok-4.7"));
+    assert_eq!(r.usage.input_total, Some(1000));
+    assert_eq!(r.usage.cache_read, Some(800));
+    assert_eq!(r.usage.output_total, Some(70));
+    assert!(!format!("{r:?}").contains("secret@example.com"));
+}

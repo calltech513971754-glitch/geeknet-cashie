@@ -46,3 +46,17 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type === "health") { reply(health); return false; }
   return false;
 });
+
+// Chrome does not put manifest content scripts into tabs that were already open when the
+// extension was loaded or updated. Start the counter there too (only on the approved sites the
+// manifest lists; the page script ignores a second start).
+async function attachToOpenTabs() {
+  const matches = chrome.runtime.getManifest().content_scripts[0].matches;
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({ url: matches }); } catch { return; }
+  for (const tab of tabs) {
+    if (tab.id == null) continue;
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["src/content.js"] }).catch(() => {});
+  }
+}
+chrome.runtime.onInstalled.addListener(attachToOpenTabs);

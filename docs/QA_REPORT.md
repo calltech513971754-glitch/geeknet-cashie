@@ -154,3 +154,14 @@ No open blocking failure in the implemented scope.
 - Main Cashier at 1024/1366/1920: time column not cut, stop buttons inside the card. The preview-only "browser preview" pill makes the header 1102 px wide; without it the page fits 1024.
 - The PC session measured 5 window sizes with a mocked backend (normal data after the last CSS trim; banner/empty/long-list scenarios before it). Capability map measured for the default provider only.
 - NOT run: WebView2 / the installed app.
+
+## Grok Build (desktop app + CLI), extension fixes — Round A (local Linux container, 2026-12-13)
+- `cargo test --workspace --release`: all passed (collector 38 unit + 8 server tests, incl. Grok protobuf route, config writer,
+  desktop state reader). clippy `-D warnings`: clean. `tsc`: clean. `vitest`: 26/26.
+- Grok Build desktop reader: fixture database only. Real format was inspected read-only on the owner's PC (one conversation,
+  free plan, token counters 0). NOT run against the real file with this code.
+- Grok Build CLI telemetry (OTLP protobuf): fixture only; hand-written protobuf decoder tested with generated bodies, NOT with
+  bytes from the real CLI. Token split (reasoning separate, cache part of input) is an assumption from the xAI API.
+- Extension 0.2.1 (start in already-open tabs): NOT run in a real browser. Owner's PC finding: native host registered and
+  answering (33 ms, valid frames); extension loaded only in Chrome profile "Default" while "Profile 1" was last used.
+- Settings → connection tab with the third card: no page overflow at 1366x768 and 1024x680 (browser preview, realistic card text).

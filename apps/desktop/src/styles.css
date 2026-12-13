@@ -248,6 +248,9 @@ dl.kv dd { margin: 0; }
 
 .settings-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
 .settings-pair > .card { margin: 0; }
+.settings-pair.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.settings-pair.three > .card { padding: 10px 12px; }
+.settings-pair.three > .card h3 { font-size: 16px; }
 
 /* every page fits the window: the list part of a page fills what is left and scrolls inside itself only when the list is long */
 .main > .card.fill, .main > .fill-list { flex: 1 1 0; min-height: 110px; overflow: auto; }

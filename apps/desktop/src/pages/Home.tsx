@@ -1,6 +1,6 @@
 import { Activity, Bell, Coins, Layers, PieChart, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { api } from "../api";
+import { api, type ToolStatus } from "../api";
 import { Card, Empty, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
 import { money, modelLabel, startOfTodayIso, time, tokens } from "../format";
 import { providerName, useT } from "../i18n";
@@ -37,6 +37,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [plans, setPlans] = useState<PlanAccountUsage[]>([]);
   const [page, setPage] = useState(0);
+  const [tools, setTools] = useState<ToolStatus[]>([]);
   const [box, size] = useSize<HTMLDivElement>();
   const [selected, setSelected] = useState<RequestRow | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -59,6 +60,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
   useEffect(() => setPage(0), [provider]);
+  useEffect(() => { api.toolStatus().then(setTools).catch(() => setTools([])); }, [refreshKey]);
   useEffect(() => {
     api.claudeTelemetryPlan()
       .then((p) => setTelemetry({ needed: p.changed_keys.length > 0, onlyHook: p.changed_keys.every((k) => k.startsWith("hooks.") || k.startsWith("statusLine")), conflict: p.conflicts.length > 0, tokenOk: p.token_persisted }))
@@ -180,15 +182,17 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
           const n = ps?.requests ?? 0;
           const keyOk = accounts.some((a) => a.provider === p && a.status === "connected");
           const web = p === "google" || p === "xai";
-          const hint = n > 0 ? "" : web ? `באתר של ${providerName[p]} הספק לא מדווח טוקנים. לספירת הודעות: הגדרות ← חיבור כלים ← אתרי AI בדפדפן` : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
+          // connected for real (extension registered / Grok Build found on this PC), just nothing counted today
+          const linked = web && tools.some((x) => (x.tool === "browser" || (p === "xai" && x.tool === "grok_build")) && x.state !== "not_connected");
+          const hint = n > 0 ? "" : linked ? `${providerName[p]} מחובר, אבל עוד לא נספרה הודעה היום. באתר: ודא שהתוסף טעון בפרופיל הדפדפן שבו אתה גולש, ורענן את הלשונית` : web ? `באתר של ${providerName[p]} הספק לא מדווח טוקנים. לספירת הודעות: הגדרות ← חיבור כלים ← אתרי AI בדפדפן` : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
           return (
             <button key={p} className="card provider" onClick={() => go(n > 0 ? "accounts" : "settings")} title={hint || "לחשבונות"}>
               <ProviderGlyph p={p} size={22} />
               <span className="provider-text">
                 <strong>{providerName[p]}</strong>
-                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
+                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : linked ? "מחובר, עוד לא נספרה הודעה היום" : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
               </span>
-              <span className={`dot-state ${n > 0 ? "ok" : keyOk ? "warn" : ""}`} aria-hidden />
+              <span className={`dot-state ${n > 0 ? "ok" : keyOk || linked ? "warn" : ""}`} aria-hidden />
               <strong className="ltr">{n > 0 ? money(ps?.cost_known ?? null) : ""}</strong>
             </button>
           );

@@ -47,6 +47,7 @@ fn event_name(rec: &Value, attrs: &Map<String, Value>) -> Option<String> {
         .get("event.name")
         .and_then(|v| v.as_str())
         .map(str::to_string)
+        .or_else(|| rec.get("eventName").and_then(|v| v.as_str()).filter(|n| !n.is_empty()).map(str::to_string))
         .or_else(|| rec.get("body").and_then(|b| b.get("stringValue")).and_then(|s| s.as_str()).map(str::to_string))?;
     Some(n.strip_prefix("claude_code.").unwrap_or(&n).to_string())
 }
@@ -96,6 +97,8 @@ pub fn observations_from_logs(body: &Value, default_machine: &str) -> (Vec<Obser
                         Some(codex_observation as Mapper)
                     } else if n.starts_with("gemini_cli.") {
                         Some(gemini_observation as Mapper)
+                    } else if n.starts_with("grok_code.") {
+                        Some(grok_observation as Mapper)
                     } else {
                         None
                     }
@@ -275,6 +278,64 @@ fn gemini_observation(rec: &Value, attrs: &Map<String, Value>, res: &Map<String,
         status: Some(status.into()),
         usage: if all_zero { Default::default() } else { geeknet_core::usage::from_gemini(&meta_v) },
         raw_usage: Some(meta_v.to_string()),
+        source_cost_usd: None,
+        destination_host: None,
+        event_time: time,
+        is_final: true,
+        demo: false,
+    })
+}
+
+/// Grok Build (CLI and desktop app): one `grok_code.api_request` per model call, from its opt-in
+/// external OpenTelemetry stream (xai-org/grok-build docs/user-guide/24-monitoring-usage.md,
+/// schema v1, checked 2026-12-13). Token attributes follow the xAI API split (reasoning is its own
+/// count; cache_read is part of input) — that reading is UNVERIFIED on a real run.
+/// `user.email`, `user.id`, prompt and response attributes are never read.
+fn grok_observation(rec: &Value, attrs: &Map<String, Value>, res: &Map<String, Value>, default_machine: &str) -> Option<Observation> {
+    let name = attrs.get("event.name").and_then(|v| v.as_str()).or_else(|| rec.get("eventName").and_then(|v| v.as_str())).or_else(|| rec.get("body").and_then(|b| b.get("stringValue")).and_then(|s| s.as_str()))?;
+    if name != "grok_code.api_request" {
+        return None;
+    }
+    let mut u = Map::new();
+    if let Some(i) = n(attrs, "input_tokens") {
+        u.insert("prompt_tokens".into(), i.into());
+    }
+    if let Some(c) = n(attrs, "cache_read_tokens") {
+        u.insert("prompt_tokens_details".into(), serde_json::json!({ "cached_tokens": c }));
+    }
+    if let Some(o) = n(attrs, "output_tokens") {
+        u.insert("completion_tokens".into(), o.into());
+    }
+    if let Some(r) = n(attrs, "reasoning_tokens") {
+        u.insert("completion_tokens_details".into(), serde_json::json!({ "reasoning_tokens": r }));
+    }
+    let usage_v = Value::Object(u);
+    let time = nanos_to_rfc3339(rec.get("timeUnixNano")).or_else(|| nanos_to_rfc3339(rec.get("observedTimeUnixNano")));
+    let desktop = s(res, "terminal.type").is_some_and(|t| t.to_lowercase().contains("desktop"));
+    Some(Observation {
+        source: "grok_build_otel".into(),
+        source_event_id: record_hash(rec),
+        provider: Some("xai".into()),
+        provider_request_id: None,
+        correlation_id: s(attrs, "prompt.id"),
+        channel: Some(if desktop { "desktop" } else { "cli" }.into()),
+        machine: Some(default_machine.to_string()),
+        os_user: None,
+        account_id: None,
+        project: None,
+        session_id: s(attrs, "session.id"),
+        agent: Some(if desktop { "Grok Build (app)" } else { "Grok Build" }.into()),
+        parent_agent: None,
+        pid: None,
+        model_requested: None,
+        model_reported: s(attrs, "model"),
+        model_displayed: None,
+        started_at: None,
+        ended_at: time.clone(),
+        latency_ms: n(attrs, "duration_ms"),
+        status: Some("ok".into()),
+        usage: geeknet_core::usage::from_xai_chat(&usage_v),
+        raw_usage: Some(usage_v.to_string()),
         source_cost_usd: None,
         destination_host: None,
         event_time: time,

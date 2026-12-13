@@ -3,6 +3,18 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-13
 ### Added
+- Grok Build desktop app is counted with no setup: every message you send is one request with its model. The app's local state
+  file is opened read-only and only the message time, model name and token counters are read (never the text or sign-in data).
+  The app itself stores 0 tokens, so tokens stay "unknown". Undocumented format, seen on one conversation: unverified.
+- Grok Build CLI: Settings → חיבור כלים → "Grok Build" writes the `[telemetry]` table of `~/.grok/config.toml` (official opt-in
+  OpenTelemetry stream) so tokens per request and model are counted. The collector now accepts OTLP protobuf logs on a
+  Grok-only route whose key is derived from the collector token. Fixture-tested only.
+- Browser extension 0.2.1: starts counting in tabs that were already open when it was loaded (no page refresh needed), and an
+  already set-up extension folder is refreshed after an app update.
+
+### Fixed
+- Home: the Gemini and Grok tiles said "install browser extension" even when it was installed. They now say "connected, nothing
+  counted yet today". Settings explains that the extension is loaded per Chrome profile.
 - Gemini, Grok, ChatGPT and Claude websites are counted on Windows (Chrome / Edge): every message you send is one request with the
   model shown; tokens stay "unknown" (these sites publish none). One-click setup in Settings → חיבור כלים → "אתרי AI בדפדפן";
   the browser then needs the folder loaded once. The extension now ships inside the app, and the app itself is its native host.

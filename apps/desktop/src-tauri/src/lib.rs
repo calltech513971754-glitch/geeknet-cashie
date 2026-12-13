@@ -11,7 +11,7 @@ mod demo;
 mod env_probe;
 mod providers;
 
-use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings};
+use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings, grok_desktop, grok_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -791,6 +791,46 @@ fn gemini_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
 }
 
+/// Grok Build: `[telemetry]` table of `~/.grok/config.toml` (CLI). The desktop app needs no setup.
+#[tauri::command]
+fn grok_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
+    let path = grok_settings::default_config_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let plan = grok_settings::plan(&std::fs::read_to_string(&path).unwrap_or_default(), c.port, &token, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "cli_present": grok_settings::present(),
+        "desktop_present": grok_desktop::present(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn grok_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let path = grok_settings::default_config_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let plan = grok_settings::plan(&existing, c.port, &token, force)?;
+    if plan.conflict.is_some() {
+        return Err("קיים יעד טלמטריה אחר ב־Grok Build. לא בוצע שינוי".into());
+    }
+    let backup = if plan.changed { grok_settings::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "grok_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
+}
+
 /// Run Claude Code's `/usage` once and store the plan windows (incl. per model). `manual` = the
 /// user asked: clears a previous "charged" stop. Returns the new state.
 fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
@@ -910,7 +950,10 @@ fn tool_status(state: State<AppState>) -> CmdResult<Value> {
         .filter(|v| !v.is_null())
         .and_then(|v| gemini_settings::plan(&v, c.port, &token, false).ok())
         .is_some_and(|p| p.conflict.is_none() && !p.changed);
+    let grok_ok = grok_desktop::present()
+        || grok_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| grok_settings::points_here(&t, c.port, &token));
     Ok(json!([
+        entry("grok_build", grok_ok, &[grok_desktop::SOURCE, "grok_build_otel"]),
         entry("claude_code", claude_ok, &["claude_code_otel"]),
         entry("codex", codex_ok, &[codex_logs::SOURCE, "codex_otel"]),
         entry("gemini_cli", gemini_ok, &["gemini_cli_otel"]),
@@ -1099,6 +1142,9 @@ pub fn run() {
                         *st.collector_stats.lock().unwrap() = Some(h.stats.clone());
                         // Codex's own session files: tokens + plan quota, no setup needed
                         codex_logs::spawn_scanner(h.tx.clone(), machine_name(), h.addr.port(), st.collector_token.lock().unwrap().clone());
+                        browser_ext::refresh_if_installed();
+                        // Grok Build desktop app: sent messages from its own local state, read-only
+                        grok_desktop::spawn_scanner(h.tx.clone(), machine_name());
                         // API gateway shares the collector's writer queue
                         let gw = tauri::async_runtime::block_on(geeknet_collector::gateway::start_gateway(
                             live.clone(),
@@ -1209,6 +1255,8 @@ pub fn run() {
             codex_telemetry_apply,
             gemini_telemetry_plan,
             gemini_telemetry_apply,
+            grok_telemetry_plan,
+            grok_telemetry_apply,
             tool_status,
             claude_usage_state,
             claude_usage_refresh,

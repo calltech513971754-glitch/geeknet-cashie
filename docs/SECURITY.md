@@ -22,7 +22,7 @@ collector (loopback) ↔ local exporters; native host ↔ Chrome extension.
   windows, conversation name, model id and client version from the posted JSON (cwd, paths, git data are discarded).
 - Account e-mail (`user.email` from Claude Code telemetry) is stored locally only to tell subscriptions apart.
 
-- Browser extension (v0.2.0): host permissions stay the four AI sites only. It reports that a message was sent (Enter in the
+- Browser extension (v0.2.1): host permissions stay the four AI sites only. It reports that a message was sent (Enter in the
   message box or a click on the site's send button) and the model name shown; it never reads the message text, cookies, storage or
   responses. Native messaging host = the app's own exe started with `chrome-extension://<fixed id>/`; any other origin exits with
   code 2. Registration is per user (HKCU) for Chrome and Edge. The manifest carries only a public key (fixed ID); no private key

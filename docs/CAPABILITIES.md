@@ -16,6 +16,8 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 | Gemini API (via local gateway) | F | F | U | N | P | F | P | F |
 | Gemini (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 | xAI API (via local gateway) | F | F | U | N | P | F | P | F |
+| Grok Build desktop app (local state file, read-only) | U (sent messages = requests; tokens unknown because the app stores 0; format undocumented, seen on one conversation) | U | N | N | U (last 8 days on first read) | N | N | N |
+| Grok Build CLI (OTLP protobuf `grok_code.api_request`) | F | F | N | N | N (from setup on) | N | U | N |
 | Grok (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 
 Connection checks (no model call, no token charge): Anthropic `GET /v1/models`, OpenAI `GET /v1/models`, Gemini `GET v1beta/models`,
@@ -23,7 +25,7 @@ xAI `GET /v1/api-key`; admin scopes: Anthropic usage report, OpenAI `/v1/organiz
 mapping; never run against live providers in this environment — no keys were provided).
 
 Other:
-- Browser extension (v0.2.0, Windows Chrome/Edge): shipped inside the app; Settings → חיבור כלים → "אתרי AI בדפדפן" writes it to
+- Browser extension (v0.2.1, Windows Chrome/Edge): shipped inside the app; Settings → חיבור כלים → "אתרי AI בדפדפן" writes it to
   `%LOCALAPPDATA%\GeekNet_Cashier\browser-extension`, registers the app exe as native messaging host (HKCU only, fixed extension ID from
   the manifest `key`). The user loads the folder once (Developer mode → Load unpacked). Counts each sent message (Enter / send button),
   never the text. Not covered: Gemini in Chrome's side panel, desktop and phone apps.

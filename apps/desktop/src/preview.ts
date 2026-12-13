@@ -78,6 +78,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
         { tool: "claude_code", state: "counted", observations: 12, last_at: new Date().toISOString() },
         { tool: "codex", state: "waiting", observations: 0, last_at: null },
         { tool: "gemini_cli", state: "not_connected", observations: 0, last_at: null },
+        { tool: "grok_build", state: "waiting", observations: 0, last_at: null },
         { tool: "gateway", state: "waiting", observations: 0, last_at: null },
         { tool: "browser", state: "not_connected", observations: 0, last_at: null },
       ];
@@ -118,6 +119,9 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
           { id: 2, rule: "demo_budget", severity: "info", title: "חצית 50% מהתקציב החודשי", evidence: "62% מתוך $200", window_secs: null, threshold: "50%", certainty: "estimated", suggested_action: "נתון הדגמה", created_at: iso(50), acknowledged: false },
         ];
       case "probe_environment": return [];
+      case "codex_telemetry_plan": return { path: "~/.codex/config.toml", exists: true, changed: true, conflict: null, token_persisted: false };
+      case "gemini_telemetry_plan": return { path: "~/.gemini/settings.json", exists: false, changed: true, conflict: null, token_persisted: false };
+      case "grok_telemetry_plan": return { path: "~/.grok/config.toml", exists: false, cli_present: false, desktop_present: true, changed: true, conflict: null, token_persisted: false };
       case "claude_telemetry_plan": return { path: "~/.claude/settings.json", exists: true, changed_keys: ["CLAUDE_CODE_ENABLE_TELEMETRY"], conflicts: [], token_persisted: false };
       case "audit_log": return [];
       case "price_catalog": return [];

@@ -3,6 +3,9 @@
 // prompts, responses, cookies or storage of the page. Token counts are not visible on these sites
 // and are never guessed: each sent message is reported as one request with unknown tokens.
 (async () => {
+  // started twice in one page (manifest + late start by the background script): keep the first
+  if (globalThis.__geeknetCashierMonitor) return;
+  globalThis.__geeknetCashierMonitor = true;
   const { SITES, SEND_FALLBACK } = await import(chrome.runtime.getURL("src/sites.js"));
   const host = location.hostname.replace(/^www\./, "");
   const site = SITES[host];

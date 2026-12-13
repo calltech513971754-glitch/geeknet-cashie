@@ -73,6 +73,24 @@ pub fn setup() -> Result<Value, String> {
     }))
 }
 
+/// After an app update: bring an already set-up extension folder up to the bundled version.
+/// Chrome loads the new files the next time the browser (or the extension) is reloaded.
+pub fn refresh_if_installed() {
+    if !installed() {
+        return;
+    }
+    let Some(dir) = extension_dir() else { return };
+    for (rel, content) in FILES {
+        let p = dir.join(rel);
+        if std::fs::read_to_string(&p).ok().as_deref() != Some(*content) {
+            if let Some(parent) = p.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::write(&p, content);
+        }
+    }
+}
+
 /// Point Chrome's and Edge's native messaging registry entries (current user) at the manifest.
 #[cfg(windows)]
 fn register(manifest: &str) -> Vec<&'static str> {
