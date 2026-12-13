@@ -60,3 +60,5 @@ Research by the owner's PC session (docs read, nothing executed unless stated). 
   grok.com usage page instead.
 - Do NOT use (private endpoints / stored credentials): api.anthropic.com/api/oauth/usage, chatgpt.com/backend-api/wham/usage,
   Antigravity language server / cloudcode-pa, cursor.com or cli-chat-proxy.grok.com billing endpoints.
+- Unverified risk: if Codex copies earlier `token_count` lines into a new rollout file when a session is forked or resumed, those
+  tokens would count twice (`session:total` ids differ). Check with a real forked session.

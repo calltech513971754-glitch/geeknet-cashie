@@ -36,6 +36,9 @@ pub struct StatusReport {
     pub model: Option<String>,
     pub client_version: Option<String>,
     pub windows: Vec<WindowReport>,
+    /// When the tool produced this report (RFC 3339). None = now (live reports).
+    #[serde(default)]
+    pub observed_at: Option<String>,
 }
 
 const MAX_NAME: usize = 200;
@@ -92,6 +95,7 @@ pub fn parse_statusline(v: &Value, keep_name: bool) -> Option<StatusReport> {
         model: short_str(v.get("model").and_then(|m| m.get("id")), 100),
         client_version: short_str(v.get("version"), 40),
         windows,
+        observed_at: None,
     })
 }
 
@@ -178,6 +182,14 @@ impl Store {
             return Err(StoreError::Invalid("session_id must be 1-200 chars".into()));
         }
         let t = now();
+        // Reports read from a tool's files carry their own time; an old report must not look fresh.
+        let seen = r
+            .observed_at
+            .as_deref()
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.with_timezone(&Utc).to_rfc3339())
+            .filter(|s| s.as_str() <= t.as_str())
+            .unwrap_or_else(|| t.clone());
         let before: Option<(Option<String>, Option<String>)> = self
             .conn
             .query_row("SELECT session_name, model FROM session_meta WHERE session_id=?1", [&r.session_id], |x| Ok((x.get(0)?, x.get(1)?)))
@@ -205,14 +217,14 @@ impl Store {
             if same {
                 // keep "last reported" fresh without growing the table
                 self.conn.execute(
-                    "UPDATE plan_limit_snapshots SET observed_at=?3 WHERE id=(SELECT id FROM plan_limit_snapshots WHERE session_id=?1 AND window=?2 ORDER BY id DESC LIMIT 1)",
-                    params![r.session_id, w.window, t],
+                    "UPDATE plan_limit_snapshots SET observed_at=MAX(observed_at, ?3) WHERE id=(SELECT id FROM plan_limit_snapshots WHERE session_id=?1 AND window=?2 ORDER BY id DESC LIMIT 1)",
+                    params![r.session_id, w.window, seen],
                 )?;
                 continue;
             }
             self.conn.execute(
                 "INSERT INTO plan_limit_snapshots(provider,session_id,window,used_percentage,resets_at,used_usd,limit_usd,observed_at,source) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-                params![provider, r.session_id, w.window, w.used_percentage, w.resets_at, w.used_usd, w.limit_usd, t, source],
+                params![provider, r.session_id, w.window, w.used_percentage, w.resets_at, w.used_usd, w.limit_usd, seen, source],
             )?;
             changed = true;
         }

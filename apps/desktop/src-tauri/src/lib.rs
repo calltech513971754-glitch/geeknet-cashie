@@ -814,7 +814,7 @@ fn tool_status(state: State<AppState>) -> CmdResult<Value> {
         .and_then(|v| claude_settings::plan(&v, c.port, &token, false, None).ok())
         .is_some_and(|p| p.conflicts.is_empty() && p.changed_keys.is_empty());
     let codex_ok = codex_logs::sessions_dir().is_some_and(|d| d.is_dir())
-        || codex_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| codex_settings::points_here(&t));
+        || codex_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| codex_settings::points_here(&t, c.port, &token));
     let gemini_ok = gemini_settings::default_settings_path()
         .and_then(|p| gemini_settings::read(&p).ok())
         .filter(|v| !v.is_null())
@@ -989,7 +989,7 @@ pub fn run() {
                         c.addr = Some(h.addr.to_string());
                         *st.collector_stats.lock().unwrap() = Some(h.stats.clone());
                         // Codex's own session files: tokens + plan quota, no setup needed
-                        codex_logs::spawn_scanner(h.tx.clone(), machine_name());
+                        codex_logs::spawn_scanner(h.tx.clone(), machine_name(), h.addr.port(), st.collector_token.lock().unwrap().clone());
                         // API gateway shares the collector's writer queue
                         let gw = tauri::async_runtime::block_on(geeknet_collector::gateway::start_gateway(
                             live.clone(),

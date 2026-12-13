@@ -2,6 +2,12 @@
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-12
+### Fixed
+- Codex quota: a report now keeps the time Codex wrote it, so with several Codex conversations in the last week the newest
+  report is shown (before, the last file scanned won and an old percent could appear after starting the app). A 5-hour-only
+  report no longer hides the weekly window. Codex tokens are read from the session files unless Codex telemetry points at
+  this collector with the current token (a stale token no longer leaves Codex uncounted).
+
 ### Added
 - Codex (GPT) without setup: the app reads, read-only, the session files Codex itself keeps (`~/.codex/sessions`, written by the
   CLI, the VS Code extension and the Codex app) and takes only the `token_count` lines: tokens per model call, plan usage

@@ -129,7 +129,14 @@ pub fn process_lines(text: &str, st: &mut FileState, machine: &str, with_tokens:
                 if let Some(rl) = p.get("rate_limits").filter(|r| r.is_object()) {
                     let windows = parse_rate_limits(rl, ts);
                     if !windows.is_empty() {
-                        out.status = Some(StatusReport { session_id: session.clone(), session_name: None, model: st.model.clone(), client_version: None, windows });
+                        // lines are chronological: a later report replaces the same window and keeps the others
+                        let s = out.status.get_or_insert_with(|| StatusReport { session_id: session.clone(), session_name: None, model: None, client_version: None, windows: vec![], observed_at: None });
+                        for w in windows {
+                            s.windows.retain(|x| x.window != w.window);
+                            s.windows.push(w);
+                        }
+                        s.model = st.model.clone();
+                        s.observed_at = ts.map(Into::into);
                     }
                 }
                 if !with_tokens || st.foreign_provider {
@@ -225,19 +232,19 @@ pub fn read_new(path: &Path, st: &mut FileState) -> std::io::Result<String> {
 }
 
 /// True when `~/.codex/config.toml` already exports Codex telemetry to this app.
-fn otel_points_here() -> bool {
+fn otel_points_here(port: u16, token: &str) -> bool {
     let Some(p) = crate::codex_settings::default_config_path() else { return false };
     let Ok(text) = std::fs::read_to_string(p) else { return false };
-    crate::codex_settings::points_here(&text)
+    crate::codex_settings::points_here(&text, port, token)
 }
 
 /// Background reader: every 30 s, read new lines from recent Codex session files.
-pub fn spawn_scanner(tx: SyncSender<WriterMsg>, machine: String) {
+pub fn spawn_scanner(tx: SyncSender<WriterMsg>, machine: String, port: u16, token: String) {
     let _ = std::thread::Builder::new().name("geeknet-codex-logs".into()).spawn(move || {
         let mut states: HashMap<PathBuf, FileState> = HashMap::new();
         loop {
             if let Some(root) = sessions_dir().filter(|r| r.is_dir()) {
-                let with_tokens = !otel_points_here();
+                let with_tokens = !otel_points_here(port, &token);
                 for path in recent_files(&root, Duration::from_secs(8 * 24 * 3600)) {
                     let st = states.entry(path.clone()).or_default();
                     let Ok(text) = read_new(&path, st) else { continue };
@@ -298,9 +305,10 @@ mod tests {
         assert_eq!(last.usage.input_total, Some(2000));
         let s = out.status.unwrap();
         assert_eq!(s.session_id, "th-1");
-        assert_eq!(s.windows.len(), 1, "latest report wins");
-        assert_eq!(s.windows[0].window, "five_hour");
-        assert!((s.windows[0].used_percentage - 13.0).abs() < 1e-9);
+        // a later primary-only report updates 5h and keeps the weekly window from the earlier line
+        let w: Vec<_> = s.windows.iter().map(|w| (w.window.as_str(), w.used_percentage)).collect();
+        assert_eq!(w, vec![("seven_day", 3.0), ("five_hour", 13.0)]);
+        assert_eq!(s.observed_at.as_deref(), Some("2026-12-13T04:00:06.000Z"));
         let dump = serde_json::to_string(&out.observations).unwrap();
         assert!(!dump.contains("SECRET") && !dump.contains("secret"));
     }
@@ -363,10 +371,37 @@ mod tests {
         assert_eq!(plans.len(), 1);
         let p = &plans[0];
         assert_eq!((p.provider.as_str(), p.account_id.as_deref()), ("openai", Some("acct-9")));
+        assert_eq!(p.windows.len(), 2);
         let w = &p.windows[0];
         assert_eq!(w.window, "five_hour");
         assert_eq!(w.used_percentage, Some(13.0));
         assert_eq!(w.requests_in_window, Some(2));
         assert_eq!(store.source_activity().unwrap(), vec![(SOURCE.to_string(), 2, store.source_activity().unwrap()[0].2.clone())]);
+    }
+
+    /// Two sessions in the last week: the newest REPORT wins, not the last file scanned, also after a restart.
+    #[test]
+    fn newest_report_wins_across_sessions_and_restarts() {
+        let d = tempfile::tempdir().unwrap();
+        let store = geeknet_core::store::Store::open(&d.path().join("t.sqlite")).unwrap();
+        let now = chrono::Utc::now();
+        let reset = now.timestamp() + 3600;
+        let file = |id: &str, mins_ago: i64, pct: f64| {
+            let ts = (now - chrono::Duration::minutes(mins_ago)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            format!(
+                "{{\"timestamp\":\"{ts}\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"creator_account_id\":\"acct-9\",\"model_provider\":\"openai\"}}}}\n{{\"timestamp\":\"{ts}\",\"type\":\"event_msg\",\"payload\":{{\"type\":\"token_count\",\"info\":null,\"rate_limits\":{{\"primary\":{{\"used_percent\":{pct},\"window_minutes\":300,\"resets_at\":{reset}}}}}}}}}\n"
+            )
+        };
+        let a = file("A", 10, 40.0); // older session, freshest report
+        let b = file("B", 70, 10.0); // newer session file, older report
+        for _restart in 0..2 {
+            for text in [&a, &b] {
+                let out = process_lines(text, &mut FileState::default(), "PC", true);
+                store.record_status(&out.status.unwrap(), "openai", SOURCE).unwrap();
+            }
+            let plans = store.plan_usage(now).unwrap();
+            let all: Vec<_> = plans.iter().flat_map(|p| p.windows.iter()).filter(|w| w.window == "five_hour").map(|w| w.used_percentage).collect();
+            assert_eq!(all, vec![Some(40.0)]);
+        }
     }
 }

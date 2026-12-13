@@ -112,3 +112,8 @@ No open blocking failure in the implemented scope.
 - Settings → Connect tools at 1024x680 and 1366x768 in the browser preview (Chromium): no scrolling in the main area.
 - NOT run: any real Codex, Gemini CLI or Windows run. Codex file format and Gemini event fields come from the vendors' public
   source/docs (checked 2026-12-13) and are fixture-tested only. Rounds B/C (CI, real Windows PC) pending.
+- Follow-up (same day): review by the PC session found two Codex quota display bugs (stale percent after restart with several
+  sessions; weekly window dropped by a 5-hour-only report) and a stale-token risk. Fixed with tests
+  `newest_report_wins_across_sessions_and_restarts` and the updated `reads_tokens_and_quota_and_nothing_private`.
+  `cargo test --workspace --release`, clippy `-D warnings`: clean. PC session also measured 0 px overflow on all 5 Settings tabs
+  at 1024x680, 1366x768, 1440x900 (Chrome, mocked backend, not WebView2).

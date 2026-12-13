@@ -42,10 +42,13 @@ fn is_ours(endpoint: &str) -> bool {
     endpoint.starts_with("http://127.0.0.1:") && endpoint.ends_with("/v1/logs")
 }
 
-/// True when this config already exports Codex telemetry to our loopback collector.
-pub fn points_here(config_text: &str) -> bool {
+/// True when this config exports Codex telemetry to our collector on this port with the current
+/// token (a stale token gets 401 there, so that setup counts nothing).
+pub fn points_here(config_text: &str, port: u16, token: &str) -> bool {
     let Ok(doc) = config_text.parse::<DocumentMut>() else { return false };
-    doc.get("otel").and_then(|o| o.as_table()).and_then(existing_endpoint).is_some_and(|ep| is_ours(&ep))
+    let Some(http) = doc.get("otel").and_then(|o| o.get("exporter")).and_then(|e| e.get("otlp-http")) else { return false };
+    http.get("endpoint").and_then(|e| e.as_str()) == Some(logs_endpoint(port).as_str())
+        && http.get("headers").and_then(|h| h.get("Authorization")).and_then(|a| a.as_str()) == Some(format!("Bearer {token}").as_str())
 }
 
 pub fn plan(existing: &str, port: u16, token: &str, force: bool) -> Result<CodexPlan, String> {
@@ -119,6 +122,8 @@ mod tests {
         assert_eq!(http["protocol"].as_str(), Some("json"));
         assert_eq!(http["headers"]["Authorization"].as_str(), Some("Bearer tok"));
         assert_eq!(doc["otel"]["log_user_prompt"].as_bool(), Some(false));
+        assert!(points_here(&p.new_text, 47821, "tok"));
+        assert!(!points_here(&p.new_text, 47821, "old-token") && !points_here(&p.new_text, 1, "tok") && !points_here(src, 47821, "tok"));
         // idempotent
         let again = plan(&p.new_text, 47821, "tok", false).unwrap();
         assert!(!again.changed);
