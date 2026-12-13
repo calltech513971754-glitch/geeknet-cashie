@@ -104,11 +104,109 @@ pub fn parse_statusline(v: &Value, keep_name: bool) -> Option<StatusReport> {
 }
 
 fn window_order(w: &str) -> u8 {
+    if w.contains(':') {
+        return 4; // separate quotas (per model) after the main windows
+    }
     match w {
         "five_hour" => 0,
         "seven_day" => 1,
         "spend_limit" => 2,
         _ => 3,
+    }
+}
+
+/// Session id prefix of quota reports that are not conversations (not counted as one).
+pub const USAGE_SESSION_PREFIX: &str = "claude-usage:";
+
+/// Outcome of running Claude Code's `/usage` command (`claude -p /usage --output-format stream-json`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum UsageRun {
+    /// Plan windows, including one per model when the plan has such a limit.
+    Report(Vec<WindowReport>),
+    /// Claude Code has no login of its own on this computer.
+    NotLoggedIn,
+    /// The command reached a model (turns or cost > 0): it must not be repeated on a timer.
+    Charged,
+    /// Ran, but this Claude Code version / plan gives no usage report.
+    NoReport,
+}
+
+fn minute(iso: &str) -> Option<String> {
+    use chrono::Timelike;
+    let d = DateTime::parse_from_rfc3339(iso).ok()?.with_timezone(&Utc);
+    // sub-second jitter between calls must not look like a new reset time
+    Some(d.with_second(0)?.with_nanosecond(0)?.to_rfc3339())
+}
+
+/// Read the stream-json lines of a `/usage` run. Only `usage_report.rate_limits.limits` and the
+/// result's turn/cost counters are used; the text version and everything else is dropped.
+/// Shape seen on Claude Code 2.1.345 (Max plan, 2026-12-13); Anthropic marks it experimental
+/// (code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport). Classified by `kind`, never by label.
+pub fn parse_usage_run(stdout: &str) -> UsageRun {
+    let mut windows: Option<Vec<WindowReport>> = None;
+    let mut charged = false;
+    let mut not_logged_in = false;
+    for line in stdout.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
+        match v.get("type").and_then(|t| t.as_str()) {
+            Some("result") => {
+                let turns = v.get("num_turns").and_then(|n| n.as_u64()).unwrap_or(0);
+                let cost = v.get("total_cost_usd").and_then(|n| n.as_f64()).unwrap_or(0.0);
+                if turns > 0 || cost > 0.0 {
+                    charged = true;
+                }
+            }
+            Some("assistant") => {
+                if v.get("error").is_some_and(|e| !e.is_null()) && v.to_string().contains("/login") {
+                    not_logged_in = true;
+                }
+                let Some(limits) = v.get("usage_report").and_then(|u| u.get("rate_limits")).and_then(|r| r.get("limits")).and_then(|l| l.as_array()) else { continue };
+                let mut out = vec![];
+                for l in limits {
+                    let Some(pct) = l.get("percent").and_then(|p| p.as_f64()).filter(|p| p.is_finite() && *p >= 0.0) else { continue };
+                    let window = match l.get("kind").and_then(|k| k.as_str()) {
+                        Some("session") => "five_hour".to_string(),
+                        Some("weekly_all") => "seven_day".to_string(),
+                        Some("weekly_scoped") => {
+                            let name: String = l
+                                .get("scope")
+                                .and_then(|s| s.get("model"))
+                                .and_then(|m| m.get("display_name"))
+                                .and_then(|n| n.as_str())
+                                .unwrap_or("")
+                                .chars()
+                                .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_'))
+                                .take(40)
+                                .collect();
+                            if name.trim().is_empty() {
+                                continue;
+                            }
+                            format!("seven_day:{}", name.trim())
+                        }
+                        _ => continue,
+                    };
+                    out.push(WindowReport {
+                        window,
+                        used_percentage: pct,
+                        resets_at: l.get("resets_at").and_then(|r| r.as_str()).and_then(minute),
+                        used_usd: None,
+                        limit_usd: None,
+                        observed_at: None,
+                    });
+                }
+                windows = Some(out);
+            }
+            _ => {}
+        }
+    }
+    if charged {
+        UsageRun::Charged
+    } else if let Some(w) = windows.filter(|w| !w.is_empty()) {
+        UsageRun::Report(w)
+    } else if not_logged_in {
+        UsageRun::NotLoggedIn
+    } else {
+        UsageRun::NoReport
     }
 }
 
@@ -249,6 +347,16 @@ impl Store {
         Ok(before.map(|(e, o)| (email.is_some() && e.as_deref() != email) || (organization_id.is_some() && o.as_deref() != organization_id)).unwrap_or(true))
     }
 
+    /// Tie a quota report that is not a conversation (Claude Code `/usage`) to an account by sign-in e-mail.
+    pub fn set_session_email(&self, session_id: &str, email: &str) -> Result<()> {
+        let e = email.trim();
+        if session_id.is_empty() || e.is_empty() || e.len() > 320 {
+            return Ok(());
+        }
+        self.conn.execute("INSERT INTO plan_session_account(session_id,email) VALUES(?1,?2) ON CONFLICT(session_id) DO UPDATE SET email=excluded.email", params![session_id, e])?;
+        Ok(())
+    }
+
     pub fn session_known(&self, session_id: &str) -> Result<bool> {
         Ok(self.conn.query_row("SELECT 1 FROM session_meta WHERE session_id=?1", [session_id], |_| Ok(())).optional()?.is_some())
     }
@@ -263,7 +371,10 @@ impl Store {
         // latest snapshot per (session, window), with the session's account resolved through telemetry
         let mut st = self.conn.prepare(
             "SELECT s.provider, s.session_id, s.window, s.used_percentage, s.resets_at, s.used_usd, s.limit_usd, s.observed_at, s.source,
-                    (SELECT account_id FROM requests q WHERE q.session_id = s.session_id AND q.account_id IS NOT NULL ORDER BY q.last_seen_at DESC LIMIT 1)
+                    COALESCE(
+                      (SELECT account_id FROM requests q WHERE q.session_id = s.session_id AND q.account_id IS NOT NULL ORDER BY q.last_seen_at DESC LIMIT 1),
+                      (SELECT l.account_id FROM plan_session_account h JOIN account_labels l ON lower(l.email) = lower(h.email)
+                        WHERE h.session_id = s.session_id ORDER BY l.last_seen_at DESC LIMIT 1))
                FROM plan_limit_snapshots s
               WHERE s.id = (SELECT id FROM plan_limit_snapshots s2 WHERE s2.session_id = s.session_id AND s2.window = s.window ORDER BY s2.observed_at DESC, s2.id DESC LIMIT 1)",
         )?;
@@ -347,7 +458,7 @@ impl Store {
                 account_id: account,
                 account_label: label,
                 organization_id: org,
-                sessions: sess.len() as i64,
+                sessions: sess.iter().filter(|s| !s.starts_with(USAGE_SESSION_PREFIX)).count() as i64,
                 last_session_name: last_name,
                 windows,
                 source: sources.join(","),
@@ -394,6 +505,61 @@ mod tests {
                 "seven_day": {"used_percentage": 41.2, "resets_at": reset5 + 86400}
             }
         })
+    }
+
+    /// Real output shape of Claude Code 2.1.345 on a Max plan (values from the owner's PC, 2026-12-13).
+    const USAGE_OK: &str = r#"{"type":"system","subtype":"init","claude_code_version":"2.1.345"}
+{"type":"assistant","message":{"model":"<synthetic>","content":[{"type":"text","text":"LOCAL ACTIVITY TEXT"}]},"usage_report":{"session":{"total_cost_usd":0,"model_usage":{}},"rate_limits":{"limits":[{"kind":"session","group":"session","percent":5,"resets_at":"2026-12-13T09:09:59.617565+00:00","scope":null,"severity":"normal","is_active":true},{"kind":"weekly_all","group":"weekly","percent":2,"resets_at":"2026-12-19T09:59:59.617584+00:00","scope":null,"severity":"normal","is_active":false},{"kind":"weekly_scoped","group":"weekly","percent":2,"resets_at":"2026-12-19T09:59:59.617715+00:00","scope":{"model":{"display_name":"Fable"},"surface":null},"severity":"normal","is_active":false},{"kind":"something_new","percent":9}],"extra_usage":{"is_enabled":false}}}}
+{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0,"num_turns":0}"#;
+
+    #[test]
+    fn usage_command_gives_per_model_windows() {
+        let UsageRun::Report(w) = parse_usage_run(USAGE_OK) else { panic!("expected a report") };
+        let got: Vec<_> = w.iter().map(|x| (x.window.as_str(), x.used_percentage, x.resets_at.as_deref())).collect();
+        assert_eq!(
+            got,
+            vec![
+                ("five_hour", 5.0, Some("2026-12-13T09:09:00+00:00")),
+                ("seven_day", 2.0, Some("2026-12-19T09:59:00+00:00")),
+                ("seven_day:Fable", 2.0, Some("2026-12-19T09:59:00+00:00")),
+            ]
+        );
+        // not logged in (real output of the same version): result says "success" but is_error
+        let nl = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Not logged in · Please run /login"}]},"error":"authentication_failed","is_api_error_message":true}
+{"type":"result","subtype":"success","is_error":true,"total_cost_usd":0,"num_turns":0}"#;
+        assert_eq!(parse_usage_run(nl), UsageRun::NotLoggedIn);
+        // the prompt was mangled and reached a model: never repeat on a timer, even if a report is present
+        let paid = USAGE_OK.replace(r#""num_turns":0}"#, r#""num_turns":1}"#);
+        assert_eq!(parse_usage_run(&paid), UsageRun::Charged);
+        assert_eq!(parse_usage_run(r#"{"type":"result","total_cost_usd":0.058,"num_turns":1}"#), UsageRun::Charged);
+        assert_eq!(parse_usage_run("garbage\n{\"type\":\"result\",\"num_turns\":0}"), UsageRun::NoReport);
+    }
+
+    #[test]
+    fn usage_report_joins_the_account_by_email_and_is_not_a_conversation() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&d.path().join("t.sqlite")).unwrap();
+        let now = Utc::now();
+        let reset = (now + Duration::hours(2)).to_rfc3339();
+        // a real conversation of account A (status line) ...
+        let o = crate::model::Observation { source: "claude_code_otel".into(), source_event_id: "e1".into(), provider: Some("anthropic".into()), account_id: Some("acc-A".into()), session_id: Some("s1".into()), event_time: Some(now.to_rfc3339()), is_final: true, ..Default::default() };
+        s.ingest(&o).unwrap();
+        s.set_account_label("acc-A", Some("Owner@Example.com"), None).unwrap();
+        s.record_status(&parse_statusline(&sample("s1", 23.5, now.timestamp() + 7200), true).unwrap(), "anthropic", "claude_code_statusline").unwrap();
+        // ... and a /usage report for the same sign-in e-mail
+        let sid = format!("{USAGE_SESSION_PREFIX}default");
+        s.set_session_email(&sid, "owner@example.com").unwrap();
+        let w = |name: &str, pct: f64| WindowReport { window: name.into(), used_percentage: pct, resets_at: Some(reset.clone()), used_usd: None, limit_usd: None, observed_at: None };
+        let r = StatusReport { session_id: sid.clone(), session_name: None, model: None, client_version: None, windows: vec![w("five_hour", 30.0), w("seven_day:Fable", 12.0)], observed_at: None };
+        assert!(s.record_status(&r, "anthropic", "claude_usage_command").unwrap());
+        assert!(!s.record_status(&r, "anthropic", "claude_usage_command").unwrap(), "same values: no new row");
+        let plans = s.plan_usage(now).unwrap();
+        assert_eq!(plans.len(), 1, "one subscription, not two");
+        let p = &plans[0];
+        assert_eq!(p.account_id.as_deref(), Some("acc-A"));
+        assert_eq!(p.sessions, 1);
+        let got: Vec<_> = p.windows.iter().map(|x| (x.window.as_str(), x.used_percentage)).collect();
+        assert_eq!(got, vec![("five_hour", Some(30.0)), ("seven_day", Some(41.2)), ("seven_day:Fable", Some(12.0))]);
     }
 
     #[test]

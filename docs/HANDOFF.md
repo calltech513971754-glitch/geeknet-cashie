@@ -62,3 +62,6 @@ Research by the owner's PC session (docs read, nothing executed unless stated). 
   Antigravity language server / cloudcode-pa, cursor.com or cli-chat-proxy.grok.com billing endpoints.
 - Unverified risk: if Codex copies earlier `token_count` lines into a new rollout file when a session is forked or resumed, those
   tokens would count twice (`session:total` ids differ). Check with a real forked session.
+- Built 2026-12-13: Claude `/usage` runner (`apps/desktop/src-tauri/src/claude_usage.rs`, parser in `crates/core/src/plan.rs`
+  `parse_usage_run`). Still open from the research list: Codex bonus reset (app-server), Antigravity, Grok Build OTel, several
+  Claude accounts per PC, `--strict-mcp-config` to speed the 12 s run (untested).

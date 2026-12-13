@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { accountTitle, PlanUsage, untilText } from "../components/PlanUsage";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
+import { accountTitle, ModelUsageLine, PlanUsage, untilText, windowLabel } from "../components/PlanUsage";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(cleanup);
@@ -47,10 +48,32 @@ describe("subscription plans", () => {
   });
 });
 
+describe("weekly percent per model", () => {
+  it("names the per-model window and tells the user to log in when Claude Code has no login", async () => {
+    expect(windowLabel("seven_day:Fable")).toBe("שבועי (7 ימים) · Fable");
+    expect(windowLabel("seven_day:Fable", true)).toBe("שבועי · Fable");
+    expect(windowLabel("codex_primary")).toBe("מכסה");
+    vi.spyOn(api, "claudeUsageState").mockResolvedValue({ state: "login_needed", auto: true });
+    const refresh = vi.spyOn(api, "claudeUsageRefresh").mockResolvedValue({ state: "ok", at: "2026-12-13T05:00:00Z", windows: 3 });
+    render(<ModelUsageLine />);
+    expect((await screen.findByTestId("model-usage")).textContent).toContain("claude auth login");
+    fireEvent.click(screen.getByRole("button", { name: /רענן/ }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId("model-usage").textContent).toContain("מעודכן"));
+    vi.restoreAllMocks();
+  });
+
+  it("a check that reached a model is shown as stopped, with a manual retry only", async () => {
+    vi.spyOn(api, "claudeUsageState").mockResolvedValue({ state: "charged", auto: true });
+    render(<ModelUsageLine />);
+    expect((await screen.findByTestId("model-usage")).textContent).toContain("לא תרוץ שוב לבד");
+    expect(screen.getByRole("button", { name: /נסה שוב/ })).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+});
+
 describe("auto-update indicator", () => {
   it("checks hourly and shows checking, then last/next check time", async () => {
-    const { vi } = await import("vitest");
-    const { api } = await import("../api");
     const { AutoUpdater } = await import("../components/AutoUpdater");
     const { act } = await import("@testing-library/react");
     vi.useFakeTimers();
@@ -71,8 +94,6 @@ describe("auto-update indicator", () => {
 
 describe("compact quota panel", () => {
   it("lists every Claude subscription and marks the others as unknown, never 0", async () => {
-    const { vi } = await import("vitest");
-    const { api } = await import("../api");
     const { MiniPanel } = await import("../components/MiniPanel");
     const soon = new Date(Date.now() + 30 * 60000).toISOString();
     vi.spyOn(api, "planUsage").mockResolvedValue([

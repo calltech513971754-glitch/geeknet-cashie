@@ -20,6 +20,7 @@ const he: Section[] = [
     "Codex (טרמינל, VS Code, אפליקציה): אין צורך בהגדרה. האפליקציה קוראת את קובצי השיחות ש־Codex שומר במחשב, ומציגה טוקנים, אחוז ניצול מהמנוי ומועד איפוס.",
     "Gemini CLI: הגדרות ← \"חיבור כלים\" ← Gemini CLI ← \"הגדר (עם גיבוי)\", ואז פתח מחדש את Gemini CLI.",
     "ליד כל כלי מופיע מצב אמיתי: \"נספר\", \"מחכה לנתונים\" או \"לא מחובר\".",
+    "אחוז שבועי לפי מודל של Claude (למשל Fable): מופיע בכרטיס \"מנויים ומכסות\". התוכנה מריצה כל 10 דקות את הפקודה /usage של Claude Code, שלא צורכת טוקנים. אם כתוב שצריך להתחבר, הרץ בטרמינל claude auth login.",
     "שימוש באתר או באפליקציה של ChatGPT לא מדווח טוקנים. אפשר לראות בו רק את שם המודל דרך התוסף לדפדפן.",
   ] },
   { title: "4. חיבור חשבונות", steps: [
@@ -70,6 +71,7 @@ const en: Section[] = [
     "Codex (terminal, VS Code, app): no setup needed. The app reads the session files Codex keeps on this computer and shows tokens, plan usage percent and reset time.",
     "Gemini CLI: Settings → \"Connect tools\" → Gemini CLI → \"Set up (with backup)\", then restart Gemini CLI.",
     "Each tool shows its real state: \"counted\", \"waiting for data\" or \"not connected\".",
+    "Claude weekly percent per model (for example Fable): shown on the \"Subscriptions & quotas\" card. Every 10 minutes the app runs Claude Code's /usage command, which uses no tokens. If it says a login is needed, run claude auth login in a terminal.",
     "The ChatGPT website and app do not report tokens; the browser extension can only show the model name.",
   ] },
   { title: "4. Connecting accounts", steps: [

@@ -1,6 +1,7 @@
 //! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
 
 mod billing;
+mod claude_usage;
 mod demo;
 mod env_probe;
 mod providers;
@@ -58,6 +59,9 @@ pub struct AppState {
     gateway_stats: Mutex<Option<Arc<geeknet_collector::gateway::GatewayStats>>>,
     run_runtimes: Mutex<HashMap<String, Runtime>>,
     runs: Arc<Mutex<HashMap<String, ManagedProcess>>>,
+    /// Last result of the Claude `/usage` check (state, time, detail), for the UI.
+    claude_usage: Mutex<Value>,
+    claude_usage_busy: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -782,6 +786,80 @@ fn gemini_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
 }
 
+/// Run Claude Code's `/usage` once and store the plan windows (incl. per model). `manual` = the
+/// user asked: clears a previous "charged" stop. Returns the new state.
+fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
+    use std::sync::atomic::Ordering;
+    if state.claude_usage_busy.swap(true, Ordering::SeqCst) {
+        return state.claude_usage.lock().map(|v| v.clone()).unwrap_or(json!({"state": "busy"}));
+    }
+    let result = (|| -> Result<Value, String> {
+        let store = state.live_store()?;
+        if manual {
+            store.set_setting(claude_usage::SETTING_BLOCKED, "0").map_err(err)?;
+        } else if store.get_setting(claude_usage::SETTING_BLOCKED).map_err(err)?.as_deref() == Some("1") {
+            return Ok(json!({"state": "charged"}));
+        }
+        let exe = store.get_setting(claude_usage::SETTING_EXE).map_err(err)?;
+        let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
+        Ok(match claude_usage::check(exe.as_deref(), &cwd) {
+            claude_usage::Outcome::Report { windows, email } => {
+                let sid = format!("{}default", geeknet_core::plan::USAGE_SESSION_PREFIX);
+                if let Some(e) = &email {
+                    store.set_session_email(&sid, e).map_err(err)?;
+                }
+                let n = windows.len();
+                let report = geeknet_core::plan::StatusReport { session_id: sid, session_name: None, model: None, client_version: None, windows, observed_at: None };
+                if store.record_status(&report, "anthropic", claude_usage::SOURCE).map_err(err)? {
+                    let _ = app.emit("data-changed", ());
+                }
+                json!({"state": "ok", "windows": n})
+            }
+            claude_usage::Outcome::LoginNeeded => json!({"state": "login_needed"}),
+            claude_usage::Outcome::NotFound => json!({"state": "not_found"}),
+            claude_usage::Outcome::NoReport => json!({"state": "no_report"}),
+            claude_usage::Outcome::Charged => {
+                store.set_setting(claude_usage::SETTING_BLOCKED, "1").map_err(err)?;
+                store.audit("system", "claude_usage_check", "/usage", "stopped: the command reached a model", None).map_err(err)?;
+                json!({"state": "charged"})
+            }
+            claude_usage::Outcome::Failed(e) => json!({"state": "error", "detail": err(e)}),
+        })
+    })();
+    let mut v = result.unwrap_or_else(|e| json!({"state": "error", "detail": e}));
+    v["at"] = json!(chrono::Utc::now().to_rfc3339());
+    if let Ok(mut g) = state.claude_usage.lock() {
+        *g = v.clone();
+    }
+    state.claude_usage_busy.store(false, Ordering::SeqCst);
+    v
+}
+
+#[tauri::command]
+fn claude_usage_state(state: State<AppState>) -> CmdResult<Value> {
+    let mut v = state.claude_usage.lock().map_err(err)?.clone();
+    let store = state.live_store()?;
+    v["auto"] = json!(store.get_setting(claude_usage::SETTING_POLL).map_err(err)?.as_deref() != Some("0"));
+    Ok(v)
+}
+
+#[tauri::command]
+async fn claude_usage_refresh(app: AppHandle) -> CmdResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        claude_usage_run(&st, &app, true)
+    })
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+fn set_claude_usage_auto(state: State<AppState>, on: bool) -> CmdResult<()> {
+    let store = state.live_store()?;
+    store.set_setting(claude_usage::SETTING_POLL, if on { "1" } else { "0" }).map_err(err)?;
+    store.audit("user", "claude_usage_auto", if on { "on" } else { "off" }, "ok", None).map_err(err)
+}
+
 /// Per tool: is it connected, and did data really arrive? `state` is one of
 /// `counted` (data arrived), `waiting` (connected, nothing arrived yet), `not_connected`.
 /// Nothing is assumed: "counted" only when observations from that tool are stored.
@@ -966,7 +1044,25 @@ pub fn run() {
                 gateway_stats: Mutex::new(None),
                 run_runtimes: Mutex::new(HashMap::new()),
                 runs: runs.clone(),
+                claude_usage: Mutex::new(json!({"state": "never"})),
+                claude_usage_busy: Default::default(),
             });
+
+            // Claude plan usage per model: first check 30 s after start, then every 10 minutes
+            {
+                let h = app.handle().clone();
+                std::thread::Builder::new().name("geeknet-claude-usage".into()).spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    loop {
+                        let st = h.state::<AppState>();
+                        let auto = st.live_store().ok().and_then(|s| s.get_setting(claude_usage::SETTING_POLL).ok()).flatten().as_deref() != Some("0");
+                        if auto {
+                            claude_usage_run(&st, &h, false);
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(600));
+                    }
+                })?;
+            }
 
             // collector
             let handle = app.handle().clone();
@@ -1100,6 +1196,9 @@ pub fn run() {
             gemini_telemetry_plan,
             gemini_telemetry_apply,
             tool_status,
+            claude_usage_state,
+            claude_usage_refresh,
+            set_claude_usage_auto,
             probe_environment
         ])
         .run(ctx)

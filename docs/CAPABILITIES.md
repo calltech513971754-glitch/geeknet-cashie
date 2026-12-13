@@ -29,7 +29,12 @@ Other:
   `user.email` that the same session's telemetry carries. Anthropic does not publish the plan size in tokens, so the app shows
   the reported percent and, separately, the tokens it counted itself inside the window. Codex: plan percent and reset time are read from the
   `rate_limits` block Codex writes into its own session files (fixture-tested). ChatGPT web/app, Gemini, Grok: no source built yet
-  for subscription quota → **N**. claude.ai web chat / Claude desktop chat: not visible (no status line there).
+  for subscription quota → **N**.
+- Claude weekly percent per model (e.g. Fable): Claude Code's own `/usage` command (`claude -p /usage --output-format stream-json`),
+  every 10 minutes and on demand. Parser tested against the real output of Claude Code 2.1.345 on a Max plan (owner's PC,
+  2026-12-13: zero cost, zero turns). The runner inside the app is **U** on Windows until seen in an installed build. Started
+  without a shell; stops itself if a run ever shows a model turn or cost. Needs Claude Code logged in (`claude auth login`).
+  One account per PC for now (several `CLAUDE_CONFIG_DIR`s: planned). claude.ai web chat / Claude desktop chat: not visible (no status line there).
 - Docker managed run (**T** on Linux with a real Docker daemon: outsider container survived, see qa-evidence/logs/docker_stop_linux.txt; **U** on Windows Docker Desktop): container started with `--label geeknet.managed=<run_id>` and a unique
   name; stop = `docker stop` of the ids carrying exactly that label. Argument builder unit-tested (**F**).
 - WSL managed run (**F** for the shell logic under plain `sh` on Linux; **U** on real WSL): command runs via `setsid`, pgid recorded in

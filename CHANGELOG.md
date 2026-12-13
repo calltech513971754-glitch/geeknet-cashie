@@ -9,6 +9,11 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   this collector with the current token (a stale token no longer leaves Codex uncounted).
 
 ### Added
+- Claude weekly percent per model (for example Fable) on the quotas card and the small quota window. Source: Claude Code's own
+  `/usage` command, run directly (no shell) every 10 minutes and on "רענן"; it makes no model call. The app says clearly when
+  Claude Code is not logged in or not found, and stops checking by itself if a run ever shows a model turn or cost.
+- Codex quota rows written by the previous build are rebuilt with the right time (migration); each quota window keeps the time
+  of its own report; Codex session-file tokens are skipped for sessions Codex telemetry already reported.
 - Codex (GPT) without setup: the app reads, read-only, the session files Codex itself keeps (`~/.codex/sessions`, written by the
   CLI, the VS Code extension and the Codex app) and takes only the `token_count` lines: tokens per model call, plan usage
   percent and reset time. Codex subscriptions now appear on the quotas card and in the small quota window. No double counting

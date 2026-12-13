@@ -1,5 +1,5 @@
-import { Gauge, MessageSquare, PictureInPicture2 } from "lucide-react";
-import { api, inTauri } from "../api";
+import { Gauge, MessageSquare, PictureInPicture2, RefreshCw } from "lucide-react";
+import { api, inTauri, type ClaudeUsageState } from "../api";
 import { useEffect, useState } from "react";
 import { tokens } from "../format";
 import type { PlanAccountUsage, PlanWindow } from "../types";
@@ -79,6 +79,48 @@ function WindowRow({ w, now, tool }: { w: PlanWindow; now: number; tool: string 
   );
 }
 
+const USAGE_TEXT: Record<ClaudeUsageState["state"], string> = {
+  never: "עוד לא נבדק. הבדיקה הראשונה רצה כחצי דקה אחרי הפעלת התוכנה.",
+  busy: "בודק עכשיו…",
+  ok: "מעודכן",
+  login_needed: "צריך להתחבר ל־Claude Code במחשב הזה: פתח טרמינל, הרץ claude auth login והתחבר עם חשבון המנוי.",
+  not_found: "Claude Code לא נמצא במחשב הזה, ולכן אין אחוז לפי מודל.",
+  no_report: "גרסת Claude Code או סוג המנוי לא מדווחים אחוז לפי מודל.",
+  charged: "הבדיקה נעצרה: הפקודה הגיעה למודל וצרכה מהמכסה. היא לא תרוץ שוב לבד.",
+  error: "הבדיקה נכשלה",
+};
+
+/** Weekly percent per model: comes from Claude Code's own /usage command (no model call). */
+export function ModelUsageLine() {
+  const [u, setU] = useState<ClaudeUsageState | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const load = () => api.claudeUsageState().then(setU).catch(() => setU(null));
+    load();
+    const id = setInterval(load, 60_000);
+    return () => clearInterval(id);
+  }, []);
+  if (!u) return null;
+  const refresh = async () => {
+    setBusy(true);
+    try { const r = await api.claudeUsageRefresh(); setU({ ...r, auto: u.auto }); } catch (e) { setU({ state: "error", detail: String(e), auto: u.auto }); }
+    setBusy(false);
+  };
+  const bad = u.state === "charged" || u.state === "error" || u.state === "login_needed";
+  const at = u.at && u.state === "ok" ? ` (${new Date(u.at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })})` : "";
+  return (
+    <div className="row space model-usage" data-testid="model-usage" style={{ marginTop: 6, gap: 8 }}>
+      <span className={bad ? "err" : "hint"} style={{ margin: 0, flex: 1 }}>
+        <strong>אחוז שבועי לפי מודל (Claude):</strong> {busy ? USAGE_TEXT.busy : USAGE_TEXT[u.state]}{at}{u.state === "error" && u.detail ? `: ${u.detail}` : ""}
+      </span>
+      <label className="row hint" style={{ gap: 4, margin: 0 }} title="בדיקה כל 10 דקות דרך הפקודה /usage של Claude Code. הבדיקה לא שולחת שאלה למודל ולא צורכת טוקנים.">
+        <input type="checkbox" checked={u.auto ?? true} onChange={(e) => { const on = e.target.checked; api.setClaudeUsageAuto(on).then(() => setU({ ...u, auto: on })).catch(() => {}); }} /> אוטומטי
+      </label>
+      <button className="btn outline" style={{ padding: "3px 10px" }} disabled={busy} onClick={refresh}><RefreshCw size={14} /> {u.state === "charged" ? "נסה שוב" : "רענן"}</button>
+    </div>
+  );
+}
+
 export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; provider: string | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -89,6 +131,7 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
   return (
     <Card title={<><Gauge size={18} /> מנויים ומכסות {list.length > 1 && <small>({list.length} מנויים)</small>}</>}
       extra={inTauri ? <button className="btn outline" style={{ padding: "3px 10px" }} onClick={() => api.openMiniWindow().catch(() => {})} title="חלון קטן שנשאר מעל כל החלונות"><PictureInPicture2 size={14} /> חלון קטן</button> : undefined}>
+      {inTauri && (!provider || provider === "anthropic") && <ModelUsageLine />}
       {list.length === 0 ? (
         <Empty>
           עדיין לא התקבל נתון מכסה. Claude Code מדווח כמה נוצל מהמנוי ומתי הוא מתאפס רק למנויי Pro/Max/Ultra, ורק אחרי הבקשה הראשונה בכל שיחה.

@@ -117,3 +117,11 @@ No open blocking failure in the implemented scope.
   `newest_report_wins_across_sessions_and_restarts` and the updated `reads_tokens_and_quota_and_nothing_private`.
   `cargo test --workspace --release`, clippy `-D warnings`: clean. PC session also measured 0 px overflow on all 5 Settings tabs
   at 1024x680, 1366x768, 1440x900 (Chrome, mocked backend, not WebView2).
+
+## Claude per-model usage (`/usage`) — Round A (local Linux container, 2026-12-13)
+- `cargo test --workspace --release`: 98 passed, 0 failed (new: `usage_command_gives_per_model_windows` with the real output
+  captured on the owner's PC, `usage_report_joins_the_account_by_email_and_is_not_a_conversation`, fake-`claude` end-to-end,
+  direct-spawn + timeout). clippy `-D warnings`: clean. `tsc`: clean. `vitest`: 22/22.
+- Real-world evidence so far (PC session, Claude Code 2.1.345, Max): the command returns the report with zero cost / zero turns
+  when started directly; started through Git Bash the prompt was rewritten and cost ~$0.058 once. The app never uses a shell.
+- NOT run: the runner inside an installed Windows build (exe discovery, no console window, 10-minute timer). Round C pending.

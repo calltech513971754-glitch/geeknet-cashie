@@ -257,6 +257,14 @@ const MIGRATIONS: &[&str] = &[
     r#"
     DELETE FROM plan_limit_snapshots WHERE source = 'codex_session_log';
     "#,
+    // Which account a quota report belongs to, when the report itself is not a real conversation
+    // (Claude Code `/usage`): resolved through the sign-in e-mail.
+    r#"
+    CREATE TABLE plan_session_account (
+        session_id TEXT PRIMARY KEY,
+        email TEXT NOT NULL
+    );
+    "#,
 ];
 
 pub struct Store {
