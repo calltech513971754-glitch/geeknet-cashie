@@ -2,6 +2,17 @@
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-12
+### Changed
+- Main Cashier redesigned to fit the window with no scrolling (checked from 1024x680 up): subscriptions and quotas first, one line
+  per quota (label, bar, percent, reset); five small numbers of the day that open the screen behind them, including the monthly
+  budget and the newest alert; one row of providers instead of separate "cost by provider" and "connections" blocks. Live activity
+  shows as many rows as fit, with "הקודם"/"הבא" pages, and now the time of each request. With many subscriptions or a small window
+  the quotas get a denser view, then pages. The action column appears only while a managed agent runs.
+- A problem with the weekly percent per model is a named button ("נדרשת התחברות") that opens the full instruction.
+### Fixed
+- The quotas card said "not checked yet" while showing percentages from an earlier check.
+- In a small window the update indicator covered the "Reports" button.
+
 ### Fixed
 - Claude `/usage` check: the reset time is rounded to the nearest minute (Claude reports 09:09:59 on one call and 09:10:00 on
   the next, which looked like a change every 10 minutes and showed 11:09 instead of 11:10); the user's hooks and MCP servers
@@ -13,10 +24,8 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   this collector with the current token (a stale token no longer leaves Codex uncounted).
 
 ### Changed
-- Every screen fits the window without page scrolling. Main Cashier: compact figures row, a side panel with three clear
-  buttons (subscription quotas / cost and budget / connections) and live activity filling the rest; quota rows are one line
-  each (name, bar, percent, reset). Reports are split into tabs; the guide shows one topic at a time; long explanations moved
-  behind "מידע נוסף". Only a long list (activity, runs, alerts, audit log) scrolls, inside its own frame.
+- Every screen fits the window without page scrolling. Reports are split into tabs; the guide shows one topic at a time; long
+  explanations moved behind "מידע נוסף". On screens other than the Main Cashier only a long list scrolls, inside its own frame.
 
 ### Added
 - Claude weekly percent per model (for example Fable) on the quotas card and the small quota window. Source: Claude Code's own

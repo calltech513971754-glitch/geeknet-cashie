@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { accountTitle, ModelUsageLine, PlanUsage, untilText, windowLabel } from "../components/PlanUsage";
+import { accountTitle, fitAccounts, ModelUsageLine, PlanUsage, untilText, windowLabel } from "../components/PlanUsage";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(cleanup);
@@ -48,6 +48,20 @@ describe("subscription plans", () => {
   });
 });
 
+describe("fits without scrolling", () => {
+  const acc = (id: string, n: number) => base({ account_id: id, windows: Array.from({ length: n }, (_, i) => ({ window: `w${i}`, used_percentage: 1, remaining_percentage: 99, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: "", tokens_in_window: null, requests_in_window: null, requests_without_tokens: null })) });
+  const list = [acc("a", 3), acc("b", 3), acc("c", 2)];
+  it("uses the roomy view when there is space, then compact, then pages; no subscription is lost", () => {
+    expect(fitAccounts(list, { w: 700, h: 600 })).toMatchObject({ compact: false, cols: 1 });
+    expect(fitAccounts(list, { w: 500, h: 330 })).toMatchObject({ compact: true });
+    expect(fitAccounts(list, { w: 500, h: 330 }).pages).toHaveLength(1);
+    const small = fitAccounts(list, { w: 300, h: 150 });
+    expect(small.pages.map((p) => p.map((a) => a.account_id))).toEqual([["a"], ["b"], ["c"]]);
+    expect(fitAccounts(list, { w: 1000, h: 250 }).cols).toBe(2);
+    expect(fitAccounts(list, null).pages).toEqual([list]);
+  });
+});
+
 describe("weekly percent per model", () => {
   it("names the per-model window and tells the user to log in when Claude Code has no login", async () => {
     expect(windowLabel("seven_day:Fable")).toBe("שבועי (7 ימים) · Fable");
@@ -56,7 +70,9 @@ describe("weekly percent per model", () => {
     vi.spyOn(api, "claudeUsageState").mockResolvedValue({ state: "login_needed", auto: true });
     const refresh = vi.spyOn(api, "claudeUsageRefresh").mockResolvedValue({ state: "ok", at: "2026-12-13T05:00:00Z", windows: 3 });
     render(<ModelUsageLine />);
-    expect((await screen.findByTestId("model-usage")).textContent).toContain("claude auth login");
+    // the header names the problem; the full instruction opens on click
+    fireEvent.click(await screen.findByRole("button", { name: /נדרשת התחברות/ }));
+    expect(screen.getByRole("dialog").textContent).toContain("claude auth login");
     fireEvent.click(screen.getByRole("button", { name: /רענן/ }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId("model-usage").textContent).toContain("מעודכן"));
@@ -66,7 +82,8 @@ describe("weekly percent per model", () => {
   it("a check that reached a model is shown as stopped, with a manual retry only", async () => {
     vi.spyOn(api, "claudeUsageState").mockResolvedValue({ state: "charged", auto: true });
     render(<ModelUsageLine />);
-    expect((await screen.findByTestId("model-usage")).textContent).toContain("לא תרוץ שוב לבד");
+    fireEvent.click(await screen.findByRole("button", { name: /הבדיקה נעצרה/ }));
+    expect(screen.getByRole("dialog").textContent).toContain("לא תרוץ שוב לבד");
     expect(screen.getByRole("button", { name: /נסה שוב/ })).toBeTruthy();
     vi.restoreAllMocks();
   });
