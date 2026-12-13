@@ -3,6 +3,14 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-12
 ### Added
+- Codex (GPT) without setup: the app reads, read-only, the session files Codex itself keeps (`~/.codex/sessions`, written by the
+  CLI, the VS Code extension and the Codex app) and takes only the `token_count` lines: tokens per model call, plan usage
+  percent and reset time. Codex subscriptions now appear on the quotas card and in the small quota window. No double counting
+  when Codex's OTLP telemetry is also set up. Fixture-tested only.
+- Gemini CLI: token counting through its official OpenTelemetry (`gemini_cli.api_response`), set up from Settings → Connect
+  tools (backup first, never replaces another destination, prompts off, e-mail not stored). Fixture-tested only. Note: per
+  Google, since 2026-06-18 Gemini CLI serves only paid API keys / enterprise licences; Antigravity is not supported yet.
+- Real state badge per tool in Settings: "counted" (data stored), "waiting for data" (connected, nothing arrived), "not connected".
 - Compact always-on-top quota panel (tray → "חלון מכסות קטן", or "חלון קטן" on the quotas card): every Claude
   subscription with 5-hour and weekly % and reset time, today's tokens per provider, stop-all button. Codex/ChatGPT, Gemini
   and Grok rows say "subscription quota: unknown, no official source".

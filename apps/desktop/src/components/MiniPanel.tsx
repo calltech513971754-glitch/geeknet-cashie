@@ -7,10 +7,9 @@ import { tokens } from "../format";
 import { providerName } from "../i18n";
 import type { ManagedRun, PlanAccountUsage, Summary } from "../types";
 import { ProviderGlyph } from "./common";
-import { accountTitle, untilText } from "./PlanUsage";
+import { accountTitle, untilText, windowLabel } from "./PlanUsage";
 import { startOfTodayIso } from "../format";
 
-const SHORT: Record<string, string> = { five_hour: "5 שעות", seven_day: "שבועי", spend_limit: "הוצאה" };
 const OTHERS = ["openai", "google", "xai"] as const;
 
 function resetAt(iso: string): string {
@@ -18,6 +17,26 @@ function resetAt(iso: string): string {
   const same = d.toDateString() === new Date().toDateString();
   return same ? d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })
     : d.toLocaleString("he-IL", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function Accounts({ list, now }: { list: PlanAccountUsage[]; now: number }) {
+  return (
+    <>
+        {list.map((a) => (
+          <div key={a.account_id ?? "?"} className="mini-account" data-testid="mini-account">
+            <div className="mini-name ltr">{accountTitle(a)}</div>
+            {a.windows.map((w) => (
+              <div key={w.window} className="mini-row">
+                <span>{windowLabel(w.window, true)}</span>
+                <span className="mini-bar"><span style={{ width: `${Math.min(100, w.used_percentage ?? 0)}%`, background: (w.used_percentage ?? 0) >= 90 ? "#e11d48" : (w.used_percentage ?? 0) >= 70 ? "#f59e0b" : undefined }} /></span>
+                <strong className="ltr">{w.used_percentage == null ? "לא ידוע" : `${Math.round(w.used_percentage)}%`}</strong>
+                <span className="hint">{w.resets_at ? (w.reset_since_report ? "התאפס" : `${resetAt(w.resets_at)} · ${untilText(w.resets_at, now)}`) : ""}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+    </>
+  );
 }
 
 export function MiniPanel() {
@@ -57,19 +76,7 @@ export function MiniPanel() {
       <section className="mini-provider">
         <div className="mini-title"><ProviderGlyph p="anthropic" /> Claude <span className="hint">· היום {tokens(sum?.by_provider.find((x) => x.provider === "anthropic")?.tokens_known ?? null)} טוקנים</span></div>
         {claude.length === 0 && <div className="hint">מכסת מנוי: לא ידוע עדיין (מגיע מ־Claude Code אחרי הבקשה הראשונה)</div>}
-        {claude.map((a) => (
-          <div key={a.account_id ?? "?"} className="mini-account" data-testid="mini-account">
-            <div className="mini-name ltr">{accountTitle(a)}</div>
-            {a.windows.map((w) => (
-              <div key={w.window} className="mini-row">
-                <span>{SHORT[w.window] ?? w.window}</span>
-                <span className="mini-bar"><span style={{ width: `${Math.min(100, w.used_percentage ?? 0)}%`, background: (w.used_percentage ?? 0) >= 90 ? "#e11d48" : (w.used_percentage ?? 0) >= 70 ? "#f59e0b" : undefined }} /></span>
-                <strong className="ltr">{w.used_percentage == null ? "לא ידוע" : `${Math.round(w.used_percentage)}%`}</strong>
-                <span className="hint">{w.resets_at ? (w.reset_since_report ? "התאפס" : `${resetAt(w.resets_at)} · ${untilText(w.resets_at, now)}`) : ""}</span>
-              </div>
-            ))}
-          </div>
-        ))}
+        <Accounts list={claude} now={now} />
       </section>
 
       {OTHERS.map((p) => {
@@ -77,7 +84,9 @@ export function MiniPanel() {
         return (
           <section key={p} className="mini-provider">
             <div className="mini-title"><ProviderGlyph p={p} /> {providerName[p]} <span className="hint">· היום {ps?.requests ? `${tokens(ps.tokens_known)} טוקנים` : "לא נספר שימוש"}</span></div>
-            <div className="hint">מכסת מנוי: לא ידוע — אין מקור רשמי</div>
+            {plans.some((x) => x.provider === p)
+              ? <Accounts list={plans.filter((x) => x.provider === p)} now={now} />
+              : <div className="hint">{p === "openai" ? "מכסת מנוי: לא ידוע עדיין (מגיע מ־Codex אחרי הבקשה הראשונה)" : "מכסת מנוי: לא ידוע, עדיין אין מקור"}</div>}
           </section>
         );
       })}

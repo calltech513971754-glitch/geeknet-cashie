@@ -42,6 +42,12 @@ fn is_ours(endpoint: &str) -> bool {
     endpoint.starts_with("http://127.0.0.1:") && endpoint.ends_with("/v1/logs")
 }
 
+/// True when this config already exports Codex telemetry to our loopback collector.
+pub fn points_here(config_text: &str) -> bool {
+    let Ok(doc) = config_text.parse::<DocumentMut>() else { return false };
+    doc.get("otel").and_then(|o| o.as_table()).and_then(existing_endpoint).is_some_and(|ep| is_ours(&ep))
+}
+
 pub fn plan(existing: &str, port: u16, token: &str, force: bool) -> Result<CodexPlan, String> {
     let mut doc: DocumentMut = existing.parse().map_err(|e| format!("config.toml פגום: {e}"))?;
     let otel = doc.entry("otel").or_insert_with(|| Item::Table(Table::new()));

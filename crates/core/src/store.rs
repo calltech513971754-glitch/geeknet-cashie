@@ -487,6 +487,13 @@ impl Store {
 
     // ---------------------------------------------------------------- settings
 
+    /// Per data source: how many observations were stored and when the last one arrived.
+    pub fn source_activity(&self) -> Result<Vec<(String, i64, Option<String>)>> {
+        let mut st = self.conn.prepare("SELECT source, COUNT(*), MAX(received_at) FROM observations GROUP BY source")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
+        Ok(rows)
+    }
+
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0)).optional()?)
     }

@@ -16,9 +16,10 @@ const he: Section[] = [
     "הגדרות ← \"Claude Code — טלמטריה רשמית\" ← \"הגדר (עם גיבוי)\".",
     "פתח מחדש את Claude Code. מעכשיו כל בקשה נספרת בזמן אמת.",
   ] },
-  { title: "3. ספירת טוקנים של GPT (Codex CLI)", steps: [
-    "הגדרות ← \"OpenAI Codex CLI (GPT) — טלמטריה רשמית\" ← \"הגדר (עם גיבוי)\".",
-    "פתח מחדש את Codex. הטוקנים של GPT יופיעו תחת OpenAI.",
+  { title: "3. ספירת טוקנים של GPT (Codex) ושל Gemini CLI", steps: [
+    "Codex (טרמינל, VS Code, אפליקציה): אין צורך בהגדרה. האפליקציה קוראת את קובצי השיחות ש־Codex שומר במחשב, ומציגה טוקנים, אחוז ניצול מהמנוי ומועד איפוס.",
+    "Gemini CLI: הגדרות ← \"חיבור כלים\" ← Gemini CLI ← \"הגדר (עם גיבוי)\", ואז פתח מחדש את Gemini CLI.",
+    "ליד כל כלי מופיע מצב אמיתי: \"נספר\", \"מחכה לנתונים\" או \"לא מחובר\".",
     "שימוש באתר או באפליקציה של ChatGPT לא מדווח טוקנים. אפשר לראות בו רק את שם המודל דרך התוסף לדפדפן.",
   ] },
   { title: "4. חיבור חשבונות", steps: [
@@ -65,9 +66,10 @@ const en: Section[] = [
     "Settings → \"Claude Code — official telemetry\" → \"Set up (with backup)\".",
     "Restart Claude Code. Every request is now counted in real time.",
   ] },
-  { title: "3. Counting GPT tokens (Codex CLI)", steps: [
-    "Settings → \"OpenAI Codex CLI (GPT) — official telemetry\" → \"Set up (with backup)\".",
-    "Restart Codex. GPT tokens appear under OpenAI.",
+  { title: "3. Counting GPT (Codex) and Gemini CLI tokens", steps: [
+    "Codex (terminal, VS Code, app): no setup needed. The app reads the session files Codex keeps on this computer and shows tokens, plan usage percent and reset time.",
+    "Gemini CLI: Settings → \"Connect tools\" → Gemini CLI → \"Set up (with backup)\", then restart Gemini CLI.",
+    "Each tool shows its real state: \"counted\", \"waiting for data\" or \"not connected\".",
     "The ChatGPT website and app do not report tokens; the browser extension can only show the model name.",
   ] },
   { title: "4. Connecting accounts", steps: [

@@ -11,6 +11,16 @@ const WINDOW_LABEL: Record<string, string> = {
   spend_limit: "מגבלת הוצאה",
 };
 
+const TOOL: Record<string, string> = { anthropic: "Claude Code", openai: "Codex", google: "Gemini CLI" };
+
+/** Window name → label. A separate quota (e.g. per model) arrives as `window:name`. */
+export function windowLabel(w: string, short = false): string {
+  const [base, extra] = w.split(":");
+  const known = short ? ({ five_hour: "5 שעות", seven_day: "שבועי", spend_limit: "הוצאה" } as Record<string, string>)[base] : WINDOW_LABEL[base];
+  const label = known ?? (base.startsWith("codex_") ? "מכסה" : base);
+  return extra ? `${label} · ${extra}` : label;
+}
+
 /** "בעוד 1:25 ש׳" / "בעוד 3 ימים" — relative to `now`. */
 export function untilText(iso: string, now: number): string {
   const ms = new Date(iso).getTime() - now;
@@ -39,8 +49,8 @@ export function accountTitle(a: PlanAccountUsage): string {
   return "מנוי שעוד לא זוהה";
 }
 
-function WindowRow({ w, now }: { w: PlanWindow; now: number }) {
-  const label = WINDOW_LABEL[w.window] ?? w.window;
+function WindowRow({ w, now, tool }: { w: PlanWindow; now: number; tool: string }) {
+  const label = windowLabel(w.window);
   const pct = w.used_percentage;
   const tone = pct == null ? "" : pct >= 90 ? "#e11d48" : pct >= 70 ? "#f59e0b" : "#14b8a6";
   return (
@@ -57,7 +67,7 @@ function WindowRow({ w, now }: { w: PlanWindow; now: number }) {
       <div className="hint" style={{ margin: 0 }}>
         {w.resets_at
           ? w.reset_since_report
-            ? <>התאפס ב־{when(w.resets_at)} · ממתין לנתון חדש מ־Claude Code</>
+            ? <>התאפס ב־{when(w.resets_at)} · ממתין לנתון חדש מ־{tool}</>
             : <>מתאפס ב־{when(w.resets_at)} ({untilText(w.resets_at, now)})</>
           : "מועד האיפוס לא ידוע"}
         {w.used_usd != null && w.limit_usd != null && <> · <span className="ltr">${w.used_usd} / ${w.limit_usd}</span></>}
@@ -82,7 +92,7 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
       {list.length === 0 ? (
         <Empty>
           עדיין לא התקבל נתון מכסה. Claude Code מדווח כמה נוצל מהמנוי ומתי הוא מתאפס רק למנויי Pro/Max/Ultra, ורק אחרי הבקשה הראשונה בכל שיחה.
-          ודא שהפעלת "ניטור בזמן אמת" (כולל שורת הסטטוס). ל־ChatGPT/Codex, Gemini ו־Grok אין מקור רשמי למכסת מנוי, ולכן היא לא מוצגת.
+          ודא שהפעלת "ניטור בזמן אמת" (כולל שורת הסטטוס). מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. ל־Gemini ול־Grok עדיין אין מקור למכסת מנוי, ולכן היא לא מוצגת.
         </Empty>
       ) : (
         <div className="plans">
@@ -90,15 +100,15 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
             <div key={`${a.provider}:${a.account_id ?? "?"}`} className="plan-account" data-testid="plan-account">
               <div className="row space" style={{ marginBottom: 6 }}>
                 <span className="row" style={{ gap: 6 }}><ProviderGlyph p={a.provider} /> <strong className={a.account_label ? "ltr" : ""}>{accountTitle(a)}</strong></span>
-                <span className="pill" title="הערכים נמסרו על ידי Claude Code מתוך המנוי שלך; אינם הערכה של האפליקציה">מדווח{a.source === "demo" ? " · הדגמה" : ""}</span>
+                <span className="pill" title={`הערכים נמסרו על ידי ${TOOL[a.provider] ?? a.provider} מתוך המנוי שלך; אינם הערכה של האפליקציה`}>מדווח{a.source === "demo" ? " · הדגמה" : ""}</span>
               </div>
-              {a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} />)}
+              {a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} />)}
               <div className="hint" style={{ marginTop: 4 }}>
                 <MessageSquare size={13} /> {a.sessions} שיחות{a.last_session_name ? <> · אחרונה: <strong>{a.last_session_name}</strong></> : null}
               </div>
             </div>
           ))}
-          <p className="hint">האחוזים ומועדי האיפוס מגיעים מ־Claude Code. Anthropic לא מפרסמת את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
+          <p className="hint">האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
         </div>
       )}
     </Card>

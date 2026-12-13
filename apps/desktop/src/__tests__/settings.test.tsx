@@ -15,6 +15,12 @@ const info = {
 function open() {
   vi.spyOn(api, "claudeTelemetryPlan").mockResolvedValue({ path: "p", exists: true, changed_keys: ["A"], conflicts: [], token_persisted: true });
   vi.spyOn(api, "codexTelemetryPlan").mockResolvedValue({ path: "c", changed: true, conflict: null, token_persisted: true } as never);
+  vi.spyOn(api, "geminiTelemetryPlan").mockResolvedValue({ path: "g", exists: false, changed: true, conflict: null, token_persisted: true });
+  vi.spyOn(api, "toolStatus").mockResolvedValue([
+    { tool: "claude_code", state: "counted", observations: 3, last_at: "2026-12-13T04:00:00Z" },
+    { tool: "codex", state: "waiting", observations: 0, last_at: null },
+    { tool: "gemini_cli", state: "not_connected", observations: 0, last_at: null },
+  ]);
   vi.spyOn(api, "getSessionNames").mockResolvedValue(true);
   render(<Settings info={info} reload={() => {}} />);
 }
@@ -49,5 +55,16 @@ describe("settings", () => {
     fireEvent.click(screen.getByText("מחק…"));
     fireEvent.change(screen.getByDisplayValue("180"), { target: { value: "1" } });
     expect(screen.queryByText("כן, מחק לצמיתות")).toBeNull();
+  });
+
+  it("shows the real state of every tool and a Gemini CLI setup button", async () => {
+    open();
+    expect((await screen.findByTestId("tool-claude_code")).textContent).toBe("נספר");
+    expect(screen.getByTestId("tool-codex").textContent).toBe("מחכה לנתונים");
+    expect(screen.getByTestId("tool-gemini_cli").textContent).toBe("לא מחובר");
+    const apply = vi.spyOn(api, "geminiTelemetryApply").mockResolvedValue({ backup: null, changed: true });
+    const gem = screen.getByRole("heading", { name: "Gemini CLI" }).closest("section")!;
+    fireEvent.click(within(gem).getByRole("button", { name: /הגדר/ }));
+    await waitFor(() => expect(apply).toHaveBeenCalledWith(false));
   });
 });

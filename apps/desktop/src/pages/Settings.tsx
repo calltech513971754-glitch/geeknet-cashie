@@ -1,7 +1,7 @@
 import { Info } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { api } from "../api";
+import { api, type ToolStatus } from "../api";
 import { Card } from "../components/common";
 import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
 import type { AppInfo } from "../types";
@@ -14,6 +14,15 @@ const tabs: [SettingsTab, string][] = [["connect", "חיבור כלים"], ["ale
 
 /** Long explanations open in a dialog, so every tab fits the minimum window (1024x680) without scrolling.
  *  Portal: .card has backdrop-filter, which would trap a fixed-position dialog inside the card. */
+/** Real state of one tool: "נספר" only when data from it is actually stored. */
+function ToolBadge({ s }: { s?: ToolStatus }) {
+  if (!s) return null;
+  const when = s.last_at ? new Date(s.last_at).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  if (s.state === "counted") return <span className="badge ok" data-testid={`tool-${s.tool}`} title={`${s.observations} דיווחים; אחרון: ${when}`}>נספר</span>;
+  if (s.state === "waiting") return <span className="badge warn" data-testid={`tool-${s.tool}`} title="מחובר, אבל עוד לא הגיע ממנו נתון">מחכה לנתונים</span>;
+  return <span className="badge muted" data-testid={`tool-${s.tool}`}>לא מחובר</span>;
+}
+
 function More({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -42,6 +51,10 @@ function More({ title, children }: { title: string; children: ReactNode }) {
 export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [codex, setCodex] = useState<CodexPlan | null>(null);
+  const [gemini, setGemini] = useState<CodexPlan | null>(null);
+  const [geminiErr, setGeminiErr] = useState<string | null>(null);
+  const [tools, setTools] = useState<ToolStatus[]>([]);
+  const status = (tool: ToolStatus["tool"]) => tools.find((x) => x.tool === tool);
   const [planErr, setPlanErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [tab, setTab] = useState<SettingsTab>("connect");
@@ -59,7 +72,9 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
     if (info && !info.preview) {
       api.claudeTelemetryPlan().then((p) => { setPlan(p); setPlanErr(null); }).catch((e) => setPlanErr(String(e)));
       api.codexTelemetryPlan().then(setCodex).catch((e) => setMsg(String(e)));
+      api.geminiTelemetryPlan().then((g) => { setGemini(g); setGeminiErr(null); }).catch((e) => setGeminiErr(String(e)));
     }
+    api.toolStatus().then(setTools).catch(() => setTools([]));
     api.getSessionNames().then(setNames).catch(() => setNames(null));
   }, [info]);
 
@@ -97,7 +112,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           <dt>סטטיסטיקה</dt><dd className="ltr">{info?.gateway_stats ? Object.entries(info.gateway_stats).map(([k, v]) => `${k}=${v}`).join(" · ") : "—"}</dd>
         </dl>
       </Card>}
-      {tab === "connect" && <Card title="Claude Code — טלמטריה רשמית" extra={<More title="Claude Code — טלמטריה רשמית">{plan && <p>קובץ ההגדרות: <span className="ltr">{plan.path}</span></p>}<p>נכתבים רק בלוק env, hook של SessionStart (לזיהוי תיקיית הפרויקט) ושורת סטטוס (statusLine) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). שורת הסטטוס מריצה סקריפט קטן שנכתב ליד הקובץ ושולח ל־collector המקומי רק את אחוז הניצול של המנוי, מועד האיפוס, שם השיחה והמודל, ומציגה אותם בתחתית Claude Code. תוכן prompts נשאר כבוי.</p></More>}>
+      {tab === "connect" && <Card title="Claude Code — טלמטריה רשמית" extra={<div className="row"><ToolBadge s={status("claude_code")} /><More title="Claude Code — טלמטריה רשמית">{plan && <p>קובץ ההגדרות: <span className="ltr">{plan.path}</span></p>}<p>נכתבים רק בלוק env, hook של SessionStart (לזיהוי תיקיית הפרויקט) ושורת סטטוס (statusLine) בקובץ ההגדרות של המשתמש (Claude Code מתעלם ממשתני OTEL בהגדרות פרויקט). שורת הסטטוס מריצה סקריפט קטן שנכתב ליד הקובץ ושולח ל־collector המקומי רק את אחוז הניצול של המנוי, מועד האיפוס, שם השיחה והמודל, ומציגה אותם בתחתית Claude Code. תוכן prompts נשאר כבוי.</p><p>הפעל מחדש את Claude Code לאחר השינוי.</p></More></div>}>
         {plan ? (
           <>
             {plan.conflicts.length > 0 ? (
@@ -105,7 +120,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
             ) : plan.changed_keys.length === 0 ? <div className="okmsg">כבר מוגדר</div> : <div>יתווספו: <span className="ltr">{plan.changed_keys.join(", ")}</span></div>}
             <div className="row" style={{ marginTop: 8 }}>
               <button className="btn primary" disabled={plan.conflicts.length > 0 || plan.changed_keys.length === 0 || !plan.token_persisted}
-                title={plan.conflicts.length > 0 ? "קיים יעד טלמטריה אחר" : plan.changed_keys.length === 0 ? "כבר מוגדר, אין מה לשנות" : !plan.token_persisted ? "מאגר האישורים של Windows לא זמין, ולכן ההגדרה לא תשרוד הפעלה מחדש" : undefined} onClick={() => run(() => api.claudeTelemetryApply(false), (r) => `עודכן. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>{plan.changed_keys.length > 0 && plan.changed_keys.every((k) => k.startsWith("hooks.")) ? "הפעל זיהוי פרויקטים (עם גיבוי)" : "הגדר ניטור וזיהוי פרויקטים (עם גיבוי)"}</button>
+                title={plan.conflicts.length > 0 ? "קיים יעד טלמטריה אחר" : plan.changed_keys.length === 0 ? "כבר מוגדר, אין מה לשנות" : !plan.token_persisted ? "מאגר האישורים של Windows לא זמין, ולכן ההגדרה לא תשרוד הפעלה מחדש" : undefined} onClick={() => run(() => api.claudeTelemetryApply(false), (r) => `עודכן, הפעל מחדש את הכלי. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>{plan.changed_keys.length > 0 && plan.changed_keys.every((k) => k.startsWith("hooks.")) ? "הפעל זיהוי פרויקטים (עם גיבוי)" : "הגדר ניטור וזיהוי פרויקטים (עם גיבוי)"}</button>
               {plan.conflicts.length > 0 && <button className="btn danger" onClick={() => run(() => api.claudeTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים (עם גיבוי)</button>}
             </div>
             {plan.statusline_conflict && (
@@ -114,7 +129,6 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
                 <button className="btn danger" onClick={() => run(() => api.claudeTelemetryApply(true), () => "שורת הסטטוס הוחלפה בשל GeekNet_Cashier; הקובץ הקודם גובה")}>החלף בשורת הסטטוס שלנו (עם גיבוי)</button>
               </div>
             )}
-            <p className="hint">הפעל מחדש את Claude Code לאחר השינוי.</p>
           </>
         ) : planErr ? <div className="err">לא ניתן לקרוא את הגדרות Claude Code: {planErr}</div> : <p className="hint">{info?.preview ? "זמין באפליקציה בלבד" : "טוען..."}</p>}
       </Card>}
@@ -125,19 +139,32 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
         </label>
         <p className="hint">שם השיחה עלול לרמוז על התוכן שלה. הוא נשמר רק במחשב הזה, ונכלל ביצוא CSV. כיבוי עוצר שמירה של שמות חדשים; שמות שכבר נשמרו נמחקים יחד עם הנתונים במחיקה לפי תאריך.</p>
       </Card>}
-      {tab === "connect" && <Card title="OpenAI Codex CLI (GPT) — טלמטריה רשמית" extra={<More title="OpenAI Codex CLI (GPT) — טלמטריה רשמית">{codex && <p>קובץ ההגדרות: <span className="ltr">{codex.path}</span></p>}<p>כך נספרים טוקנים של GPT מ־Codex CLI (גם בחשבון ChatGPT וגם במפתח API). תוכן prompts נשאר כבוי. שימוש באתר או באפליקציית ChatGPT אינו מדווח טוקנים: הוא נמדד רק דרך התוסף לדפדפן (חלקי) או דרך ה־gateway / ייבוא חיוב של מפתח Admin.</p></More>}>
+      {tab === "connect" && <div className="settings-pair">
+      <Card title="Codex (GPT)" extra={<div className="row"><ToolBadge s={status("codex")} /><More title="Codex (GPT)">{codex && <p>קובץ ההגדרות: <span className="ltr">{codex.path}</span></p>}<p>Codex (בטרמינל, ב־VS Code ובאפליקציה) שומר במחשב קובץ לכל שיחה, ובו מספר הטוקנים של כל בקשה, אחוז הניצול של המנוי ומועד האיפוס. האפליקציה קוראת משם רק את המספרים האלה, בלי תוכן השיחה, ולא משנה את הקבצים. לכן אין צורך בהגדרה: מספיק לעבוד ב־Codex.</p><p>הלחצן "הגדר" מוסיף גם טלמטריה רשמית (בלוק <span className="ltr">[otel]</span>) לדיווח מיידי. תוכן prompts נשאר כבוי. האתר והאפליקציה של ChatGPT לא מדווחים טוקנים.</p></More></div>}>
         {codex ? (
           <>
             {codex.conflict ? <div className="err">ב־Codex מוגדר יעד טלמטריה אחר (<span className="ltr">{codex.conflict}</span>). לא נחליף אותו בשקט.</div>
-              : !codex.changed ? <div className="okmsg">כבר מוגדר</div> : <div>יתווסף בלוק <span className="ltr">[otel]</span> שמפנה ל־collector המקומי</div>}
+              : <div>{!codex.changed ? "נספר לבד. דיווח מיידי מוגדר." : "נספר לבד, בלי הגדרה. רשות: דיווח מיידי"}</div>}
             <div className="row" style={{ marginTop: 8 }}>
-              <button className="btn primary" disabled={!!codex.conflict || !codex.changed || !codex.token_persisted} onClick={() => run(() => api.codexTelemetryApply(false), (r) => `עודכן. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
-              {codex.conflict && <button className="btn danger" onClick={() => run(() => api.codexTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים (עם גיבוי)</button>}
+              <button className="btn primary" disabled={!!codex.conflict || !codex.changed || !codex.token_persisted} onClick={() => run(() => api.codexTelemetryApply(false), (r) => `עודכן, הפעל מחדש את הכלי. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
+              {codex.conflict && <button className="btn danger" onClick={() => run(() => api.codexTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים</button>}
             </div>
-            <p className="hint">הפעל מחדש את Codex לאחר השינוי. האתר והאפליקציה של ChatGPT לא מדווחים טוקנים.</p>
           </>
         ) : <p className="hint">זמין באפליקציה בלבד</p>}
-      </Card>}
+      </Card>
+      <Card title="Gemini CLI" extra={<div className="row"><ToolBadge s={status("gemini_cli")} /><More title="Gemini CLI">{gemini && <p>קובץ ההגדרות: <span className="ltr">{gemini.path}</span></p>}<p>נכתב רק בלוק <span className="ltr">telemetry</span> בקובץ ההגדרות של Gemini CLI, שמפנה את הדיווח הרשמי שלו ל־collector המקומי. נספרים טוקנים לכל בקשה ולכל מודל. תוכן prompts נשאר כבוי, וכתובת הדוא"ל שלך לא נשמרת.</p><p>הפעל מחדש את Gemini CLI לאחר השינוי. האתר והאפליקציה של Gemini לא מדווחים טוקנים. שים לב: לפי Google, מאז 18.6.2026 Gemini CLI עובד רק עם מפתח API בתשלום או רישיון ארגוני; מנויי Pro/Ultra עברו ל־Antigravity, שעדיין לא נתמך כאן. עדיין לא נוסה מול Gemini CLI אמיתי.</p></More></div>}>
+        {gemini ? (
+          <>
+            {gemini.conflict ? <div className="err">ב־Gemini CLI מוגדר יעד טלמטריה אחר (<span className="ltr">{gemini.conflict}</span>). לא נחליף אותו בשקט.</div>
+              : !gemini.changed ? <div className="okmsg">כבר מוגדר</div> : <div>יתווסף דיווח ל־collector המקומי</div>}
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn primary" disabled={!!gemini.conflict || !gemini.changed || !gemini.token_persisted} onClick={() => run(() => api.geminiTelemetryApply(false), (r) => `עודכן, הפעל מחדש את הכלי. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
+              {gemini.conflict && <button className="btn danger" onClick={() => run(() => api.geminiTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים</button>}
+            </div>
+          </>
+        ) : geminiErr ? <div className="err">{geminiErr}</div> : <p className="hint">זמין באפליקציה בלבד</p>}
+      </Card>
+      </div>}
       {tab === "alerts" && <Card title="התראת לולאה (סוכן ששורף טוקנים)">
         <div className="form">
           <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.enabled} onChange={(e) => setL({ enabled: e.target.checked })} /> התראה פעילה</label>

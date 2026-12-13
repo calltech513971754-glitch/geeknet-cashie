@@ -25,6 +25,8 @@ export async function onDataChanged(cb: () => void): Promise<() => void> {
   };
 }
 
+export type ToolStatus = { tool: "claude_code" | "codex" | "gemini_cli" | "gateway"; state: "counted" | "waiting" | "not_connected"; observations: number; last_at: string | null };
+
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),
   setDemoMode: (demo: boolean) => call<void>("set_demo_mode", { demo }),
@@ -66,6 +68,9 @@ export const api = {
   claudeTelemetryPlan: () => call<{ path: string; exists: boolean; statusline_conflict?: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),
   claudeTelemetryApply: (force: boolean) => call<{ backup: string | null; changed_keys: string[]; statusline_conflict?: boolean }>("claude_telemetry_apply", { force }),
   codexTelemetryPlan: () => call<{ path: string; exists: boolean; changed: boolean; conflict: string | null; token_persisted: boolean }>("codex_telemetry_plan"),
+  geminiTelemetryPlan: () => call<{ path: string; exists: boolean; changed: boolean; conflict: string | null; token_persisted: boolean }>("gemini_telemetry_plan"),
+  geminiTelemetryApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("gemini_telemetry_apply", { force }),
+  toolStatus: () => call<ToolStatus[]>("tool_status"),
   codexTelemetryApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("codex_telemetry_apply", { force }),
   probeEnvironment: () => call<EnvComponent[]>("probe_environment"),
 };

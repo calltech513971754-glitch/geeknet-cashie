@@ -196,3 +196,6 @@ dl.kv dd { margin: 0; }
 .mini-row .hint { margin: 0; font-size: 11px; }
 .mini-bar { height: 6px; border-radius: 999px; background: #ece9f7; overflow: hidden; display: block; }
 .mini-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--primary), var(--primary-2)); }
+
+.settings-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.settings-pair > .card { margin: 0; }

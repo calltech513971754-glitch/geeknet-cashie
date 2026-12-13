@@ -105,3 +105,10 @@ PC; "Stop now", loop guard popup and siren on a real PC; real Codex CLI export; 
 keyboard-only and screen-reader pass; live connection checks; Chrome extension on live sites; CPU/RAM soak; disk-full and sleep/wake
 tests; macOS.
 No open blocking failure in the implemented scope.
+
+## Codex session files, Gemini CLI, tool status — Round A (local Linux container, 2026-12-13)
+- `cargo test --workspace --release`: all passed (collector 29 unit tests incl. 5 new `codex_logs`, 3 new `gemini_settings`, 1 new Gemini OTLP mapping).
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean. `tsc`: clean. `vitest`: 20/20.
+- Settings → Connect tools at 1024x680 and 1366x768 in the browser preview (Chromium): no scrolling in the main area.
+- NOT run: any real Codex, Gemini CLI or Windows run. Codex file format and Gemini event fields come from the vendors' public
+  source/docs (checked 2026-12-13) and are fixture-tested only. Rounds B/C (CI, real Windows PC) pending.

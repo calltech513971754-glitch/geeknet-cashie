@@ -5,7 +5,7 @@ mod demo;
 mod env_probe;
 mod providers;
 
-use geeknet_collector::{claude_settings, codex_settings};
+use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -749,6 +749,85 @@ fn codex_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
 }
 
+/// Gemini CLI: `telemetry` block of `~/.gemini/settings.json`.
+#[tauri::command]
+fn gemini_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
+    let path = gemini_settings::default_settings_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let plan = gemini_settings::plan(&gemini_settings::read(&path)?, c.port, &token, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn gemini_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let path = gemini_settings::default_settings_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let plan = gemini_settings::plan(&gemini_settings::read(&path)?, c.port, &token, force)?;
+    if plan.conflict.is_some() {
+        return Err("קיים יעד טלמטריה אחר ב־Gemini CLI. לא בוצע שינוי".into());
+    }
+    let backup = if plan.changed { gemini_settings::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "gemini_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
+}
+
+/// Per tool: is it connected, and did data really arrive? `state` is one of
+/// `counted` (data arrived), `waiting` (connected, nothing arrived yet), `not_connected`.
+/// Nothing is assumed: "counted" only when observations from that tool are stored.
+#[tauri::command]
+fn tool_status(state: State<AppState>) -> CmdResult<Value> {
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let activity = state.store(|s| s.source_activity())?;
+    let seen = |sources: &[&str]| -> (i64, Option<String>) {
+        let mut n = 0;
+        let mut last: Option<String> = None;
+        for (src, count, at) in &activity {
+            if sources.contains(&src.as_str()) {
+                n += count;
+                if at > &last {
+                    last = at.clone();
+                }
+            }
+        }
+        (n, last)
+    };
+    let entry = |id: &str, connected: bool, sources: &[&str]| {
+        let (n, last) = seen(sources);
+        let st = if n > 0 { "counted" } else if connected { "waiting" } else { "not_connected" };
+        json!({"tool": id, "state": st, "observations": n, "last_at": last})
+    };
+    let claude_ok = claude_settings::default_settings_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| claude_settings::plan(&v, c.port, &token, false, None).ok())
+        .is_some_and(|p| p.conflicts.is_empty() && p.changed_keys.is_empty());
+    let codex_ok = codex_logs::sessions_dir().is_some_and(|d| d.is_dir())
+        || codex_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| codex_settings::points_here(&t));
+    let gemini_ok = gemini_settings::default_settings_path()
+        .and_then(|p| gemini_settings::read(&p).ok())
+        .filter(|v| !v.is_null())
+        .and_then(|v| gemini_settings::plan(&v, c.port, &token, false).ok())
+        .is_some_and(|p| p.conflict.is_none() && !p.changed);
+    Ok(json!([
+        entry("claude_code", claude_ok, &["claude_code_otel"]),
+        entry("codex", codex_ok, &[codex_logs::SOURCE, "codex_otel"]),
+        entry("gemini_cli", gemini_ok, &["gemini_cli_otel"]),
+        entry("gateway", state.gateway.lock().map_err(err)?.running, &["gateway"]),
+    ]))
+}
+
 #[tauri::command]
 fn probe_environment() -> Vec<env_probe::Component> {
     env_probe::probe()
@@ -909,6 +988,8 @@ pub fn run() {
                         c.running = true;
                         c.addr = Some(h.addr.to_string());
                         *st.collector_stats.lock().unwrap() = Some(h.stats.clone());
+                        // Codex's own session files: tokens + plan quota, no setup needed
+                        codex_logs::spawn_scanner(h.tx.clone(), machine_name());
                         // API gateway shares the collector's writer queue
                         let gw = tauri::async_runtime::block_on(geeknet_collector::gateway::start_gateway(
                             live.clone(),
@@ -1016,6 +1097,9 @@ pub fn run() {
             claude_telemetry_apply,
             codex_telemetry_plan,
             codex_telemetry_apply,
+            gemini_telemetry_plan,
+            gemini_telemetry_apply,
+            tool_status,
             probe_environment
         ])
         .run(ctx)
