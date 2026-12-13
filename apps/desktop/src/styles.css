@@ -274,3 +274,7 @@ dl.kv dd { margin: 0; }
   .home-activity th:nth-child(3) { width: 14%; }
   .home-activity th:nth-child(6) { width: 34%; }
 }
+.cap-list { display: flex; flex-direction: column; gap: 6px; }
+.cap-row { display: grid; grid-template-columns: minmax(150px, 220px) minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px 10px; border: 1px solid #ece9f7; border-radius: 12px; background: rgba(255,255,255,.6); }
+.cap-badges { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.cap-item { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
