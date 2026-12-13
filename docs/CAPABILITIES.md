@@ -8,21 +8,25 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 |---|---|---|---|---|---|---|---|---|
 | Claude Code (CLI) | F | F | F (Claude Code's own estimate) | F (Pro/Max/Ultra only: % used + reset time of 5-hour / weekly windows, via status line; real script run on Linux sh + pwsh 7, **U** on Windows PowerShell 5.1) | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
 | Anthropic API (via local gateway) | F (mock upstream, JSON + SSE) | F | U (dated catalog estimate) | N | P | F (fixed host allowlist) | P (kill switch blocks new requests) | F |
-| claude.ai (Chrome) | U (visible model only) | U | N | N | N | N | P | N |
+| claude.ai (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 | OpenAI Codex CLI / VS Code / app (local session files `~/.codex/sessions`, read-only; optional OTLP) | F (fixture `token_count` / `codex.sse_event`) | F | U (catalog estimate) | F (plan % + reset from `rate_limits`) | F (last 8 days of session files) | P | U (managed launch only) | N |
 | Gemini CLI (OTLP `gemini_cli.api_response`) | F | F | U (catalog estimate) | N | N (from setup on) | P | U | N |
 | OpenAI API (via local gateway) | F (Chat stream: only with include_usage) | F | U | N | P | F | P | F |
-| ChatGPT (Chrome) | U | U ("Auto" → actual unknown) | N | N | N | N | P | N |
+| ChatGPT (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U ("Auto" → actual unknown) | N | N | N | N | P | N |
 | Gemini API (via local gateway) | F | F | U | N | P | F | P | F |
-| Gemini (Chrome) | U | U | N | N | N | N | P | N |
+| Gemini (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 | xAI API (via local gateway) | F | F | U | N | P | F | P | F |
-| Grok (Chrome) | U | U | N | N | N | N | P | N |
+| Grok (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 
 Connection checks (no model call, no token charge): Anthropic `GET /v1/models`, OpenAI `GET /v1/models`, Gemini `GET v1beta/models`,
 xAI `GET /v1/api-key`; admin scopes: Anthropic usage report, OpenAI `/v1/organization/costs`. Status: **U** (code + unit test of status
 mapping; never run against live providers in this environment — no keys were provided).
 
 Other:
+- Browser extension (v0.2.0, Windows Chrome/Edge): shipped inside the app; Settings → חיבור כלים → "אתרי AI בדפדפן" writes it to
+  `%LOCALAPPDATA%\GeekNet_Cashier\browser-extension`, registers the app exe as native messaging host (HKCU only, fixed extension ID from
+  the manifest `key`). The user loads the folder once (Developer mode → Load unpacked). Counts each sent message (Enter / send button),
+  never the text. Not covered: Gemini in Chrome's side panel, desktop and phone apps.
 - Subscription windows (v0.1.4): Claude Code passes `rate_limits.five_hour/seven_day` (`used_percentage`, `resets_at`) and
   `session_name` to its status line command. Our status line script relays that JSON to the loopback collector; only the plan
   windows, conversation name, model id and version are kept. Several subscriptions are told apart by the `user.account_uuid` /

@@ -79,6 +79,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
         { tool: "codex", state: "waiting", observations: 0, last_at: null },
         { tool: "gemini_cli", state: "not_connected", observations: 0, last_at: null },
         { tool: "gateway", state: "waiting", observations: 0, last_at: null },
+        { tool: "browser", state: "not_connected", observations: 0, last_at: null },
       ];
       case "get_session_names_enabled": return sessionNames;
       case "set_session_names_enabled": sessionNames = Boolean(args.on); return null;

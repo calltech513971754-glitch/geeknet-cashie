@@ -104,6 +104,16 @@ Commit aeade28, release run 48871660586. UI checks re-run on the PC; Rust tests 
   unknown-token request counted as "without count", 80/20 share). Clippy clean. `tsc` clean, `vitest` 16 passed (per-model rows,
   unknown model label, compact panel model line). Browser-preview screenshot without console errors. Owner: Windows only from now on.
 
+## Gemini / Grok websites (browser extension) — Round A (2026-12-13)
+- `cargo test --workspace --release`: all passed. New: `sent_message_is_one_request_with_unknown_tokens`,
+  `browser_message_reaches_collector_once_with_unknown_tokens` (real loopback collector; duplicate id counted once),
+  `extension_id_matches_manifest_key`, `foreign_origin_is_refused`. Clippy clean.
+- Real binary: `geeknet-cashier chrome-extension://<our id>/` answered a framed message and exited 0 without a window; a foreign
+  extension id exited 2.
+- `vitest` 26 passed; new `extension.test.ts` runs the real content script in jsdom on a fake grok.com page: one send = one report,
+  Enter + click of the same send counted once, Shift+Enter and empty box ignored, message text never sent.
+- Settings fits 1024x680 (scrollHeight = clientHeight). Not run: the real sites (selectors unverified), registry + Load unpacked on a real PC.
+
 ## Not run / open
 Automatic update from one signed version to the next (needs a release after 0.1.3); uninstall and upgrade from an older version on a real
 PC; "Stop now", loop guard popup and siren on a real PC; real Codex CLI export; tray menu interaction on Windows; DPI 150% on Windows;

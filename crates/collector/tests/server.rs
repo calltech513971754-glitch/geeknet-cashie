@@ -232,3 +232,35 @@ async fn statusline_relay_scripts_end_to_end() {
     let out = std::process::Command::new("sh").arg(&script).stdin(std::process::Stdio::null()).output().unwrap();
     assert!(String::from_utf8_lossy(&out.stdout).contains("app not running"));
 }
+
+/// Browser extension → native host → real loopback collector: one sent Grok message is stored as one
+/// xAI request with unknown tokens; the same message id sent again is not counted twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn browser_message_reaches_collector_once_with_unknown_tokens() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("c.sqlite");
+    let mut h = geeknet_collector::start(db.clone(), "tok-ext".into(), 0, "m".into(), None).await.unwrap();
+    let port = h.addr.port();
+    let msg = serde_json::json!({"kind": "browser_message", "id": "11111111-2222-3333", "host": "grok.com", "model_displayed": "Grok 4"});
+    for _ in 0..2 {
+        let m = msg.clone();
+        let r = tokio::task::spawn_blocking(move || geeknet_collector::native::handle_message(&m, Some("tok-ext"), "PC", port)).await.unwrap();
+        assert_eq!(r["ok"], true, "{r}");
+    }
+    let mut rows = vec![];
+    for _ in 0..100 {
+        rows = Store::open(&db).unwrap().list_requests(&Filter::default()).unwrap();
+        if !rows.is_empty() && h.stats.duplicates.load(Ordering::Relaxed) >= 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].provider.as_deref(), Some("xai"));
+    assert_eq!(rows[0].model_displayed.as_deref(), Some("Grok 4"));
+    assert_eq!(rows[0].usage.input_total, None);
+    let s = Store::open(&db).unwrap().summary("2000-01-01").unwrap();
+    let x = s.by_provider.iter().find(|p| p.provider == "xai").unwrap();
+    assert_eq!((x.requests, x.tokens_known, x.requests_without_tokens), (1, None, 1));
+    h.shutdown();
+}

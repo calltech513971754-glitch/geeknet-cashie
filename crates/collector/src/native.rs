@@ -35,8 +35,10 @@ const ALLOWED_HOSTS: &[(&str, &str)] = &[("chatgpt.com", "openai"), ("claude.ai"
 /// Validate an extension message and turn it into an observation. Host/provider pairs are
 /// re-checked here: the extension cannot claim an unapproved site.
 pub fn to_observation(msg: &Value, machine: &str) -> Result<Option<Observation>, &'static str> {
-    if msg.get("kind").and_then(|v| v.as_str()) != Some("browser_observation") {
-        return Err("unknown message");
+    match msg.get("kind").and_then(|v| v.as_str()) {
+        Some("browser_observation") => {}
+        Some("browser_message") => return message_observation(msg, machine).map(Some),
+        _ => return Err("unknown message"),
     }
     let host = msg.get("host").and_then(|v| v.as_str()).ok_or("missing host")?;
     let provider = ALLOWED_HOSTS.iter().find(|(h, _)| *h == host).map(|(_, p)| *p).ok_or("host not allowed")?;
@@ -60,6 +62,34 @@ pub fn to_observation(msg: &Value, machine: &str) -> Result<Option<Observation>,
         event_time: msg.get("at").and_then(|v| v.as_str()).map(Into::into),
         ..Default::default()
     }))
+}
+
+/// One message the user sent on an approved site = one request. Tokens are not visible on these
+/// sites, so usage stays unknown (never 0, never estimated). The id is the extension's random
+/// per-message UUID, so a replay of the same message is counted once.
+fn message_observation(msg: &Value, machine: &str) -> Result<Observation, &'static str> {
+    let host = msg.get("host").and_then(|v| v.as_str()).ok_or("missing host")?;
+    let provider = ALLOWED_HOSTS.iter().find(|(h, _)| *h == host).map(|(_, p)| *p).ok_or("host not allowed")?;
+    let id = msg.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+    if id.len() < 8 || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("bad id");
+    }
+    let model = msg.get("model_displayed").and_then(|v| v.as_str()).map(|s| s.trim().chars().take(80).collect::<String>()).filter(|s| !s.is_empty());
+    let at = msg.get("at").and_then(|v| v.as_str()).filter(|t| chrono::DateTime::parse_from_rfc3339(t).is_ok()).map(String::from);
+    Ok(Observation {
+        source: "chrome_ext_message".into(),
+        source_event_id: format!("msg:{id}"),
+        provider: Some(provider.into()),
+        channel: Some("browser".into()),
+        machine: Some(machine.into()),
+        agent: Some(format!("{host} (דפדפן)")),
+        model_displayed: model,
+        status: Some("ok".into()),
+        destination_host: Some(host.into()),
+        event_time: at,
+        is_final: true,
+        ..Default::default()
+    })
 }
 
 fn post(port: u16, token: &str, body: &[u8]) -> std::io::Result<u16> {
@@ -114,6 +144,23 @@ mod tests {
         assert_eq!(o.provider.as_deref(), Some("openai"));
         assert_eq!(o.usage.total(), None, "no token guessing from the page");
     }
+    #[test]
+    fn sent_message_is_one_request_with_unknown_tokens() {
+        let m = json!({"kind": "browser_message", "id": "0b6f1c1e-7f5e-4c1e-9d43-1a2b3c4d5e6f", "host": "grok.com", "model_displayed": " Grok 4 ", "at": "2026-12-13T06:30:00Z"});
+        let o = to_observation(&m, "pc").unwrap().unwrap();
+        assert_eq!(o.provider.as_deref(), Some("xai"));
+        assert_eq!(o.source_event_id, "msg:0b6f1c1e-7f5e-4c1e-9d43-1a2b3c4d5e6f");
+        assert_eq!(o.model_displayed.as_deref(), Some("Grok 4"));
+        assert_eq!(o.usage.total(), None, "tokens unknown, not 0");
+        assert_eq!(o.event_time.as_deref(), Some("2026-12-13T06:30:00Z"));
+        let g = to_observation(&json!({"kind": "browser_message", "id": "abcdef12-3456", "host": "gemini.google.com"}), "pc").unwrap().unwrap();
+        assert_eq!(g.provider.as_deref(), Some("google"));
+        assert!(g.model_displayed.is_none());
+        assert_eq!(to_observation(&json!({"kind": "browser_message", "id": "abcdef12", "host": "evil.com"}), "pc").unwrap_err(), "host not allowed");
+        assert_eq!(to_observation(&json!({"kind": "browser_message", "id": "x;drop", "host": "grok.com"}), "pc").unwrap_err(), "bad id");
+        assert_eq!(to_observation(&json!({"kind": "browser_message", "host": "grok.com"}), "pc").unwrap_err(), "missing id");
+    }
+
     #[test]
     fn app_down_is_reported_not_hidden() {
         let m = json!({"kind": "browser_observation", "host": "claude.ai", "health": "ok", "model_displayed": "X"});
