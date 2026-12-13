@@ -256,3 +256,21 @@ dl.kv dd { margin: 0; }
 .home > .banner > :not(.btn):not(svg) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home > .banner .btn { white-space: nowrap; flex-shrink: 0; padding: 4px 12px; }
 .home > .banner svg { flex-shrink: 0; }
+/* the activity table never scrolls sideways: the stop button must always be reachable */
+.home-activity table { width: 100%; table-layout: fixed; }
+.home-activity th, .home-activity td { overflow: hidden; text-overflow: ellipsis; overflow-wrap: break-word; padding-inline: 6px; }
+.home-activity th:nth-child(1) { width: 14%; }
+.home-activity th:nth-child(2) { width: 22%; }
+.home-activity th:nth-child(3) { width: 10%; }
+.home-activity th:nth-child(4) { width: 16%; }
+.home-activity th:nth-child(5) { width: 14%; }
+.home-activity th:nth-child(6) { width: 24%; }
+.home-activity td:last-child { overflow: visible; }
+.state-action .btn { padding: 3px 8px !important; font-size: 13px; }
+@media (max-width: 1180px) {
+  .home-activity th:nth-child(4), .home-activity td:nth-child(4), .home-activity th:nth-child(5), .home-activity td:nth-child(5) { display: none; }
+  .home-activity th:nth-child(1) { width: 22%; }
+  .home-activity th:nth-child(2) { width: 30%; }
+  .home-activity th:nth-child(3) { width: 14%; }
+  .home-activity th:nth-child(6) { width: 34%; }
+}
