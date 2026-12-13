@@ -52,6 +52,16 @@ export interface PlanWindow {
   tokens_in_window: number | null;
   requests_in_window: number | null;
   requests_without_tokens: number | null;
+  /** Tokens counted here inside the window, per model (not a per-model quota). */
+  by_model?: ModelUsage[];
+}
+
+export interface ModelUsage {
+  model: string | null;
+  tokens: number;
+  requests: number;
+  requests_without_tokens: number;
+  share_percentage: number | null;
 }
 
 export interface PlanAccountUsage {

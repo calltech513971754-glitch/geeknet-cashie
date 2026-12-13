@@ -28,6 +28,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   explanations moved behind "מידע נוסף". On screens other than the Main Cashier only a long list scrolls, inside its own frame.
 
 ### Added
+- Plan usage per subscription and per model: inside each 5-hour / weekly window, the tokens, requests and share counted
+  per model for that subscription (card and compact panel). Labelled as our own count: Claude Code reports one % per
+  subscription window, not per model.
 - Claude weekly percent per model (for example Fable) on the quotas card and the small quota window. Source: Claude Code's own
   `/usage` command, run directly (no shell) every 10 minutes and on "רענן"; it makes no model call. The app says clearly when
   Claude Code is not logged in or not found, and stops checking by itself if a run ever shows a model turn or cost.

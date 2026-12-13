@@ -99,6 +99,11 @@ Commit aeade28, release run 48871660586. UI checks re-run on the PC; Rust tests 
   two subscriptions, others "unknown", stop disabled when nothing runs). `cargo clippy -p geeknet-cashier --all-targets -D warnings` clean.
 - Browser-preview screenshot of `#mini` (demo data, no console errors). Not run: the real tray menu and always-on-top window on Windows.
 
+## Per-model plan usage — Round A (2026-12-12)
+- `cargo test --workspace --release`: all passed (new `plan_window_splits_tokens_by_model_per_subscription`: two subscriptions,
+  unknown-token request counted as "without count", 80/20 share). Clippy clean. `tsc` clean, `vitest` 16 passed (per-model rows,
+  unknown model label, compact panel model line). Browser-preview screenshot without console errors. Owner: Windows only from now on.
+
 ## Not run / open
 Automatic update from one signed version to the next (needs a release after 0.1.3); uninstall and upgrade from an older version on a real
 PC; "Stop now", loop guard popup and siren on a real PC; real Codex CLI export; tray menu interaction on Windows; DPI 150% on Windows;

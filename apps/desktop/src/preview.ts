@@ -27,12 +27,17 @@ const inMins = (m: number) => new Date(now + m * 60000).toISOString();
 const plans: PlanAccountUsage[] = [
   { provider: "anthropic", account_id: "demo-account-a", account_label: "demo-a@example.com", organization_id: null, sessions: 2, last_session_name: "הדגמה: תיקון כפתור ייצוא", source: "demo",
     windows: [
-      { window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: inMins(125), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(1), tokens_in_window: 55300, requests_in_window: 12, requests_without_tokens: 0 },
+      { window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: inMins(125), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(1), tokens_in_window: 55300, requests_in_window: 12, requests_without_tokens: 0,
+        by_model: [
+          { model: "claude-opus-demo", tokens: 41200, requests: 7, requests_without_tokens: 0, share_percentage: 74.5 },
+          { model: "claude-haiku-demo", tokens: 14100, requests: 5, requests_without_tokens: 0, share_percentage: 25.5 },
+        ] },
       { window: "seven_day", used_percentage: 52, remaining_percentage: 48, resets_at: inMins(3 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(1), tokens_in_window: 912000, requests_in_window: 240, requests_without_tokens: 3 },
     ] },
   { provider: "anthropic", account_id: "demo-account-b", account_label: "demo-b@example.com", organization_id: null, sessions: 1, last_session_name: "הדגמה: עיצוב מסך הבית", source: "demo",
     windows: [
-      { window: "five_hour", used_percentage: 71.5, remaining_percentage: 28.5, resets_at: inMins(70), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(3), tokens_in_window: 120400, requests_in_window: 30, requests_without_tokens: 0 },
+      { window: "five_hour", used_percentage: 71.5, remaining_percentage: 28.5, resets_at: inMins(70), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(3), tokens_in_window: 120400, requests_in_window: 30, requests_without_tokens: 0,
+        by_model: [{ model: "claude-sonnet-demo", tokens: 120400, requests: 30, requests_without_tokens: 0, share_percentage: 100 }] },
       { window: "seven_day", used_percentage: 18, remaining_percentage: 82, resets_at: inMins(5 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(3), tokens_in_window: 301000, requests_in_window: 80, requests_without_tokens: 0 },
     ] },
 ];

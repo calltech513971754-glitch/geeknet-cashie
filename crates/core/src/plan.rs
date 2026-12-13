@@ -271,6 +271,22 @@ pub struct PlanWindow {
     pub tokens_in_window: Option<i64>,
     pub requests_in_window: Option<i64>,
     pub requests_without_tokens: Option<i64>,
+    /// Same counts split by model (most tokens first). Empty when the window start is not known.
+    #[serde(default)]
+    pub by_model: Vec<ModelUsage>,
+}
+
+/// Tokens this app counted for one model inside a plan window. Anthropic reports the plan
+/// percentage per subscription only, not per model, so this is our own count, never a quota.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ModelUsage {
+    /// None = the request's model is not known.
+    pub model: Option<String>,
+    pub tokens: i64,
+    pub requests: i64,
+    pub requests_without_tokens: i64,
+    /// Share of the window's counted tokens (0-100); None when nothing was counted.
+    pub share_percentage: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -424,13 +440,14 @@ impl Store {
                 let resets = r.4.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|d| d.with_timezone(&Utc));
                 let reset_since = resets.is_some_and(|d| d <= at);
                 let used = if reset_since { None } else { Some(r.3) };
-                let (tok, reqs, missing) = match (resets, window_length(&wname)) {
+                let (tok, reqs, missing, by_model) = match (resets, window_length(&wname)) {
                     (Some(end), Some(len)) if !reset_since => {
                         let start = (end - len).to_rfc3339();
                         let (t, n, m) = self.tokens_since(account.as_deref(), &sess, &start)?;
-                        (Some(t), Some(n), Some(m))
+                        let bm = self.tokens_by_model_since(account.as_deref(), &sess, &start, t)?;
+                        (Some(t), Some(n), Some(m), bm)
                     }
-                    _ => (None, None, None),
+                    _ => (None, None, None, vec![]),
                 };
                 windows.push(PlanWindow {
                     window: wname,
@@ -444,6 +461,7 @@ impl Store {
                     tokens_in_window: tok,
                     requests_in_window: reqs,
                     requests_without_tokens: missing,
+                    by_model,
                 });
             }
             windows.sort_by_key(|w| window_order(&w.window));
@@ -479,7 +497,7 @@ impl Store {
 
     /// (tokens, requests, requests without tokens) since `start` for an account, or — when the
     /// account is not known — for the given sessions.
-    fn tokens_since(&self, account: Option<&str>, sessions: &[String], start: &str) -> Result<(i64, i64, i64)> {
+    fn scope(account: Option<&str>, sessions: &[String], start: &str) -> (String, Vec<String>) {
         let (cond, mut args): (String, Vec<String>) = match account {
             Some(a) => ("account_id = ?2".into(), vec![a.to_string()]),
             None => {
@@ -488,12 +506,40 @@ impl Store {
             }
         };
         args.insert(0, start.to_string());
+        (cond, args)
+    }
+
+    fn tokens_since(&self, account: Option<&str>, sessions: &[String], start: &str) -> Result<(i64, i64, i64)> {
+        let (cond, args) = Self::scope(account, sessions, start);
         let sql = format!(
             "SELECT COALESCE(SUM(CASE WHEN input_total IS NOT NULL AND output_total IS NOT NULL THEN input_total + output_total END), 0),
                     COUNT(*), SUM(CASE WHEN input_total IS NULL OR output_total IS NULL THEN 1 ELSE 0 END)
                FROM requests WHERE first_seen_at >= ?1 AND demo = 0 AND {cond}"
         );
         Ok(self.conn.query_row(&sql, rusqlite::params_from_iter(args.iter()), |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<i64>>(2)?.unwrap_or(0))))?)
+    }
+
+    fn tokens_by_model_since(&self, account: Option<&str>, sessions: &[String], start: &str, total: i64) -> Result<Vec<ModelUsage>> {
+        let (cond, args) = Self::scope(account, sessions, start);
+        let sql = format!(
+            "SELECT COALESCE(model_reported, model_requested, model_displayed) AS m,
+                    COALESCE(SUM(CASE WHEN input_total IS NOT NULL AND output_total IS NOT NULL THEN input_total + output_total END), 0) AS t,
+                    COUNT(*), SUM(CASE WHEN input_total IS NULL OR output_total IS NULL THEN 1 ELSE 0 END)
+               FROM requests WHERE first_seen_at >= ?1 AND demo = 0 AND {cond}
+              GROUP BY m ORDER BY t DESC, m"
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map(rusqlite::params_from_iter(args.iter()), |r| {
+            let tokens: i64 = r.get(1)?;
+            Ok(ModelUsage {
+                model: r.get(0)?,
+                tokens,
+                requests: r.get(2)?,
+                requests_without_tokens: r.get::<_, Option<i64>>(3)?.unwrap_or(0),
+                share_percentage: if total > 0 { Some(tokens as f64 * 100.0 / total as f64) } else { None },
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 }
 

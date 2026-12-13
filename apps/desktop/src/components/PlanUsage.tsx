@@ -48,6 +48,13 @@ export function accountTitle(a: PlanAccountUsage): string {
   return "מנוי שעוד לא זוהה";
 }
 
+/** Tokens counted here inside the window, split by model (our own count: the plan reports one % per window). */
+export function byModelText(w: PlanWindow): string | null {
+  const bm = w.by_model ?? [];
+  if (bm.length === 0) return null;
+  return "לפי מודל (ספירה כאן): " + bm.slice(0, 4).map((m) => `${m.model ?? "לא ידוע"} ${m.share_percentage == null ? "—" : Math.round(m.share_percentage) + "%"}`).join(", ") + (bm.length > 4 ? ` +${bm.length - 4}` : "");
+}
+
 /** One quota on one line (label, bar, percent, reset); with room, a second line adds what is left and what was counted here. */
 function WindowRow({ w, now, tool, compact }: { w: PlanWindow; now: number; tool: string; compact: boolean }) {
   const pct = w.used_percentage;
@@ -62,6 +69,7 @@ function WindowRow({ w, now, tool, compact }: { w: PlanWindow; now: number; tool
     pct != null ? `נותרו ${Math.round(w.remaining_percentage ?? 0)}%` : null,
     w.used_usd != null && w.limit_usd != null ? `$${w.used_usd} / $${w.limit_usd}` : null,
     w.tokens_in_window != null ? `נספרו כאן ${tokens(w.tokens_in_window)} טוקנים ב־${w.requests_in_window} בקשות${w.requests_without_tokens ? ` (${w.requests_without_tokens} בלי ספירה)` : ""}` : null,
+    byModelText(w),
   ].filter(Boolean).join(" · ");
   return (
     <div className="plan-window" data-testid={`plan-${w.window}`} title={[reset, more].filter(Boolean).join(" · ")}>

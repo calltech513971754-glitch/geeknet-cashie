@@ -129,3 +129,14 @@ describe("compact quota panel", () => {
     vi.restoreAllMocks();
   });
 });
+
+describe("per-model split inside a plan window", () => {
+  it("is labelled as our own count and keeps unknown models unknown", async () => {
+    const { byModelText } = await import("../components/PlanUsage");
+    const w = { window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: "", tokens_in_window: 10, requests_in_window: 2, requests_without_tokens: 0,
+      by_model: [{ model: "claude-opus-x", tokens: 8, requests: 1, requests_without_tokens: 0, share_percentage: 80 }, { model: null, tokens: 2, requests: 1, requests_without_tokens: 0, share_percentage: 20 }] };
+    expect(byModelText(w)).toBe("לפי מודל (ספירה כאן): claude-opus-x 80%, לא ידוע 20%");
+    expect(byModelText({ ...w, by_model: [] })).toBeNull();
+    expect(byModelText({ ...w, by_model: undefined })).toBeNull();
+  });
+});
