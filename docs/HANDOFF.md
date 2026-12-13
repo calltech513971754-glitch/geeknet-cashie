@@ -40,3 +40,28 @@ See `docs/QA_REPORT.md` (round A local incl. real Docker daemon test; rounds B/C
 ## Next steps
 Live verification of gateway against real providers (paid, off by default); OpenAI costs response shape re-verify; telemetry from
 inside Docker/WSL; extension selectors on live sites; PDF export; pre-migration auto-backup; CPU/RAM soak on Windows.
+
+## 2026-12-13: other providers (Codex, Gemini, Antigravity, Grok)
+Built (fixture-tested only, not yet seen with a real account): `crates/collector/src/codex_logs.rs` (Codex session files:
+tokens + plan quota, no setup), `gemini_settings.rs` + `gemini_observation` (Gemini CLI OTLP), `tool_status` command and badges.
+
+Research by the owner's PC session (docs read, nothing executed unless stated). Build only the documented, local routes:
+- Claude per-model weekly %: send `/usage` (`claude -p /usage --output-format stream-json --verbose --no-session-persistence`);
+  the assistant message carries `usage_report.rate_limits.limits[]` (`kind` session | weekly_all | weekly_scoped, `percent`,
+  `resets_at`, `scope.model.display_name`). Experimental per Anthropic (code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport).
+  Real run on the owner's PC: exit 1, "Not logged in" (Claude Code bundled with the desktop app has no login of its own, and
+  `claude` is not on PATH). Check `is_error` and presence of `usage_report`, not `subtype`. Needs a "log in to Claude Code" state.
+  Two subscriptions on one PC: one `CLAUDE_CONFIG_DIR` per account (official).
+- Codex bonus reset / authoritative limits: `codex app-server` JSON-RPC `account/rateLimits/read` (`rateLimitResetCredits`).
+  NEVER call `account/rateLimitResetCredit/consume`. Old rollouts may be `.jsonl.zst` (not read yet). WSL has its own home.
+- Antigravity: `agy usage --json` (CLI 1.5.22+) or its statusLine JSON (`quota.<bucket>.remaining_fraction`, `reset_time`) in
+  `~/.gemini/antigravity-cli/settings.json`. Field names of `agy usage --json` undocumented: capture a real sample first.
+- Grok Build tokens: OTel (`GROK_EXTERNAL_OTEL=1` + standard OTEL_* env). Weekly %: no documented machine source; link to
+  grok.com usage page instead.
+- Do NOT use (private endpoints / stored credentials): api.anthropic.com/api/oauth/usage, chatgpt.com/backend-api/wham/usage,
+  Antigravity language server / cloudcode-pa, cursor.com or cli-chat-proxy.grok.com billing endpoints.
+- Unverified risk: if Codex copies earlier `token_count` lines into a new rollout file when a session is forked or resumed, those
+  tokens would count twice (`session:total` ids differ). Check with a real forked session.
+- Built 2026-12-13: Claude `/usage` runner (`apps/desktop/src-tauri/src/claude_usage.rs`, parser in `crates/core/src/plan.rs`
+  `parse_usage_run`). Still open from the research list: Codex bonus reset (app-server), Antigravity, Grok Build OTel, several
+  Claude accounts per PC, `--strict-mcp-config` to speed the 12 s run (untested).

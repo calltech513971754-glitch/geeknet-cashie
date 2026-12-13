@@ -2,10 +2,48 @@
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-12
+### Changed
+- Main Cashier redesigned to fit the window with no scrolling (checked from 1024x680 up): subscriptions and quotas first, one line
+  per quota (label, bar, percent, reset); five small numbers of the day that open the screen behind them, including the monthly
+  budget and the newest alert; one row of providers instead of separate "cost by provider" and "connections" blocks. Live activity
+  shows as many rows as fit, with "הקודם"/"הבא" pages, and now the time of each request. With many subscriptions or a small window
+  the quotas get a denser view, then pages. The action column appears only while a managed agent runs.
+- A problem with the weekly percent per model is a named button ("נדרשת התחברות") that opens the full instruction.
+### Fixed
+- The quotas card said "not checked yet" while showing percentages from an earlier check.
+- In a small window the update indicator covered the "Reports" button.
+
+### Fixed
+- Claude `/usage` check: the reset time is rounded to the nearest minute (Claude reports 09:09:59 on one call and 09:10:00 on
+  the next, which looked like a change every 10 minutes and showed 11:09 instead of 11:10); the user's hooks and MCP servers
+  are never started by a check (settings file + `--strict-mcp-config`, also for npm installs); quota reports are kept per
+  sign-in, so switching to a second subscription cannot show the first one's percent.
+- Codex quota: a report now keeps the time Codex wrote it, so with several Codex conversations in the last week the newest
+  report is shown (before, the last file scanned won and an old percent could appear after starting the app). A 5-hour-only
+  report no longer hides the weekly window. Codex tokens are read from the session files unless Codex telemetry points at
+  this collector with the current token (a stale token no longer leaves Codex uncounted).
+
+### Changed
+- Every screen fits the window without page scrolling. Reports are split into tabs; the guide shows one topic at a time; long
+  explanations moved behind "מידע נוסף". On screens other than the Main Cashier only a long list scrolls, inside its own frame.
+
 ### Added
 - Plan usage per subscription and per model: inside each 5-hour / weekly window, the tokens, requests and share counted
   per model for that subscription (card and compact panel). Labelled as our own count: Claude Code reports one % per
   subscription window, not per model.
+- Claude weekly percent per model (for example Fable) on the quotas card and the small quota window. Source: Claude Code's own
+  `/usage` command, run directly (no shell) every 10 minutes and on "רענן"; it makes no model call. The app says clearly when
+  Claude Code is not logged in or not found, and stops checking by itself if a run ever shows a model turn or cost.
+- Codex quota rows written by the previous build are rebuilt with the right time (migration); each quota window keeps the time
+  of its own report; Codex session-file tokens are skipped for sessions Codex telemetry already reported.
+- Codex (GPT) without setup: the app reads, read-only, the session files Codex itself keeps (`~/.codex/sessions`, written by the
+  CLI, the VS Code extension and the Codex app) and takes only the `token_count` lines: tokens per model call, plan usage
+  percent and reset time. Codex subscriptions now appear on the quotas card and in the small quota window. No double counting
+  when Codex's OTLP telemetry is also set up. Fixture-tested only.
+- Gemini CLI: token counting through its official OpenTelemetry (`gemini_cli.api_response`), set up from Settings → Connect
+  tools (backup first, never replaces another destination, prompts off, e-mail not stored). Fixture-tested only. Note: per
+  Google, since 2026-06-18 Gemini CLI serves only paid API keys / enterprise licences; Antigravity is not supported yet.
+- Real state badge per tool in Settings: "counted" (data stored), "waiting for data" (connected, nothing arrived), "not connected".
 - Compact always-on-top quota panel (tray → "חלון מכסות קטן", or "חלון קטן" on the quotas card): every Claude
   subscription with 5-hour and weekly % and reset time, today's tokens per provider, stop-all button. Codex/ChatGPT, Gemini
   and Grok rows say "subscription quota: unknown, no official source".
@@ -20,6 +58,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   `GeekNet | 5h 34% (reset 14:05) | 7d 52%` at the bottom of Claude Code. An existing personal status line is never replaced
   silently. Settings switch to stop storing conversation names. Database schema v4 (backup is taken before migration).
 ### Changed
+- Settings: long explanations moved to a "מידע נוסף" dialog and the tabs stay on one row, so no tab scrolls at the minimum window
+  (1024x680); exception: "חיבור כלים" when Claude Code already has a personal status line (about 30 px).
+- Deleting old history asks for confirmation first.
 - Automatic update check every hour (was 6 hours), with a small always-visible indicator: "checking…", "installing…",
   or the time of the last and next check.
 

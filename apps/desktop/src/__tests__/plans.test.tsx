@@ -1,6 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { accountTitle, PlanUsage, untilText } from "../components/PlanUsage";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
+import { accountTitle, fitAccounts, ModelUsageLine, PlanUsage, untilText, windowLabel } from "../components/PlanUsage";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(cleanup);
@@ -13,8 +14,7 @@ describe("subscription plans", () => {
   it("shows each subscription with % left, reset time and its last conversation", () => {
     const soon = new Date(Date.now() + 90 * 60000).toISOString();
     render(<PlanUsage provider={null} plans={[
-      base({ account_label: "a@example.com", last_session_name: "תיקון ייצוא", windows: [{ window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 55300, requests_in_window: 12, requests_without_tokens: 0,
-        by_model: [{ model: "claude-opus-x", tokens: 41200, requests: 7, requests_without_tokens: 1, share_percentage: 74.5 }, { model: null, tokens: 14100, requests: 5, requests_without_tokens: 0, share_percentage: 25.5 }] }] }),
+      base({ account_label: "a@example.com", last_session_name: "תיקון ייצוא", windows: [{ window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 55300, requests_in_window: 12, requests_without_tokens: 0 }] }),
       base({ account_id: null, windows: [{ window: "seven_day", used_percentage: null, remaining_percentage: null, resets_at: soon, reset_since_report: true, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: null, requests_in_window: null, requests_without_tokens: null }] }),
     ]} />);
     expect(screen.getAllByTestId("plan-account")).toHaveLength(2);
@@ -26,11 +26,6 @@ describe("subscription plans", () => {
     expect(five.textContent).toContain("66%");
     expect(five.textContent).toMatch(/בעוד 1:30 ש׳|בעוד 1:29 ש׳/);
     expect(five.textContent).toContain("55.3K");
-    const models = screen.getByTestId("plan-models-five_hour");
-    expect(models.textContent).toContain("claude-opus-x");
-    expect(models.textContent).toContain("75%");
-    expect(models.textContent).toContain("(1 בלי ספירה)");
-    expect(models.textContent).toContain("מודל לא ידוע");
     // after a reset the old value is not shown as current, and unknown is not 0
     const week = screen.getByTestId("plan-seven_day");
     expect(week.textContent).toContain("לא ידוע");
@@ -53,10 +48,49 @@ describe("subscription plans", () => {
   });
 });
 
+describe("fits without scrolling", () => {
+  const acc = (id: string, n: number) => base({ account_id: id, windows: Array.from({ length: n }, (_, i) => ({ window: `w${i}`, used_percentage: 1, remaining_percentage: 99, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: "", tokens_in_window: null, requests_in_window: null, requests_without_tokens: null })) });
+  const list = [acc("a", 3), acc("b", 3), acc("c", 2)];
+  it("uses the roomy view when there is space, then compact, then pages; no subscription is lost", () => {
+    expect(fitAccounts(list, { w: 700, h: 600 })).toMatchObject({ compact: false, cols: 1 });
+    expect(fitAccounts(list, { w: 500, h: 330 })).toMatchObject({ compact: true });
+    expect(fitAccounts(list, { w: 500, h: 330 }).pages).toHaveLength(1);
+    const small = fitAccounts(list, { w: 300, h: 150 });
+    expect(small.pages.map((p) => p.map((a) => a.account_id))).toEqual([["a"], ["b"], ["c"]]);
+    expect(fitAccounts(list, { w: 1000, h: 250 }).cols).toBe(2);
+    expect(fitAccounts(list, null).pages).toEqual([list]);
+  });
+});
+
+describe("weekly percent per model", () => {
+  it("names the per-model window and tells the user to log in when Claude Code has no login", async () => {
+    expect(windowLabel("seven_day:Fable")).toBe("שבועי (7 ימים) · Fable");
+    expect(windowLabel("seven_day:Fable", true)).toBe("שבועי · Fable");
+    expect(windowLabel("codex_primary")).toBe("מכסה");
+    vi.spyOn(api, "claudeUsageState").mockResolvedValue({ state: "login_needed", auto: true });
+    const refresh = vi.spyOn(api, "claudeUsageRefresh").mockResolvedValue({ state: "ok", at: "2026-12-13T05:00:00Z", windows: 3 });
+    render(<ModelUsageLine />);
+    // the header names the problem; the full instruction opens on click
+    fireEvent.click(await screen.findByRole("button", { name: /נדרשת התחברות/ }));
+    expect(screen.getByRole("dialog").textContent).toContain("claude auth login");
+    fireEvent.click(screen.getByRole("button", { name: /רענן/ }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId("model-usage").textContent).toContain("מעודכן"));
+    vi.restoreAllMocks();
+  });
+
+  it("a check that reached a model is shown as stopped, with a manual retry only", async () => {
+    vi.spyOn(api, "claudeUsageState").mockResolvedValue({ state: "charged", auto: true });
+    render(<ModelUsageLine />);
+    fireEvent.click(await screen.findByRole("button", { name: /הבדיקה נעצרה/ }));
+    expect(screen.getByRole("dialog").textContent).toContain("לא תרוץ שוב לבד");
+    expect(screen.getByRole("button", { name: /נסה שוב/ })).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+});
+
 describe("auto-update indicator", () => {
   it("checks hourly and shows checking, then last/next check time", async () => {
-    const { vi } = await import("vitest");
-    const { api } = await import("../api");
     const { AutoUpdater } = await import("../components/AutoUpdater");
     const { act } = await import("@testing-library/react");
     vi.useFakeTimers();
@@ -77,13 +111,10 @@ describe("auto-update indicator", () => {
 
 describe("compact quota panel", () => {
   it("lists every Claude subscription and marks the others as unknown, never 0", async () => {
-    const { vi } = await import("vitest");
-    const { api } = await import("../api");
     const { MiniPanel } = await import("../components/MiniPanel");
     const soon = new Date(Date.now() + 30 * 60000).toISOString();
     vi.spyOn(api, "planUsage").mockResolvedValue([
-      base({ account_label: "a@example.com", windows: [{ window: "five_hour", used_percentage: 46.6, remaining_percentage: 53.4, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 1, requests_in_window: 1, requests_without_tokens: 0,
-        by_model: [{ model: "opus", tokens: 1, requests: 1, requests_without_tokens: 0, share_percentage: 100 }] }] }),
+      base({ account_label: "a@example.com", windows: [{ window: "five_hour", used_percentage: 46.6, remaining_percentage: 53.4, resets_at: soon, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: soon, tokens_in_window: 1, requests_in_window: 1, requests_without_tokens: 0 }] }),
       base({ account_id: "acct-b", account_label: "b@example.com", windows: [] }),
     ]);
     vi.spyOn(api, "summary").mockResolvedValue({ since: "", requests: 0, cost_known: null, requests_without_cost: 0, tokens_known: null, requests_without_tokens: 0, active_runs: 0, open_alerts: 0, by_provider: [] });
@@ -92,10 +123,20 @@ describe("compact quota panel", () => {
     expect(await screen.findByText("a@example.com")).toBeTruthy();
     expect(screen.getAllByTestId("mini-account")).toHaveLength(2);
     expect(screen.getByText("47%")).toBeTruthy();
-    expect(screen.getByTestId("mini-models").textContent).toBe("opus 100%");
     expect(screen.getByText(/בעוד 30 דק׳|בעוד 29 דק׳/)).toBeTruthy();
-    expect(screen.getAllByText("מכסת מנוי: לא ידוע — אין מקור רשמי")).toHaveLength(3);
+    expect(screen.getAllByText(/^מכסת מנוי: לא ידוע/)).toHaveLength(3);
     expect((screen.getByRole("button", { name: /עצור את כל הפעילות/ }) as HTMLButtonElement).disabled).toBe(true);
     vi.restoreAllMocks();
+  });
+});
+
+describe("per-model split inside a plan window", () => {
+  it("is labelled as our own count and keeps unknown models unknown", async () => {
+    const { byModelText } = await import("../components/PlanUsage");
+    const w = { window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: "", tokens_in_window: 10, requests_in_window: 2, requests_without_tokens: 0,
+      by_model: [{ model: "claude-opus-x", tokens: 8, requests: 1, requests_without_tokens: 0, share_percentage: 80 }, { model: null, tokens: 2, requests: 1, requests_without_tokens: 0, share_percentage: 20 }] };
+    expect(byModelText(w)).toBe("לפי מודל (ספירה כאן): claude-opus-x 80%, לא ידוע 20%");
+    expect(byModelText({ ...w, by_model: [] })).toBeNull();
+    expect(byModelText({ ...w, by_model: undefined })).toBeNull();
   });
 });

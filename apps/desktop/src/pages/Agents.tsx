@@ -1,7 +1,7 @@
 import { Play, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Card, Empty, StateBadge } from "../components/common";
+import { Card, Empty, More, StateBadge } from "../components/common";
 import type { ManagedRun } from "../types";
 
 export function Agents({ refreshKey }: { refreshKey: number }) {
@@ -38,7 +38,7 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
   return (
     <>
       <div className="page-head"><h2>סוכנים והפעלה מנוהלת</h2></div>
-      <Card title="הפעלת כלי תחת בקרה">
+      <Card title="הפעלת כלי תחת בקרה" extra={<More title="הפעלת כלי תחת בקרה"><p>ב־Claude Code המערכת מזריקה משתני טלמטריה לריצה זו בלבד ומשייכת אותה לפרויקט. ב־Windows התהליך משויך ל־Job Object; עצירה פונה רק אליו ולצאצאיו. ב־Docker הקונטיינר מסומן בתווית ייחודית לריצה ונעצר רק הוא; ב־WSL נעצרת רק קבוצת התהליכים של הריצה. לעולם לא נעצרים כל Docker או כל WSL. טלמטריה מתוך Docker/WSL עדיין לא מחוברת.</p></More>}>
         <div className="form">
           <label>שם<input value={label} onChange={(e) => setLabel(e.target.value)} /></label>
           <label>תוכנית<input className="ltr" value={program} onChange={(e) => setProgram(e.target.value)} /></label>
@@ -61,16 +61,15 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
           </label>
           <button className="btn primary" onClick={launch} disabled={!label.trim() || (runtime === "docker" ? !target.trim() : !program.trim())} title={!label.trim() ? "חסר שם" : runtime === "docker" && !target.trim() ? "חסר image" : !program.trim() && runtime !== "docker" ? "חסרה תוכנית" : undefined}><Play size={15} /> הפעל</button>
         </div>
-        <p className="hint">ב־Claude Code המערכת מזריקה משתני טלמטריה לריצה זו בלבד ומשייכת אותה לפרויקט. ב־Windows התהליך משויך ל־Job Object; עצירה פונה רק אליו ולצאצאיו. ב־Docker הקונטיינר מסומן בתווית ייחודית לריצה ונעצר רק הוא; ב־WSL נעצרת רק קבוצת התהליכים של הריצה. לעולם לא נעצרים כל Docker או כל WSL. טלמטריה מתוך Docker/WSL עדיין לא מחוברת.</p>
         {msg && <div className="hint" role="status">{msg}</div>}
       </Card>
-      <Card title={`ריצות (${runs.length})`}>
+      <Card className="fill" title={`ריצות (${runs.length})`}>
         {runs.length === 0 ? <Empty>אין ריצות מנוהלות</Empty> : (
           <div className="table-wrap" style={{ maxHeight: 420 }}>
             <table>
               <thead><tr><th>שם</th><th>פרויקט</th><th>PID</th><th>מצב</th><th>עודכן</th><th>פעולה</th></tr></thead>
               <tbody>
-                {runs.map((r) => (
+                {[...runs].sort((a, b) => Number(b.state === "running") - Number(a.state === "running")).map((r) => (
                   <tr key={r.id}>
                     <td>{r.label}<div className="hint ltr">{r.command}</div></td>
                     <td>{r.project ?? "—"}</td>

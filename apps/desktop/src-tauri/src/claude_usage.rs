@@ -1,0 +1,228 @@
+//! Claude plan usage per model, through Claude Code's own `/usage` command:
+//! `claude -p /usage --output-format stream-json --verbose --no-session-persistence`.
+//! Verified on Claude Code 2.1.345 (Max plan, Windows, 2026-12-13): no model call, zero cost,
+//! about 12 s. Anthropic marks the report shape as experimental.
+//!
+//! Safety rules (a real mistake cost tokens once, when a shell rewrote `/usage` into a path and
+//! the text reached a model):
+//! * the program is started directly with an argument array, never through a shell;
+//! * a result is accepted only when it carries `usage_report`;
+//! * if the run shows any model turn or cost, automatic checks stop until the user retries by hand.
+//!
+//! No credentials are read; `claude auth status` output is parsed for `loggedIn` and `email` only
+//! and never logged.
+
+use geeknet_core::plan::{parse_usage_run, UsageRun, WindowReport};
+use serde_json::Value;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub const SETTING_POLL: &str = "claude_usage_poll";
+pub const SETTING_BLOCKED: &str = "claude_usage_blocked";
+pub const SETTING_EXE: &str = "claude_exe_path";
+pub const SOURCE: &str = "claude_usage_command";
+
+/// File with `{"disableAllHooks":true}` passed to `--settings`, so a check never runs the user's
+/// hooks (a file works for `claude.exe` and for an npm `claude.cmd` alike; inline JSON does not
+/// survive batch-file quoting).
+pub fn write_settings_file(dir: &Path) -> std::io::Result<PathBuf> {
+    let p = dir.join("claude-usage-settings.json");
+    let want = r#"{"disableAllHooks":true}"#;
+    if std::fs::read_to_string(&p).ok().as_deref() != Some(want) {
+        std::fs::write(&p, want)?;
+    }
+    Ok(p)
+}
+
+/// The exact arguments (tested on Claude Code 2.1.345: report returned, zero cost, zero turns).
+/// `/usage` must stay a single untouched argument. `--strict-mcp-config` with no config keeps the
+/// user's MCP servers from starting on every check.
+pub fn usage_args(settings_file: &Path) -> Vec<String> {
+    let mut a: Vec<String> = ["-p", "/usage", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--settings"].iter().map(|s| s.to_string()).collect();
+    a.push(settings_file.to_string_lossy().into_owned());
+    a.push("--strict-mcp-config".into());
+    a
+}
+
+fn newest(paths: Vec<PathBuf>) -> Option<PathBuf> {
+    paths.into_iter().filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p))).max_by_key(|(t, _)| *t).map(|(_, p)| p)
+}
+
+fn children(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default()
+}
+
+/// Where is Claude Code? A path the user set, then PATH, then the usual install folders
+/// (native installer; the copy that ships inside the Claude desktop app).
+pub fn find_claude(configured: Option<&str>) -> Option<PathBuf> {
+    if let Some(p) = configured.map(PathBuf::from).filter(|p| p.is_file()) {
+        return Some(p);
+    }
+    let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            for n in names {
+                let p = dir.join(n);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)?;
+    for n in names {
+        let p = home.join(".local").join("bin").join(n);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    // Claude desktop app: %LOCALAPPDATA%\Claude-Data\<profile>\claude-code\<version>\<build>\claude.exe
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("Claude-Data");
+    let mut found = vec![];
+    for profile in children(&base) {
+        for version in children(&profile.join("claude-code")) {
+            for build in children(&version) {
+                let p = build.join("claude.exe");
+                if p.is_file() {
+                    found.push(p);
+                }
+            }
+        }
+    }
+    newest(found)
+}
+
+/// Run a program directly (no shell), capture stdout, kill it after `timeout`.
+pub fn run_capture<S: AsRef<std::ffi::OsStr>>(exe: &Path, args: &[S], cwd: &Path, timeout: Duration) -> Result<String, String> {
+    let mut c = Command::new(exe);
+    c.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = c.spawn().map_err(|e| e.to_string())?;
+    let mut out = child.stdout.take().ok_or("no stdout")?;
+    let reader = std::thread::spawn(move || {
+        let mut s = Vec::new();
+        let _ = (&mut out).take(4 * 1024 * 1024).read_to_end(&mut s);
+        String::from_utf8_lossy(&s).into_owned()
+    });
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if start.elapsed() >= timeout => {
+                let _ = child.kill(); // our own child, by handle
+                let _ = child.wait();
+                return Err("timeout".into());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(150)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    reader.join().map_err(|_| "reader failed".to_string())
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Report { windows: Vec<WindowReport>, email: Option<String> },
+    LoginNeeded,
+    NotFound,
+    Charged,
+    NoReport,
+    Failed(String),
+}
+
+/// `claude auth status` → (logged in?, sign-in e-mail). Nothing else is kept.
+pub fn parse_auth_status(stdout: &str) -> Option<(bool, Option<String>)> {
+    let start = stdout.find('{')?;
+    let v: Value = serde_json::from_str(stdout[start..].trim()).ok()?;
+    let logged = v.get("loggedIn")?.as_bool()?;
+    let email = v.get("email").and_then(|e| e.as_str()).filter(|e| e.contains('@')).map(|e| e.chars().take(320).collect());
+    Some((logged, email))
+}
+
+pub fn check(configured_exe: Option<&str>, cwd: &Path) -> Outcome {
+    let Some(exe) = find_claude(configured_exe) else { return Outcome::NotFound };
+    let auth = run_capture(&exe, &["auth", "status"], cwd, Duration::from_secs(30)).ok().and_then(|s| parse_auth_status(&s));
+    if let Some((false, _)) = auth {
+        return Outcome::LoginNeeded;
+    }
+    let settings = match write_settings_file(cwd) {
+        Ok(p) => p,
+        Err(e) => return Outcome::Failed(e.to_string()),
+    };
+    let out = match run_capture(&exe, &usage_args(&settings), cwd, Duration::from_secs(90)) {
+        Ok(o) => o,
+        Err(e) => return Outcome::Failed(e),
+    };
+    match parse_usage_run(&out) {
+        UsageRun::Report(windows) => Outcome::Report { windows, email: auth.and_then(|(_, e)| e) },
+        UsageRun::NotLoggedIn => Outcome::LoginNeeded,
+        UsageRun::Charged => Outcome::Charged,
+        UsageRun::NoReport => Outcome::NoReport,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usage_is_one_plain_argument() {
+        let d = tempfile::tempdir().unwrap();
+        let f = write_settings_file(d.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), r#"{"disableAllHooks":true}"#);
+        let a = usage_args(&f);
+        assert_eq!(&a[..2], &["-p", "/usage"]);
+        let i = a.iter().position(|x| x == "--settings").unwrap();
+        assert_eq!(a[i + 1], f.to_string_lossy());
+        assert_eq!(a.last().map(String::as_str), Some("--strict-mcp-config"));
+    }
+
+    #[test]
+    fn auth_status_keeps_only_login_and_email() {
+        let s = r#"{"loggedIn":true,"authMethod":"claude.ai","email":"owner@example.com","orgId":"org-1","orgName":"X","subscriptionType":"max"}"#;
+        assert_eq!(parse_auth_status(s), Some((true, Some("owner@example.com".into()))));
+        assert_eq!(parse_auth_status(r#"{"loggedIn":false,"authMethod":"none"}"#), Some((false, None)));
+        assert_eq!(parse_auth_status("not json"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runs_directly_and_times_out() {
+        let d = std::env::temp_dir();
+        assert_eq!(run_capture(Path::new("/bin/echo"), &["/usage"], &d, Duration::from_secs(5)).unwrap().trim(), "/usage");
+        assert_eq!(run_capture(Path::new("/bin/sleep"), &["5"], &d, Duration::from_millis(300)), Err("timeout".into()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn end_to_end_with_a_fake_claude() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("claude");
+        let script = |body: &str| {
+            std::fs::write(&exe, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        let ok = r#"{"type":"assistant","usage_report":{"rate_limits":{"limits":[{"kind":"weekly_scoped","percent":2,"resets_at":"2026-12-19T09:59:59.6+00:00","scope":{"model":{"display_name":"Fable"}}}]}}}
+{"type":"result","is_error":false,"total_cost_usd":0,"num_turns":0}"#;
+        script(&format!("if [ \"$1\" = auth ]; then echo '{{\"loggedIn\":true,\"email\":\"a@b.co\"}}'; exit 0; fi\n[ \"$2\" = /usage ] || exit 3\ngrep -q disableAllHooks \"$8\" || exit 4\n[ \"$9\" = --strict-mcp-config ] || exit 5\ncat <<'X'\n{ok}\nX"));
+        let p = exe.to_string_lossy().into_owned();
+        match check(Some(&p), d.path()) {
+            Outcome::Report { windows, email } => {
+                assert_eq!(windows[0].window, "seven_day:Fable");
+                assert_eq!(email.as_deref(), Some("a@b.co"));
+            }
+            o => panic!("{o:?}"),
+        }
+        script("if [ \"$1\" = auth ]; then echo '{\"loggedIn\":false}'; exit 0; fi\necho should-not-run; exit 1");
+        assert_eq!(check(Some(&p), d.path()), Outcome::LoginNeeded);
+        script("if [ \"$1\" = auth ]; then echo '{\"loggedIn\":true}'; exit 0; fi\necho '{\"type\":\"result\",\"total_cost_usd\":0.058,\"num_turns\":1}'");
+        assert_eq!(check(Some(&p), d.path()), Outcome::Charged);
+    }
+}

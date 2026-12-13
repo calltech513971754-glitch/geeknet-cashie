@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { money, modelLabel, tokens } from "../format";
 import type { RequestRow } from "../types";
@@ -35,6 +35,19 @@ describe("app shell (browser preview backend)", () => {
     render(<App />);
     const btns = await screen.findAllByText("אין שליטה");
     expect(btns.every((b) => (b as HTMLButtonElement).disabled && b.getAttribute("title"))).toBe(true);
+  });
+  it("activity is paged by the window height instead of scrolled, and every row can be reached", async () => {
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as never;
+    const h = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(34 + 44 * 4); // header + 4 rows
+    try {
+      render(<App />);
+      const pager = await screen.findByRole("group", { name: "1–4 מתוך 6" });
+      expect(screen.getAllByTitle("לחץ לפרטים")).toHaveLength(4);
+      fireEvent.click(within(pager).getByText("הבא"));
+      expect(await screen.findByRole("group", { name: "5–6 מתוך 6" })).toBeTruthy();
+      expect(screen.getAllByTitle("לחץ לפרטים")).toHaveLength(2);
+    } finally { h.mockRestore(); globalThis.ResizeObserver = real; }
   });
   it("switching to English flips direction to LTR", async () => {
     render(<App />);

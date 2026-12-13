@@ -1,11 +1,12 @@
 //! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
 
 mod billing;
+mod claude_usage;
 mod demo;
 mod env_probe;
 mod providers;
 
-use geeknet_collector::{claude_settings, codex_settings};
+use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -58,6 +59,9 @@ pub struct AppState {
     gateway_stats: Mutex<Option<Arc<geeknet_collector::gateway::GatewayStats>>>,
     run_runtimes: Mutex<HashMap<String, Runtime>>,
     runs: Arc<Mutex<HashMap<String, ManagedProcess>>>,
+    /// Last result of the Claude `/usage` check (state, time, detail), for the UI.
+    claude_usage: Mutex<Value>,
+    claude_usage_busy: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -749,6 +753,159 @@ fn codex_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
 }
 
+/// Gemini CLI: `telemetry` block of `~/.gemini/settings.json`.
+#[tauri::command]
+fn gemini_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
+    let path = gemini_settings::default_settings_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let plan = gemini_settings::plan(&gemini_settings::read(&path)?, c.port, &token, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn gemini_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let path = gemini_settings::default_settings_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let plan = gemini_settings::plan(&gemini_settings::read(&path)?, c.port, &token, force)?;
+    if plan.conflict.is_some() {
+        return Err("קיים יעד טלמטריה אחר ב־Gemini CLI. לא בוצע שינוי".into());
+    }
+    let backup = if plan.changed { gemini_settings::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "gemini_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
+}
+
+/// Run Claude Code's `/usage` once and store the plan windows (incl. per model). `manual` = the
+/// user asked: clears a previous "charged" stop. Returns the new state.
+fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
+    use std::sync::atomic::Ordering;
+    if state.claude_usage_busy.swap(true, Ordering::SeqCst) {
+        return state.claude_usage.lock().map(|v| v.clone()).unwrap_or(json!({"state": "busy"}));
+    }
+    let result = (|| -> Result<Value, String> {
+        let store = state.live_store()?;
+        if manual {
+            store.set_setting(claude_usage::SETTING_BLOCKED, "0").map_err(err)?;
+        } else if store.get_setting(claude_usage::SETTING_BLOCKED).map_err(err)?.as_deref() == Some("1") {
+            return Ok(json!({"state": "charged"}));
+        }
+        let exe = store.get_setting(claude_usage::SETTING_EXE).map_err(err)?;
+        let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
+        Ok(match claude_usage::check(exe.as_deref(), &cwd) {
+            claude_usage::Outcome::Report { windows, email } => {
+                let sid = geeknet_core::plan::usage_session_id(email.as_deref());
+                if let Some(e) = &email {
+                    store.set_session_email(&sid, e).map_err(err)?;
+                }
+                let n = windows.len();
+                let report = geeknet_core::plan::StatusReport { session_id: sid, session_name: None, model: None, client_version: None, windows, observed_at: None };
+                if store.record_status(&report, "anthropic", claude_usage::SOURCE).map_err(err)? {
+                    let _ = app.emit("data-changed", ());
+                }
+                json!({"state": "ok", "windows": n})
+            }
+            claude_usage::Outcome::LoginNeeded => json!({"state": "login_needed"}),
+            claude_usage::Outcome::NotFound => json!({"state": "not_found"}),
+            claude_usage::Outcome::NoReport => json!({"state": "no_report"}),
+            claude_usage::Outcome::Charged => {
+                store.set_setting(claude_usage::SETTING_BLOCKED, "1").map_err(err)?;
+                store.audit("system", "claude_usage_check", "/usage", "stopped: the command reached a model", None).map_err(err)?;
+                json!({"state": "charged"})
+            }
+            claude_usage::Outcome::Failed(e) => json!({"state": "error", "detail": err(e)}),
+        })
+    })();
+    let mut v = result.unwrap_or_else(|e| json!({"state": "error", "detail": e}));
+    v["at"] = json!(chrono::Utc::now().to_rfc3339());
+    if let Ok(mut g) = state.claude_usage.lock() {
+        *g = v.clone();
+    }
+    state.claude_usage_busy.store(false, Ordering::SeqCst);
+    v
+}
+
+#[tauri::command]
+fn claude_usage_state(state: State<AppState>) -> CmdResult<Value> {
+    let mut v = state.claude_usage.lock().map_err(err)?.clone();
+    let store = state.live_store()?;
+    v["auto"] = json!(store.get_setting(claude_usage::SETTING_POLL).map_err(err)?.as_deref() != Some("0"));
+    Ok(v)
+}
+
+#[tauri::command]
+async fn claude_usage_refresh(app: AppHandle) -> CmdResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        claude_usage_run(&st, &app, true)
+    })
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+fn set_claude_usage_auto(state: State<AppState>, on: bool) -> CmdResult<()> {
+    let store = state.live_store()?;
+    store.set_setting(claude_usage::SETTING_POLL, if on { "1" } else { "0" }).map_err(err)?;
+    store.audit("user", "claude_usage_auto", if on { "on" } else { "off" }, "ok", None).map_err(err)
+}
+
+/// Per tool: is it connected, and did data really arrive? `state` is one of
+/// `counted` (data arrived), `waiting` (connected, nothing arrived yet), `not_connected`.
+/// Nothing is assumed: "counted" only when observations from that tool are stored.
+#[tauri::command]
+fn tool_status(state: State<AppState>) -> CmdResult<Value> {
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let activity = state.store(|s| s.source_activity())?;
+    let seen = |sources: &[&str]| -> (i64, Option<String>) {
+        let mut n = 0;
+        let mut last: Option<String> = None;
+        for (src, count, at) in &activity {
+            if sources.contains(&src.as_str()) {
+                n += count;
+                if at > &last {
+                    last = at.clone();
+                }
+            }
+        }
+        (n, last)
+    };
+    let entry = |id: &str, connected: bool, sources: &[&str]| {
+        let (n, last) = seen(sources);
+        let st = if n > 0 { "counted" } else if connected { "waiting" } else { "not_connected" };
+        json!({"tool": id, "state": st, "observations": n, "last_at": last})
+    };
+    let claude_ok = claude_settings::default_settings_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| claude_settings::plan(&v, c.port, &token, false, None).ok())
+        .is_some_and(|p| p.conflicts.is_empty() && p.changed_keys.is_empty());
+    let codex_ok = codex_logs::sessions_dir().is_some_and(|d| d.is_dir())
+        || codex_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| codex_settings::points_here(&t, c.port, &token));
+    let gemini_ok = gemini_settings::default_settings_path()
+        .and_then(|p| gemini_settings::read(&p).ok())
+        .filter(|v| !v.is_null())
+        .and_then(|v| gemini_settings::plan(&v, c.port, &token, false).ok())
+        .is_some_and(|p| p.conflict.is_none() && !p.changed);
+    Ok(json!([
+        entry("claude_code", claude_ok, &["claude_code_otel"]),
+        entry("codex", codex_ok, &[codex_logs::SOURCE, "codex_otel"]),
+        entry("gemini_cli", gemini_ok, &["gemini_cli_otel"]),
+        entry("gateway", state.gateway.lock().map_err(err)?.running, &["gateway"]),
+    ]))
+}
+
 #[tauri::command]
 fn probe_environment() -> Vec<env_probe::Component> {
     env_probe::probe()
@@ -887,7 +1044,25 @@ pub fn run() {
                 gateway_stats: Mutex::new(None),
                 run_runtimes: Mutex::new(HashMap::new()),
                 runs: runs.clone(),
+                claude_usage: Mutex::new(json!({"state": "never"})),
+                claude_usage_busy: Default::default(),
             });
+
+            // Claude plan usage per model: first check 30 s after start, then every 10 minutes
+            {
+                let h = app.handle().clone();
+                std::thread::Builder::new().name("geeknet-claude-usage".into()).spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    loop {
+                        let st = h.state::<AppState>();
+                        let auto = st.live_store().ok().and_then(|s| s.get_setting(claude_usage::SETTING_POLL).ok()).flatten().as_deref() != Some("0");
+                        if auto {
+                            claude_usage_run(&st, &h, false);
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(600));
+                    }
+                })?;
+            }
 
             // collector
             let handle = app.handle().clone();
@@ -909,6 +1084,8 @@ pub fn run() {
                         c.running = true;
                         c.addr = Some(h.addr.to_string());
                         *st.collector_stats.lock().unwrap() = Some(h.stats.clone());
+                        // Codex's own session files: tokens + plan quota, no setup needed
+                        codex_logs::spawn_scanner(h.tx.clone(), machine_name(), h.addr.port(), st.collector_token.lock().unwrap().clone());
                         // API gateway shares the collector's writer queue
                         let gw = tauri::async_runtime::block_on(geeknet_collector::gateway::start_gateway(
                             live.clone(),
@@ -1016,6 +1193,12 @@ pub fn run() {
             claude_telemetry_apply,
             codex_telemetry_plan,
             codex_telemetry_apply,
+            gemini_telemetry_plan,
+            gemini_telemetry_apply,
+            tool_status,
+            claude_usage_state,
+            claude_usage_refresh,
+            set_claude_usage_auto,
             probe_environment
         ])
         .run(ctx)

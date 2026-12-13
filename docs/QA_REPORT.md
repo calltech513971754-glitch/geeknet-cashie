@@ -110,3 +110,37 @@ PC; "Stop now", loop guard popup and siren on a real PC; real Codex CLI export; 
 keyboard-only and screen-reader pass; live connection checks; Chrome extension on live sites; CPU/RAM soak; disk-full and sleep/wake
 tests; macOS.
 No open blocking failure in the implemented scope.
+
+## Codex session files, Gemini CLI, tool status — Round A (local Linux container, 2026-12-13)
+- `cargo test --workspace --release`: all passed (collector 29 unit tests incl. 5 new `codex_logs`, 3 new `gemini_settings`, 1 new Gemini OTLP mapping).
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean. `tsc`: clean. `vitest`: 20/20.
+- Settings → Connect tools at 1024x680 and 1366x768 in the browser preview (Chromium): no scrolling in the main area.
+- NOT run: any real Codex, Gemini CLI or Windows run. Codex file format and Gemini event fields come from the vendors' public
+  source/docs (checked 2026-12-13) and are fixture-tested only. Rounds B/C (CI, real Windows PC) pending.
+- Follow-up (same day): review by the PC session found two Codex quota display bugs (stale percent after restart with several
+  sessions; weekly window dropped by a 5-hour-only report) and a stale-token risk. Fixed with tests
+  `newest_report_wins_across_sessions_and_restarts` and the updated `reads_tokens_and_quota_and_nothing_private`.
+  `cargo test --workspace --release`, clippy `-D warnings`: clean. PC session also measured 0 px overflow on all 5 Settings tabs
+  at 1024x680, 1366x768, 1440x900 (Chrome, mocked backend, not WebView2).
+
+## Claude per-model usage (`/usage`) — Round A (local Linux container, 2026-12-13)
+- `cargo test --workspace --release`: 98 passed, 0 failed (new: `usage_command_gives_per_model_windows` with the real output
+  captured on the owner's PC, `usage_report_joins_the_account_by_email_and_is_not_a_conversation`, fake-`claude` end-to-end,
+  direct-spawn + timeout). clippy `-D warnings`: clean. `tsc`: clean. `vitest`: 22/22.
+- Real-world evidence so far (PC session, Claude Code 2.1.345, Max): the command returns the report with zero cost / zero turns
+  when started directly; started through Git Bash the prompt was rewritten and cost ~$0.058 once. The app never uses a shell.
+- NOT run: the runner inside an installed Windows build (exe discovery, no console window, 10-minute timer). Round C pending.
+
+## Screens without page scrolling — Round A (local, Chromium browser preview with demo data, 2026-12-13)
+- All 11 screens measured at 1366x768 and 1024x680: the page area (`main`) has 0 px vertical overflow on every screen; only
+  list frames (activity table, runs, alerts, quota panel with two demo subscriptions) scroll inside themselves.
+- `tsc` clean, `vitest` 22/22. Rust unchanged since the last full run (98 passed).
+- NOT run: WebView2 on Windows, real data volumes. Round C pending on the owner's PC.
+
+### Update: paged Main Cashier (932c522 + follow-up)
+- Main Cashier now pages quotas and activity instead of scrolling inside cards (Home side tabs and alert banner removed; newest alert is the note on the alerts figure).
+- `tsc` clean, `vitest` 24/24. Rust unchanged since the last full run (98 passed).
+- Browser preview, demo data: no page overflow on all 11 screens at 1366x768 and 1024x680. Inner list scrolling remains only at 1024x680 on Agents (runs table, running agents now listed first), Budgets (3 px) and Alerts (list).
+- Main Cashier at 1024/1366/1920: time column not cut, stop buttons inside the card. The preview-only "browser preview" pill makes the header 1102 px wide; without it the page fits 1024.
+- The PC session measured 5 window sizes with a mocked backend (normal data after the last CSS trim; banner/empty/long-list scenarios before it). Capability map measured for the default provider only.
+- NOT run: WebView2 / the installed app.

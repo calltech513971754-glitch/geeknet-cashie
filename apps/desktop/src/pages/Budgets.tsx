@@ -52,7 +52,7 @@ export function Budgets() {
         <p className="hint">ספי התרעה: 50%, 80%, 100%. חסם קשיח חל רק על בקשות שעוברות בבקרת המערכת (שמירת תקציב אטומית לפני שליחה). על פעילות חיצונית יש התראה בלבד. בקשות שכבר יצאו עשויות לחרוג.</p>
         {err && <div className="err">{err}</div>}
       </Card>
-      <Card title="מצב תקציבים">
+      <Card className="fill" title="מצב תקציבים">
         {list.length === 0 ? <Empty>אין תקציבים</Empty> : list.map((b) => (
           <div key={b.budget.id} style={{ marginBottom: 14 }}>
             <div className="row space">

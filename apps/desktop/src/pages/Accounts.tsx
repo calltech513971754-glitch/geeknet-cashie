@@ -70,7 +70,7 @@ export function Accounts({ provider }: { provider: string | null }) {
         <p className="hint">{help[kind]}</p>
         {err && <div className="err">{err}</div>}
       </Card>
-      <Card title={`חשבונות (${shown.length})`}>
+      <Card className="fill" title={`חשבונות (${shown.length})`}>
         {shown.length === 0 && <Empty>אין חשבונות. חשבון אינו מוצג כמחובר עד שבדיקה אמיתית מצליחה.</Empty>}
         <div className="col">
           {shown.map((a) => (

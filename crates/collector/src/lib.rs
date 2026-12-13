@@ -7,7 +7,9 @@
 //!   (backpressure) instead of growing memory without bound.
 
 pub mod claude_settings;
+pub mod codex_logs;
 pub mod codex_settings;
+pub mod gemini_settings;
 pub mod gateway;
 pub mod native;
 pub mod otlp;
@@ -38,6 +40,8 @@ pub enum WriterMsg {
     SessionProject { session_id: String, project: String },
     /// From Claude Code's status line command: plan windows (% used, reset time) and conversation name.
     Status(Box<geeknet_core::plan::StatusReport>),
+    /// Plan windows of another provider's tool, read from that tool's own local files.
+    ProviderStatus { report: Box<geeknet_core::plan::StatusReport>, provider: &'static str, source: &'static str },
     /// From Claude Code telemetry: sign-in e-mail / organization of an account uuid.
     AccountLabel { account_id: String, email: Option<String>, organization_id: Option<String> },
 }
@@ -215,6 +219,8 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
     Router::new()
         .route("/v1/logs", post(logs))
         .route("/v1/metrics", post(metrics))
+        // Gemini CLI always exports traces too; accepted (authenticated) and discarded.
+        .route("/v1/traces", post(metrics))
         .route("/ingest/observation", post(observation))
         .route("/hooks/claude", post(claude_hook))
         .route("/hooks/claude/statusline", post(claude_statusline))
@@ -258,6 +264,21 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         }
                         continue;
                     }
+                    WriterMsg::ProviderStatus { report, provider, source } => {
+                        match store.record_status(&report, provider, source) {
+                            Ok(true) => {
+                                if let Some(cb) = &on_ingest {
+                                    cb();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("provider status failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
+                        continue;
+                    }
                     WriterMsg::AccountLabel { account_id, email, organization_id } => {
                         match store.set_account_label(&account_id, email.as_deref(), organization_id.as_deref()) {
                             Ok(true) => {
@@ -291,6 +312,11 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         continue;
                     }
                 };
+                // Codex session file lines of a session that Codex telemetry already reported: skip (no double count).
+                if o.source == codex_logs::SOURCE && o.session_id.as_deref().is_some_and(|s| store.session_has_source(s, "codex_otel").unwrap_or(false)) {
+                    stats.duplicates.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
                 match store.ingest(&o) {
                     Ok(geeknet_core::store::IngestOutcome::Duplicate) => {
                         stats.duplicates.fetch_add(1, Ordering::Relaxed);

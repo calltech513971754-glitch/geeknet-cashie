@@ -20,6 +20,7 @@ export function Alerts({ refreshKey }: { refreshKey: number }) {
       </div>
       <p className="hint">מנוע דטרמיניסטי, ללא מודל AI. צריכה גבוהה אינה כשלעצמה בזבוז. {msg}</p>
       {list.length === 0 && <Card><Empty>אין התראות פתוחות</Empty></Card>}
+      <div className="fill-list">
       {list.map((a) => (
         <Card key={a.id} title={<>{a.title} <Certainty kind={a.certainty === "reported" ? "reported" : "estimated"} /></>} extra={!a.acknowledged && <button className="btn" onClick={() => api.ackAlert(a.id).then(load)}>סמן כטופל</button>}>
           <dl className="kv">
@@ -31,6 +32,7 @@ export function Alerts({ refreshKey }: { refreshKey: number }) {
           </dl>
         </Card>
       ))}
+      </div>
     </>
   );
 }

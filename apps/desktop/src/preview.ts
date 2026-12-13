@@ -71,6 +71,15 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
         return { version: "0.1.0", os: "browser", arch: "-", machine: "preview", demo: true, preview: true, kill_switch: killSwitch, schema_version: 1, data_dir: "-", collector: { running: false, addr: null, port: 47821, token_persisted: false, error: "תצוגת דפדפן: אין collector" }, collector_health: null, gateway: { running: false, port: 47822, error: "תצוגת דפדפן: אין gateway" }, gateway_stats: null, updater_configured: false } satisfies AppInfo;
       case "summary": return summary();
       case "plan_usage": return plans;
+      case "claude_usage_state":
+      case "claude_usage_refresh": return { state: "never", auto: true };
+      case "set_claude_usage_auto": return null;
+      case "tool_status": return [
+        { tool: "claude_code", state: "counted", observations: 12, last_at: new Date().toISOString() },
+        { tool: "codex", state: "waiting", observations: 0, last_at: null },
+        { tool: "gemini_cli", state: "not_connected", observations: 0, last_at: null },
+        { tool: "gateway", state: "waiting", observations: 0, last_at: null },
+      ];
       case "get_session_names_enabled": return sessionNames;
       case "set_session_names_enabled": sessionNames = Boolean(args.on); return null;
       case "list_requests": {
