@@ -14,18 +14,24 @@ export function Reports() {
   const [msg, setMsg] = useState<string | null>(null);
   const [audit, setAudit] = useState<AuditRow[]>([]);
   const [billing, setBilling] = useState<BillingRow[]>([]);
+  const [tab, setTab] = useState<"export" | "billing" | "caps" | "audit">("export");
   useEffect(() => { api.auditLog().then(setAudit).catch(() => {}); api.billingOverview(31).then(setBilling).catch(() => {}); }, []);
   return (
     <>
       <div className="page-head"><h2>דוחות</h2></div>
-      <Card title="יצוא">
+      <div className="card tabs settings-tabs" role="tablist" aria-label="סוגי דוחות">
+        {([["export", "יצוא"], ["billing", "התאמה מול חיוב"], ["caps", "מפת יכולות"], ["audit", "יומן ביקורת"]] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => setTab(k)}>{label}</button>
+        ))}
+      </div>
+      {tab === "export" && <Card title="יצוא">
         <div className="row">
           <button className="btn primary" onClick={async () => { try { setMsg(`נשמר: ${await api.exportCsv({})}`); } catch (e) { setMsg(String(e)); } }}><Download size={15} /> יצוא CSV (UTF-8)</button>
           <span className="hint">ללא מפתחות, ללא תוכן שיחות; תאים שמתחילים ב־= + - @ מנוטרלים נגד הזרקת נוסחאות.</span>
         </div>
         {msg && <div className="hint ltr" role="status">{msg}</div>}
-      </Card>
-      <Card title="התאמה מול חיוב הספק">
+      </Card>}
+      {tab === "billing" && <Card className="fill" title="התאמה מול חיוב הספק">
         {billing.length === 0 ? (
           <p className="hint">אין נתוני חיוב מיובאים. בחשבון מסוג Admin של Anthropic או OpenAI לחץ "ייבא חיוב". הסכומים מוצגים להשוואה בלבד ואינם מתווספים לעלויות הבקשות.</p>
         ) : (
@@ -49,8 +55,8 @@ export function Reports() {
           </div>
         )}
         <p className="hint">הפרש חיובי הוא בדרך כלל פעילות שלא עברה דרך המערכת (למשל מחשב אחר או כלי לא מנוטר). דוח הספק מתעדכן באיחור של עד כמה שעות.</p>
-      </Card>
-      <Card title="מפת יכולות (לפי בדיקה, לא לפי כוונה)">
+      </Card>}
+      {tab === "caps" && <Card className="fill" title={<>מפת יכולות (לפי בדיקה, לא לפי כוונה) <small>· הסבר מלא: עמוד עם העכבר על שורה</small></>}>
         <div className="table-wrap" style={{ maxHeight: 460 }}>
           <table>
             <thead><tr><th>ספק / ערוץ</th>{cols.map(([, l]) => <th key={l}>{l}</th>)}</tr></thead>
@@ -62,15 +68,15 @@ export function Reports() {
             ))}</tbody>
           </table>
         </div>
-      </Card>
-      <Card title="יומן ביקורת">
+      </Card>}
+      {tab === "audit" && <Card className="fill" title="יומן ביקורת">
         <div className="table-wrap">
           <table>
             <thead><tr><th>זמן</th><th>מי</th><th>פעולה</th><th>יעד</th><th>תוצאה</th></tr></thead>
             <tbody>{audit.map((a) => <tr key={a.id}><td>{new Date(a.at).toLocaleString("he-IL")}</td><td>{a.actor}</td><td className="ltr">{a.action}</td><td className="ltr">{a.target.slice(0, 40)}</td><td>{a.result}</td></tr>)}</tbody>
           </table>
         </div>
-      </Card>
+      </Card>}
     </>
   );
 }

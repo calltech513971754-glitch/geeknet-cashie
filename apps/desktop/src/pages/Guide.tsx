@@ -111,8 +111,9 @@ export function Guide() {
   const ui = useContext(LangCtx);
   const [g, setG] = useState<"he" | "en">(ui === "en" ? "en" : "he");
   const sections = g === "he" ? he : en;
+  const [sel, setSel] = useState(0);
   return (
-    <div dir={g === "he" ? "rtl" : "ltr"}>
+    <div className="guide-page" dir={g === "he" ? "rtl" : "ltr"}>
       <div className="page-head row" style={{ justifyContent: "space-between" }}>
         <h2>{g === "he" ? "מדריך שימוש" : "User guide"}</h2>
         <div className="row" role="group" aria-label="Guide language">
@@ -120,11 +121,16 @@ export function Guide() {
           <button className={`btn ${g === "en" ? "primary" : ""}`} onClick={() => setG("en")}>English</button>
         </div>
       </div>
-      {sections.map((s) => (
-        <Card key={s.title} title={s.title}>
-          <ol className="guide-steps">{s.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+      <div className="guide">
+        <div className="guide-nav" role="tablist" aria-label={g === "he" ? "נושאים" : "Topics"}>
+          {sections.map((s, i) => (
+            <button key={s.title} role="tab" aria-selected={i === sel} className={`seg-btn ${i === sel ? "active" : ""}`} onClick={() => setSel(i)}>{s.title}</button>
+          ))}
+        </div>
+        <Card className="guide-body" title={sections[sel].title}>
+          <ol className="guide-steps">{sections[sel].steps.map((x) => <li key={x}>{x}</li>)}</ol>
         </Card>
-      ))}
+      </div>
     </div>
   );
 }

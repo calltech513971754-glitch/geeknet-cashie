@@ -199,3 +199,60 @@ dl.kv dd { margin: 0; }
 
 .settings-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
 .settings-pair > .card { margin: 0; }
+
+/* main cashier: everything in one screen, no page scrolling */
+.main > .home { flex: 1 1 0; min-height: 380px; display: flex; flex-direction: column; gap: 12px; }
+.home > * { flex-shrink: 0; }
+.home .kpi { min-height: 0; align-items: center; padding: 10px 16px; }
+.home .kpi .value { font-size: 26px; margin-top: 0; line-height: 1.15; }
+.home .kpi .note { margin-top: 0; }
+.home .kpi .ico { width: 42px; height: 42px; }
+.home > .grid-main { flex: 1 1 0; min-height: 0; }
+.home-side { min-height: 0; gap: 8px; }
+.side-card { flex: 1 1 0; min-height: 0; overflow: auto; }
+.home-activity { display: flex; flex-direction: column; min-height: 0; }
+.home-activity .table-wrap { flex: 1 1 0; min-height: 0; max-height: none; }
+.seg { display: flex; gap: 6px; }
+.seg-btn { flex: 1; height: 34px; border-radius: 10px; border: 1px solid var(--card-border); background: rgba(255,255,255,.85); font-weight: 700; font-size: 14px; }
+.seg-btn.active { background: linear-gradient(135deg, var(--primary), var(--primary-2)); color: #fff; }
+.plan-line { display: grid; grid-template-columns: minmax(96px, auto) 1fr auto; align-items: center; gap: 10px; }
+.plan-line .progress { height: 10px; }
+.plan-pct { white-space: nowrap; }
+.plan-account { padding: 8px 10px; }
+.plan-window + .plan-window { margin-top: 6px; }
+.plans { gap: 8px; }
+.conn-list { display: flex; flex-direction: column; gap: 8px; }
+.conn-row { display: grid; grid-template-columns: minmax(110px, auto) auto 1fr auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid #ece9f7; border-radius: 12px; background: rgba(255,255,255,.6); }
+.home .kpis { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 1180px) {
+  .home .kpi .ico { display: none; }
+  .home .kpi .value { font-size: 22px; }
+}
+.plan-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.plan-sessions { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home > .grid-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+[dir="ltr"] .home > .grid-main { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.plan-head > .row { min-width: 0; flex-shrink: 0; }
+.plan-line .progress { min-width: 40px; }
+.home-activity td, .home-activity th { padding-top: 6px; padding-bottom: 6px; }
+.state-action { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.state-action .btn { white-space: nowrap; }
+
+/* every page fits the window: the list part of a page fills what is left and scrolls inside itself only when the list is long */
+.main > .card.fill, .main > .fill-list { flex: 1 1 0; min-height: 110px; overflow: auto; }
+.card.fill { display: flex; flex-direction: column; }
+.card.fill > .table-wrap { flex: 1 1 0; min-height: 0; max-height: none !important; }
+.fill-list { display: flex; flex-direction: column; gap: 12px; }
+.fill-list > * { flex-shrink: 0; }
+.main > .guide-page { flex: 1 1 0; min-height: 300px; display: flex; flex-direction: column; gap: 12px; }
+.guide { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 12px; }
+.guide-nav { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; }
+.guide-nav .seg-btn { flex: 0 0 auto; height: auto; min-height: 34px; padding: 6px 10px; text-align: start; }
+.guide-body { min-height: 0; overflow: auto; }
+@media (max-height: 720px) {
+  .nav-item { padding: 8px 12px; }
+}
+.home > .banner { padding: 6px 14px; }
+.home > .banner > :not(.btn):not(svg) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home > .banner .btn { white-space: nowrap; flex-shrink: 0; padding: 4px 12px; }
+.home > .banner svg { flex-shrink: 0; }

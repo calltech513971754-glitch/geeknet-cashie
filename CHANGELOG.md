@@ -12,6 +12,12 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   report no longer hides the weekly window. Codex tokens are read from the session files unless Codex telemetry points at
   this collector with the current token (a stale token no longer leaves Codex uncounted).
 
+### Changed
+- Every screen fits the window without page scrolling. Main Cashier: compact figures row, a side panel with three clear
+  buttons (subscription quotas / cost and budget / connections) and live activity filling the rest; quota rows are one line
+  each (name, bar, percent, reset). Reports are split into tabs; the guide shows one topic at a time; long explanations moved
+  behind "מידע נוסף". Only a long list (activity, runs, alerts, audit log) scrolls, inside its own frame.
+
 ### Added
 - Claude weekly percent per model (for example Fable) on the quotas card and the small quota window. Source: Claude Code's own
   `/usage` command, run directly (no shell) every 10 minutes and on "רענן"; it makes no model call. The app says clearly when

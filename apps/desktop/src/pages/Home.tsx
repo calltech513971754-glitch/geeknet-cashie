@@ -21,6 +21,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [plans, setPlans] = useState<PlanAccountUsage[]>([]);
   const [selected, setSelected] = useState<RequestRow | null>(null);
+  const [side, setSide] = useState<"plans" | "cost" | "conn">("plans");
   const [msg, setMsg] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
   const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
@@ -70,8 +71,12 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
     load();
   };
 
+  const showPlans = !provider || provider === "anthropic" || plans.some((p) => p.provider === provider);
+  const sideTab = side === "plans" && !showPlans ? "cost" : side;
+  const sideTabs: [typeof side, string][] = [...(showPlans ? [["plans", "מכסות מנוי"] as [typeof side, string]] : []), ["cost", "עלות ותקציב"], ["conn", "חיבורים"]];
+
   return (
-    <>
+    <div className="home">
       {telemetryErr && !telemetryErr.includes("זמין רק באפליקציית") && (!provider || provider === "anthropic") && (
         <div className="banner demo" role="alert"><Activity /> לא ניתן לבדוק את הגדרות Claude Code: {telemetryErr}<span style={{ flex: 1 }} /><button className="btn" onClick={() => go("settings")}>להגדרות</button></div>
       )}
@@ -84,6 +89,14 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
           <button className="btn" onClick={() => go("agents")}>או הפעל Claude Code מכאן</button>
         </div>
       )}
+      {alerts[0] ? (
+        <div className="banner" role="alert">
+          <TriangleAlert /> {alerts[0].title} <span className="sub">• {alerts[0].evidence}</span>
+          <span style={{ flex: 1 }} />
+          <Certainty kind={alerts[0].certainty === "reported" ? "reported" : "estimated"} />
+          <button className="btn" onClick={() => go("alerts")}>פרטים</button>
+        </div>
+      ) : null}
       {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
       <div className="kpis">
         <Card className="kpi">
@@ -121,9 +134,14 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       </div>
 
       <div className="grid-main">
-        <div className="col">
-          {(!provider || provider === "anthropic" || plans.some((p) => p.provider === provider)) && <PlanUsage plans={plans} provider={provider} />}
-          <Card title={<><BarChart3 size={18} /> {t("cost_by_provider")} <small>(להמחשה: אומדן)</small></>}>
+        <div className="col home-side">
+          <div className="seg" role="tablist" aria-label="תצוגת צד">
+            {sideTabs.map(([k, label]) => (
+              <button key={k} role="tab" aria-selected={sideTab === k} className={`seg-btn ${sideTab === k ? "active" : ""}`} onClick={() => setSide(k)}>{label}</button>
+            ))}
+          </div>
+          {sideTab === "plans" && <PlanUsage plans={plans} provider={provider} />}
+          {sideTab === "cost" && <Card className="side-card" title={<><BarChart3 size={18} /> {t("cost_by_provider")} <small>(להמחשה: אומדן)</small></>}>
             {sum && sum.by_provider.length > 0 ? (
               <div className="bars">
                 {PROVIDERS.map((p) => {
@@ -139,8 +157,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                 })}
               </div>
             ) : <Empty>{t("no_data")}</Empty>}
-          </Card>
-          <Card title={<><PieChart size={18} /> {t("monthly_budget")}</>}>
+            <h3 style={{ marginTop: 14 }}><PieChart size={18} /> {t("monthly_budget")}</h3>
             {monthly ? (
               <>
                 <div className="row space">
@@ -156,11 +173,32 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
             ) : (
               <Empty><button className="btn outline" onClick={() => go("budgets")}>הגדר תקציב חודשי</button></Empty>
             )}
-          </Card>
+          </Card>}
+          {sideTab === "conn" && <Card className="side-card" title={<><Link size={18} /> חיבורים</>}>
+            <div className="conn-list">
+              {PROVIDERS.map((p) => {
+                const acc = accounts.filter((a) => a.provider === p);
+                const best = acc.find((a) => a.status === "connected") ?? acc[0];
+                const n = sum?.by_provider.find((x) => x.provider === p)?.requests ?? 0;
+                return (
+                  <div key={p} className="conn-row">
+                    <span className="row" style={{ gap: 8, fontWeight: 800 }}><ProviderGlyph p={p} size={20} /> {providerName[p]}</span>
+                    {best ? <AccountStatus status={best.status} /> : <span className="badge bad">{t("not_connected")}</span>}
+                    <span className="hint" style={{ margin: 0 }} data-testid={`counting-${p}`}
+                      title={n === 0 && best?.status === "connected" ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש — צריך טלמטריה, gateway או ייבוא חיוב" : undefined}>
+                      {n > 0 ? `נספרו היום ${n} בקשות` : "לא נספר שימוש היום"}
+                    </span>
+                    <button className="btn outline" style={{ padding: "3px 10px" }} onClick={() => go("accounts")}>{acc.length ? `${acc.length} חשבונות · ניהול` : t("connect_account")}</button>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>}
         </div>
 
         <Card
-          title={<><Activity size={18} color="#7c4dff" /> {t("live_activity")}</>}
+          className="home-activity"
+          title={<><Activity size={18} color="#7c4dff" /> {t("live_activity")} <small title="לחיצה על שורה פותחת פרטים בלבד ואינה יוצרת ספירה נוספת">· לחיצה על שורה פותחת פרטים</small></>}
           extra={
             <button className="btn danger" onClick={stopAll} disabled={activeRuns.length === 0} title={activeRuns.length === 0 ? "אין פעילות מנוהלת פעילה" : undefined}>
               <Square size={15} /> {t("stop_managed")}
@@ -171,12 +209,12 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
             <table>
               <thead>
                 <tr>
-                  <th>{t("col_provider")}</th><th>שיחה / מנוי</th><th>טוקנים</th><th>{t("col_model")}</th><th>{t("col_project")}</th><th>{t("col_machine")}</th><th>{t("col_state")}</th><th>{t("col_action")}</th>
+                  <th>{t("col_provider")}</th><th>שיחה / מנוי</th><th>טוקנים</th><th>{t("col_model")}</th><th>{t("col_project")} / {t("col_machine")}</th><th>{t("col_state")} / {t("col_action")}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={8}><Empty>{t("empty_activity")}</Empty></td></tr>
+                  <tr><td colSpan={6}><Empty>{t("empty_activity")}</Empty></td></tr>
                 )}
                 {rows.map((r) => {
                   const run = r.parent_agent ? runs.find((x) => x.id === r.parent_agent) : undefined;
@@ -191,15 +229,19 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                       </td>
                       <td className="ltr">{tokens(r.usage.input_total != null && r.usage.output_total != null ? r.usage.input_total + r.usage.output_total : null)}</td>
                       <td><span className={r.model_reported ? "ltr" : ""}>{modelLabel(r, t("model_auto_unknown"), t("unknown"))}</span></td>
-                      <td>{r.project ?? t("unknown")}</td>
-                      <td>{r.machine ?? t("unknown")}</td>
-                      <td>{managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
+                      <td>
+                        <div>{r.project ?? t("unknown")}</div>
+                        <div className="hint" style={{ margin: 0 }}>{r.machine ?? t("unknown")}</div>
+                      </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        {managed ? (
-                          <button className="btn danger" style={{ padding: "3px 16px" }} onClick={() => stopRun(run!.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop_now")}</button>
-                        ) : (
-                          <button className="btn ghost-muted" disabled title={t("no_control_reason")} style={{ padding: "3px 12px" }}>{t("no_control")}</button>
-                        )}
+                        <div className="state-action">
+                          {managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}
+                          {managed ? (
+                            <button className="btn danger" style={{ padding: "3px 12px" }} onClick={() => stopRun(run!.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop_now")}</button>
+                          ) : (
+                            <button className="btn ghost-muted" disabled title={t("no_control_reason")} style={{ padding: "3px 10px" }}>{t("no_control")}</button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -207,43 +249,10 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
               </tbody>
             </table>
           </div>
-          <div className="hint" style={{ marginTop: 6 }}>לחיצה על שורה פותחת פרטים בלבד ואינה יוצרת ספירה נוספת.</div>
         </Card>
       </div>
 
-      <div className="connections">
-        {PROVIDERS.map((p) => {
-          const acc = accounts.filter((a) => a.provider === p);
-          const best = acc.find((a) => a.status === "connected") ?? acc[0];
-          return (
-            <Card key={p} className="conn">
-              <div className="row space">
-                <span className="row" style={{ gap: 8, fontSize: 18, fontWeight: 800 }}><ProviderGlyph p={p} size={24} /> {providerName[p]}</span>
-                {best ? <AccountStatus status={best.status} /> : <span className="badge bad">{t("not_connected")}</span>}
-              </div>
-              <div className="hint" style={{ margin: "4px 0" }} data-testid={`counting-${p}`}>
-                {(sum?.by_provider.find((x) => x.provider === p)?.requests ?? 0) > 0
-                  ? `נספרו היום ${sum?.by_provider.find((x) => x.provider === p)?.requests} בקשות`
-                  : best?.status === "connected"
-                    ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש — צריך טלמטריה, gateway או ייבוא חיוב"
-                    : "לא נספר שימוש היום"}
-              </div>
-              <button className="btn outline" onClick={() => go("accounts")}><Link size={16} /> {acc.length ? `${acc.length} חשבונות · ניהול` : t("connect_account")}</button>
-            </Card>
-          );
-        })}
-      </div>
-
-      {alerts[0] ? (
-        <div className="banner" role="alert">
-          <TriangleAlert /> {alerts[0].title} <span className="sub">• {alerts[0].evidence}</span>
-          <span style={{ flex: 1 }} />
-          <Certainty kind={alerts[0].certainty === "reported" ? "reported" : "estimated"} />
-          <button className="btn" onClick={() => go("alerts")}>פרטים</button>
-        </div>
-      ) : null}
-
       {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} />}
-    </>
+    </div>
   );
 }

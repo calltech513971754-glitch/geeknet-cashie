@@ -55,14 +55,12 @@ function WindowRow({ w, now, tool }: { w: PlanWindow; now: number; tool: string 
   const tone = pct == null ? "" : pct >= 90 ? "#e11d48" : pct >= 70 ? "#f59e0b" : "#14b8a6";
   return (
     <div className="plan-window" data-testid={`plan-${w.window}`}>
-      <div className="row space">
+      <div className="plan-line">
         <strong>{label}</strong>
-        <span>
-          {pct == null ? <span className="badge">לא ידוע</span> : <><strong className="ltr">{Math.round(pct)}%</strong> נוצל · נותרו <strong className="ltr">{Math.round(w.remaining_percentage ?? 0)}%</strong></>}
+        <div className="progress"><div style={{ width: `${Math.min(100, pct ?? 0)}%`, background: tone || undefined }} /></div>
+        <span className="plan-pct">
+          {pct == null ? <span className="badge">לא ידוע</span> : <><strong className="ltr">{Math.round(pct)}%</strong> נוצל · נותרו <span className="ltr">{Math.round(w.remaining_percentage ?? 0)}%</span></>}
         </span>
-      </div>
-      <div className="progress" style={{ margin: "6px 0" }}>
-        <div style={{ width: `${Math.min(100, pct ?? 0)}%`, background: tone || undefined }} />
       </div>
       <div className="hint" style={{ margin: 0 }}>
         {w.resets_at
@@ -72,7 +70,7 @@ function WindowRow({ w, now, tool }: { w: PlanWindow; now: number; tool: string 
           : "מועד האיפוס לא ידוע"}
         {w.used_usd != null && w.limit_usd != null && <> · <span className="ltr">${w.used_usd} / ${w.limit_usd}</span></>}
         {w.tokens_in_window != null && (
-          <> · נספרו כאן <span className="ltr">{tokens(w.tokens_in_window)}</span> טוקנים ב־{w.requests_in_window} בקשות{w.requests_without_tokens ? ` (${w.requests_without_tokens} בלי ספירה)` : ""}</>
+          <span title="מה שהאפליקציה ספרה בחלון הזה; לא גודל המכסה"> · <span className="ltr">{tokens(w.tokens_in_window)}</span> טוקנים ב־{w.requests_in_window} בקשות{w.requests_without_tokens ? ` (${w.requests_without_tokens} בלי ספירה)` : ""}</span>
         )}
       </div>
     </div>
@@ -111,7 +109,7 @@ export function ModelUsageLine() {
   return (
     <div className="row space model-usage" data-testid="model-usage" style={{ marginTop: 6, gap: 8 }}>
       <span className={bad ? "err" : "hint"} style={{ margin: 0, flex: 1 }}>
-        <strong>אחוז שבועי לפי מודל (Claude):</strong> {busy ? USAGE_TEXT.busy : USAGE_TEXT[u.state]}{at}{u.state === "error" && u.detail ? `: ${u.detail}` : ""}
+        <strong>לפי מודל (Claude):</strong> {busy ? USAGE_TEXT.busy : USAGE_TEXT[u.state]}{at}{u.state === "error" && u.detail ? `: ${u.detail}` : ""}
       </span>
       <label className="row hint" style={{ gap: 4, margin: 0 }} title="בדיקה כל 10 דקות דרך הפקודה /usage של Claude Code. הבדיקה לא שולחת שאלה למודל ולא צורכת טוקנים.">
         <input type="checkbox" checked={u.auto ?? true} onChange={(e) => { const on = e.target.checked; api.setClaudeUsageAuto(on).then(() => setU({ ...u, auto: on })).catch(() => {}); }} /> אוטומטי
@@ -129,7 +127,7 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
   }, []);
   const list = plans.filter((p) => !provider || p.provider === provider);
   return (
-    <Card title={<><Gauge size={18} /> מנויים ומכסות {list.length > 1 && <small>({list.length} מנויים)</small>}</>}
+    <Card className="side-card" title={<span title={'האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.'} style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Gauge size={18} /> מנויים ומכסות {list.length > 1 && <small>({list.length} מנויים)</small>}</span>}
       extra={inTauri ? <button className="btn outline" style={{ padding: "3px 10px" }} onClick={() => api.openMiniWindow().catch(() => {})} title="חלון קטן שנשאר מעל כל החלונות"><PictureInPicture2 size={14} /> חלון קטן</button> : undefined}>
       {inTauri && (!provider || provider === "anthropic") && <ModelUsageLine />}
       {list.length === 0 ? (
@@ -141,17 +139,14 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
         <div className="plans">
           {list.map((a) => (
             <div key={`${a.provider}:${a.account_id ?? "?"}`} className="plan-account" data-testid="plan-account">
-              <div className="row space" style={{ marginBottom: 6 }}>
-                <span className="row" style={{ gap: 6 }}><ProviderGlyph p={a.provider} /> <strong className={a.account_label ? "ltr" : ""}>{accountTitle(a)}</strong></span>
-                <span className="pill" title={`הערכים נמסרו על ידי ${TOOL[a.provider] ?? a.provider} מתוך המנוי שלך; אינם הערכה של האפליקציה`}>מדווח{a.source === "demo" ? " · הדגמה" : ""}</span>
+              <div className="plan-head" title={`הערכים נמסרו על ידי ${TOOL[a.provider] ?? a.provider} מתוך המנוי שלך; אינם הערכה של האפליקציה`}>
+                <span className="row" style={{ gap: 6 }}><ProviderGlyph p={a.provider} /> <strong className={a.account_label ? "ltr" : ""}>{accountTitle(a)}</strong>{a.source === "demo" && <span className="pill">הדגמה</span>}</span>
+                <span className="hint plan-sessions"><MessageSquare size={13} /> {a.sessions} שיחות{a.last_session_name ? <> · אחרונה: <strong>{a.last_session_name}</strong></> : null}</span>
               </div>
               {a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} />)}
-              <div className="hint" style={{ marginTop: 4 }}>
-                <MessageSquare size={13} /> {a.sessions} שיחות{a.last_session_name ? <> · אחרונה: <strong>{a.last_session_name}</strong></> : null}
-              </div>
             </div>
           ))}
-          <p className="hint">האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
+
         </div>
       )}
     </Card>

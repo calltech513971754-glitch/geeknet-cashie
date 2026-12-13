@@ -1,8 +1,6 @@
-import { Info } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import { api, type ToolStatus } from "../api";
-import { Card } from "../components/common";
+import { Card, More } from "../components/common";
 import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
 import type { AppInfo } from "../types";
 
@@ -23,30 +21,6 @@ function ToolBadge({ s }: { s?: ToolStatus }) {
   return <span className="badge muted" data-testid={`tool-${s.tool}`}>לא מחובר</span>;
 }
 
-function More({ title, children }: { title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [open]);
-  return (
-    <>
-      <button className="btn" onClick={() => setOpen(true)} aria-label={`מידע נוסף: ${title}`}><Info size={15} aria-hidden /> מידע נוסף</button>
-      {open && createPortal(
-        <div className="drawer-bg" onClick={() => setOpen(false)}>
-          <div className="card drawer more-dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
-            <h3>{title}</h3>
-            {children}
-            <button className="btn primary" autoFocus onClick={() => setOpen(false)}>הבנתי</button>
-          </div>
-        </div>,
-        document.body,
-      )}
-    </>
-  );
-}
 
 export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);

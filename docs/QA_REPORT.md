@@ -125,3 +125,9 @@ No open blocking failure in the implemented scope.
 - Real-world evidence so far (PC session, Claude Code 2.1.345, Max): the command returns the report with zero cost / zero turns
   when started directly; started through Git Bash the prompt was rewritten and cost ~$0.058 once. The app never uses a shell.
 - NOT run: the runner inside an installed Windows build (exe discovery, no console window, 10-minute timer). Round C pending.
+
+## Screens without page scrolling — Round A (local, Chromium browser preview with demo data, 2026-12-13)
+- All 11 screens measured at 1366x768 and 1024x680: the page area (`main`) has 0 px vertical overflow on every screen; only
+  list frames (activity table, runs, alerts, quota panel with two demo subscriptions) scroll inside themselves.
+- `tsc` clean, `vitest` 22/22. Rust unchanged since the last full run (98 passed).
+- NOT run: WebView2 on Windows, real data volumes. Round C pending on the owner's PC.

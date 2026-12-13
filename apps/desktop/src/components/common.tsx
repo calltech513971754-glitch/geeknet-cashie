@@ -1,5 +1,6 @@
-import { Aperture, Asterisk, Sparkle, X as XIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Aperture, Asterisk, Info, Sparkle, X as XIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useT, type Key } from "../i18n";
 
 // Neutral provider glyphs (not the providers' trademarks).
@@ -58,4 +59,30 @@ export function Card({ title, extra, children, className = "" }: { title?: React
 
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="hint" style={{ padding: 16, textAlign: "center" }}>{children}</div>;
+}
+
+/** Long explanations live behind a "more info" button, so pages fit the window without scrolling. */
+export function More({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [open]);
+  return (
+    <>
+      <button className="btn" onClick={() => setOpen(true)} aria-label={`מידע נוסף: ${title}`}><Info size={15} aria-hidden /> מידע נוסף</button>
+      {open && createPortal(
+        <div className="drawer-bg" onClick={() => setOpen(false)}>
+          <div className="card drawer more-dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+            <h3>{title}</h3>
+            {children}
+            <button className="btn primary" autoFocus onClick={() => setOpen(false)}>הבנתי</button>
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
 }
