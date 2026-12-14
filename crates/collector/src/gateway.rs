@@ -340,6 +340,15 @@ impl Drop for Meter {
     }
 }
 
+/// The provider key a client sent (x-api-key, Authorization: Bearer, x-goog-api-key or `key=`).
+fn request_key(headers: &HeaderMap, query: Option<&str>) -> Option<String> {
+    let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    h("x-api-key")
+        .or_else(|| h("authorization").and_then(|a| a.strip_prefix("Bearer ").map(|k| k.trim().to_string())))
+        .or_else(|| h("x-goog-api-key"))
+        .or_else(|| query.and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("key=").map(str::to_string))))
+}
+
 async fn forward(State(st): State<GwState>, method: Method, Path((seg, rest)): Path<(String, String)>, RawQuery(query): RawQuery, headers: HeaderMap, body: Bytes) -> Response {
     if headers.contains_key("origin") {
         return blocked_response(StatusCode::FORBIDDEN, "geeknet_origin_refused", "browser requests are not accepted");
@@ -382,9 +391,19 @@ async fn forward(State(st): State<GwState>, method: Method, Path((seg, rest)): P
             let Ok(mut s) = st.store.lock() else {
                 return blocked_response(StatusCode::INTERNAL_SERVER_ERROR, "geeknet_internal", "store unavailable");
             };
+            // Which stored API connection this key belongs to (by its hash; the key is never stored).
+            let account = request_key(&headers, query.as_deref()).and_then(|k| s.account_by_key(&k).ok().flatten());
+            if let Ok(Some(sub)) = s.blocked_by_power(account.as_deref()) {
+                drop(s);
+                st.stats.blocked.fetch_add(1, Ordering::Relaxed);
+                if let Ok(s2) = st.store.lock() {
+                    let _ = s2.record_power_result(&sub, "gateway", up.provider(), "blocked_new", None);
+                }
+                return blocked_response(StatusCode::FORBIDDEN, "geeknet_subscription_off", "this subscription is switched OFF in GeekNet_Cashier: request not sent");
+            }
             if metered {
                 let estimate = s.price_catalog().ok().and_then(|cat| preflight_estimate(&cat, up, &info, body.len()));
-                let ctx = PreflightCtx { provider: up.provider().into(), model: info.model.clone(), machine: Some(st.machine.to_string()), project: project.clone(), account_id: None, agent: agent.clone() };
+                let ctx = PreflightCtx { provider: up.provider().into(), model: info.model.clone(), machine: Some(st.machine.to_string()), project: project.clone(), account_id: account.clone(), agent: agent.clone() };
                 s.preflight(&ctx, &request_ref, estimate)
             } else if s.kill_switch().unwrap_or(true) {
                 Err(StoreError::KillSwitch)

@@ -74,6 +74,11 @@ pub struct SubscriptionUsage {
     pub last_activity_at: Option<String>,
 }
 
+pub fn key_hash(key: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("sha256:{}", hex::encode(Sha256::digest(key.trim().as_bytes())))
+}
+
 const LINK_KINDS: [&str; 4] = ["account_id", "email", "api_account", "config_dir"];
 
 fn clean(s: Option<&str>, max: usize) -> Option<String> {
@@ -233,6 +238,18 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?)
+    }
+
+    /// Full SHA-256 of an API key stored in the OS keychain, so the local gateway can tell which
+    /// connection a request uses without ever storing the key itself.
+    pub fn set_account_key_hash(&self, account_id: &str, key: Option<&str>) -> Result<()> {
+        let h = key.map(key_hash);
+        self.conn.execute("UPDATE accounts SET key_hash=?2 WHERE id=?1", params![account_id, h])?;
+        Ok(())
+    }
+
+    pub fn account_by_key(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT id FROM accounts WHERE key_hash=?1", [key_hash(key)], |r| r.get(0)).optional()?)
     }
 
     /// Accounts seen in activity that no subscription claims yet ("ממתין לשיוך").
@@ -796,6 +813,21 @@ mod tests {
         assert_eq!(s.subscription_power(&a.id).unwrap(), "off");
         s.set_subscription_power(&a.id, true, "user", None).unwrap();
         assert_eq!(s.blocked_by_power(Some("acc-a")).unwrap(), None);
+    }
+
+    #[test]
+    fn api_keys_identify_their_connection_by_hash_only() {
+        let s = Store::open_in_memory().unwrap();
+        let acc = s.add_account("openai", "api", "Work API").unwrap();
+        s.set_account_key_hash(&acc.id, Some("sk-test-123")).unwrap();
+        assert_eq!(s.account_by_key("sk-test-123").unwrap(), Some(acc.id.clone()));
+        assert_eq!(s.account_by_key("sk-test-124").unwrap(), None);
+        let stored: String = s.conn.query_row("SELECT key_hash FROM accounts", [], |r| r.get(0)).unwrap();
+        assert!(!stored.contains("sk-test"));
+        let sub = s.add_subscription(&Subscription { provider: "openai".into(), label: "API".into(), ..Default::default() }).unwrap();
+        s.link_subscription(&sub.id, "api_account", &acc.id).unwrap();
+        s.set_subscription_power(&sub.id, false, "user", None).unwrap();
+        assert_eq!(s.blocked_by_power(Some(&acc.id)).unwrap(), Some(sub.id));
     }
 
     #[test]

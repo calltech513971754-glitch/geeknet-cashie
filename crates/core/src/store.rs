@@ -307,6 +307,7 @@ const MIGRATIONS: &[&str] = &[
         outcome TEXT NOT NULL,
         detail TEXT
     );
+    ALTER TABLE accounts ADD COLUMN key_hash TEXT;
     ALTER TABLE managed_runs ADD COLUMN subscription_id TEXT;
     ALTER TABLE managed_runs ADD COLUMN process_started_at TEXT;
     ALTER TABLE managed_runs ADD COLUMN stop_reason TEXT;

@@ -47,6 +47,9 @@ pub enum WriterMsg {
     ProviderStatus { report: Box<geeknet_core::plan::StatusReport>, provider: &'static str, source: &'static str },
     /// From Claude Code telemetry: sign-in e-mail / organization of an account uuid.
     AccountLabel { account_id: String, email: Option<String>, organization_id: Option<String> },
+    /// Claude Code gate hook: is this session's subscription switched OFF? Answered in queue order,
+    /// so telemetry that arrived earlier is already stored when the question is answered.
+    Gate { session_id: String, reply: SyncSender<Option<String>> },
 }
 
 /// Setting key: keep conversation names reported by Claude Code (default on; "0" turns it off).
@@ -225,6 +228,37 @@ async fn claude_hook(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> R
     Ok(Json(json!({})))
 }
 
+/// Claude Code `UserPromptSubmit` / `PreToolUse` http hook: blocks new prompts and tool calls of a
+/// session whose subscription is OFF. Documented hook output (code.claude.com/docs/en/hooks):
+/// `{"decision":"block","reason":…}` for prompts, `permissionDecision: "deny"` for tools; `{}` allows.
+/// If the app is not running the hook fails and Claude Code continues: control depends on the app.
+async fn claude_gate(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
+    authorized(&st, &h)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let sid = v.get("session_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let event = v.get("hook_event_name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    if sid.is_empty() || sid.len() > 200 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let (rtx, rrx) = sync_channel::<Option<String>>(1);
+    enqueue_msgs(&st, [WriterMsg::Gate { session_id: sid, reply: rtx }])?;
+    let blocked = tokio::task::spawn_blocking(move || rrx.recv_timeout(std::time::Duration::from_secs(3)).ok().flatten())
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(gate_answer(&event, blocked.is_some())))
+}
+
+pub fn gate_answer(event: &str, blocked: bool) -> Value {
+    if !blocked {
+        return json!({});
+    }
+    let reason = "GeekNet_Cashier: this subscription is switched OFF. Turn it ON in the app to continue.";
+    match event {
+        "PreToolUse" => json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } }),
+        _ => json!({ "decision": "block", "reason": reason }),
+    }
+}
+
 /// Claude Code status line command (our small script posts its stdin JSON here). Only the plan
 /// windows, the conversation name, the model id and the client version are kept. The answer is the
 /// short text the script prints in Claude Code's status bar.
@@ -265,6 +299,7 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .route("/ingest/observation", post(observation))
         .route("/hooks/claude", post(claude_hook))
         .route("/hooks/claude/statusline", post(claude_statusline))
+        .route("/hooks/claude/gate", post(claude_gate))
         .route("/health", get(health))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(st)
@@ -333,6 +368,14 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                                 tracing::warn!("account label failed: {}", geeknet_core::redact::redact(&e.to_string()));
                             }
                         }
+                        continue;
+                    }
+                    WriterMsg::Gate { session_id, reply } => {
+                        let blocked = store.claude_session_gate(&session_id).ok().flatten();
+                        if let Some(sub) = &blocked {
+                            let _ = store.record_power_result(sub, "claude_code_hooks", &session_id, "blocked_new", None);
+                        }
+                        let _ = reply.try_send(blocked);
                         continue;
                     }
                     WriterMsg::SessionProject { session_id, project } => {
