@@ -374,3 +374,6 @@ dl.kv dd { margin: 0; }
   .settings-pair .form input, .settings-pair .form select { padding: 4px 8px; }
 }
 [data-theme="dark"] .brand-img { background: rgba(255,255,255,.92); border-radius: 12px; padding: 4px 8px; }
+.diag-grid { display: grid !important; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; min-height: 0; }
+.diag-grid > .card { padding: 10px 12px; }
+@media (max-width: 1300px) { .diag-grid li .hint { display: none; } .diag-grid ul { font-size: 12px !important; } }

@@ -560,7 +560,7 @@ pub fn spawn_background(app: AppHandle) {
                 }
                 let _ = st.store(|s| s.set_setting("heartbeat_at", &chrono::Utc::now().to_rfc3339()));
                 // conversations list follows new sessions (titles from the source, every ~30 s)
-                if tick % 15 == 0 {
+                if tick.is_multiple_of(15) {
                     let _ = st.store(|s| s.sync_conversations());
                 }
                 if changed {

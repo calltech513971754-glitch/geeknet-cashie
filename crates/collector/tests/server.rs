@@ -360,3 +360,24 @@ async fn claude_gate_hook_blocks_prompts_of_an_off_subscription_only() {
     let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("sess-unknown", "UserPromptSubmit")).await;
     assert_eq!(body, "{}", "unknown session is not guessed while another Claude subscription is ON");
 }
+
+#[tokio::test]
+async fn first_prompt_names_an_unnamed_conversation_redacted_and_only_once() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("c.sqlite");
+    Store::open(&db).unwrap();
+    let stats = Arc::new(Stats::default());
+    let tx = spawn_writer(db.clone(), stats.clone(), None);
+    let app = router("tok".into(), tx, stats, "BOX".into());
+    let body = |p: &str| format!(r#"{{"session_id":"sess-new","hook_event_name":"UserPromptSubmit","prompt":"{p}"}}"#);
+    let (s, out) = post_text(&app, "/hooks/claude/gate", "tok", body("Fix the export button key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA please")).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(out, "{}");
+    post_text(&app, "/hooks/claude/gate", "tok", body("second prompt must not rename")).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let st = Store::open(&db).unwrap();
+    let t = st.conversation_title(Some("anthropic"), "sess-new").unwrap().unwrap();
+    assert_eq!(t.1, "first_message");
+    assert!(t.0.starts_with("Fix the export button"), "{}", t.0);
+    assert!(!t.0.contains("sk-ant-api03-AAAA"), "secret leaked into title: {}", t.0);
+}

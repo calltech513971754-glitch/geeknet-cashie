@@ -755,6 +755,17 @@ impl Store {
     // ---------------------------------------------------------------- settings
 
     /// Per data source: how many observations were stored and when the last one arrived.
+    /// Per provider and observation source: how many observations, and the newest. Used by the
+    /// connection check (e.g. "the extension sees grok.com pages but no sent message was counted").
+    pub fn provider_source_activity(&self, since: &str) -> Result<Vec<(Option<String>, String, i64, i64, Option<String>)>> {
+        let mut st = self.conn.prepare(
+            "SELECT r.provider, o.source, COUNT(*), SUM(CASE WHEN o.received_at >= ?1 THEN 1 ELSE 0 END), MAX(o.received_at)
+               FROM observations o JOIN requests r ON r.id = o.request_id GROUP BY r.provider, o.source",
+        )?;
+        let rows = st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<std::result::Result<_, _>>()?;
+        Ok(rows)
+    }
+
     pub fn source_activity(&self) -> Result<Vec<(String, i64, Option<String>)>> {
         let mut st = self.conn.prepare("SELECT source, COUNT(*), MAX(received_at) FROM observations GROUP BY source")?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;

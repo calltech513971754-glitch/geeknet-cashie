@@ -978,6 +978,32 @@ fn tool_status(state: State<AppState>) -> CmdResult<Value> {
     ]))
 }
 
+/// Connection check per provider: each step is a real local check (files present, configuration
+/// pointing here, data actually received), never a guess. Paid calls are never made.
+#[tauri::command]
+fn provider_diagnostics(state: State<AppState>) -> CmdResult<Value> {
+    let since = (chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
+    let act = state.store(|s| s.provider_source_activity(&since))?;
+    let get = |prov: &str, src: &str| act.iter().find(|(p, s, ..)| p.as_deref() == Some(prov) && s == src).map(|(_, _, n, d, at)| json!({ "total": n, "day": d, "last_at": at }));
+    let ext = browser_ext::installed();
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let gemini_cfg = gemini_settings::default_settings_path()
+        .and_then(|p| gemini_settings::read(&p).ok())
+        .filter(|v| !v.is_null())
+        .and_then(|v| gemini_settings::plan(&v, c.port, &token, false).ok())
+        .is_some_and(|p| p.conflict.is_none() && !p.changed);
+    let grok_cli_cfg = grok_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| grok_settings::points_here(&t, c.port, &token));
+    let web = |prov: &str| json!({ "extension_installed": ext, "pages": get(prov, "chrome_ext"), "messages": get(prov, "chrome_ext_message") });
+    Ok(json!({
+        "collector_running": c.running,
+        "anthropic": { "web": web("anthropic"), "otel": get("anthropic", "claude_code_otel") },
+        "openai": { "web": web("openai"), "codex_files": get("openai", codex_logs::SOURCE), "otel": get("openai", "codex_otel") },
+        "google": { "web": web("google"), "cli_configured": gemini_cfg, "otel": get("google", "gemini_cli_otel") },
+        "xai": { "web": web("xai"), "desktop_present": grok_desktop::present(), "desktop": get("xai", grok_desktop::SOURCE), "cli_configured": grok_cli_cfg, "otel": get("xai", "grok_build_otel") },
+    }))
+}
+
 #[tauri::command]
 fn probe_environment() -> Vec<env_probe::Component> {
     env_probe::probe()
@@ -1280,6 +1306,7 @@ pub fn run() {
             claude_usage_refresh,
             set_claude_usage_auto,
             probe_environment,
+            provider_diagnostics,
             biz_cmds::subscriptions_overview,
             biz_cmds::add_subscription,
             biz_cmds::update_subscription,

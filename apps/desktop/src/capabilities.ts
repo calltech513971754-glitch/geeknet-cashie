@@ -27,7 +27,7 @@ export interface CapRow {
 
 export const capabilities: CapRow[] = [
   { provider: "anthropic", channel: "Claude Code (CLI)", measure: "fixture", actualModel: "fixture", billing: "fixture", subscription: "fixture", history: "unsupported", destination: "planned", stop: "unverified", hardBudget: "unsupported",
-    note: "טלמטריה רשמית OTLP/http-json ל־collector מקומי. עלות = אומדן של Claude Code עצמו, לא חשבונית מנוי. עצירה רק לריצה שהופעלה דרך המערכת (נבדק בלינוקס; ב־Windows לא נבדק על מחשב אמיתי). היסטוריה רק מרגע ההגדרה. מכסת מנוי (Pro/Max/Ultra): אחוז ניצול ומועד איפוס של חלון 5 שעות והשבועי, ושם השיחה — דרך שורת הסטטוס של Claude Code; נבדק בהרצת סקריפט אמיתית בלינוקס, לא על Windows אמיתי." },
+    note: "טלמטריה רשמית OTLP/http-json ל־collector מקומי. עלות = אומדן של Claude Code עצמו, לא חשבונית מנוי. ON/OFF למנוי: hook רשמי (UserPromptSubmit/PreToolUse) חוסם הודעות וכלים חדשים של מנוי כבוי — נבדק מול שרת מקומי, לא מול Claude Code אמיתי; אם האפליקציה סגורה ה־hook נכשל ו־Claude Code ממשיך. עצירה רק לריצה שהופעלה דרך המערכת (נבדק בלינוקס; ב־Windows לא נבדק על מחשב אמיתי). היסטוריה רק מרגע ההגדרה. מכסת מנוי (Pro/Max/Ultra): אחוז ניצול ומועד איפוס של חלון 5 שעות והשבועי, ושם השיחה — דרך שורת הסטטוס של Claude Code; נבדק בהרצת סקריפט אמיתית בלינוקס, לא על Windows אמיתי." },
   { provider: "anthropic", channel: "API", measure: "fixture", actualModel: "fixture", billing: "unverified", subscription: "unsupported", history: "planned", destination: "fixture", stop: "planned", hardBudget: "fixture",
     note: "דרך ה־gateway המקומי (אופציונלי, ANTHROPIC_BASE_URL): שימוש מהתשובה האמיתית כולל זרם SSE; נבדק מול שרת דמה מקומי, לא מול הספק החי. חסם תקציב קשיח ומתג עצירה נבדקים לפני שליחה. עלות = אומדן ממחירון רשמי מתוארך." },
   { provider: "anthropic", channel: "claude.ai (דפדפן)", measure: "fixture", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "planned", hardBudget: "unsupported",
@@ -46,10 +46,12 @@ export const capabilities: CapRow[] = [
     note: "תוסף Chrome בעמודים מאושרים בלבד." },
   { provider: "xai", channel: "API", measure: "fixture", actualModel: "fixture", billing: "unverified", subscription: "unsupported", history: "planned", destination: "fixture", stop: "planned", hardBudget: "fixture",
     note: "דרך ה־gateway (base_url של הלקוח): Chat ו־Responses בפורמט OpenAI; reasoning נפרד מ־completion. נבדק מול נתוני דוגמה בלבד." },
-  { provider: "xai", channel: "Grok Build (תוכנה)", measure: "unverified", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unverified", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
-    note: "נספר לבד, בלי הגדרה: קריאה בלבד של קובץ המצב המקומי של התוכנה (שעת הודעה ושם מודל בלבד). כל הודעה שנשלחה = בקשה אחת. התוכנה רושמת 0 טוקנים, ולכן הטוקנים 'לא ידוע'. מבנה לא מתועד, נראה על שיחה אחת בלבד." },
+  { provider: "xai", channel: "Grok Build (תוכנה)", measure: "tested", actualModel: "tested", billing: "unsupported", subscription: "unsupported", history: "unverified", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
+    note: "נספר לבד, בלי הגדרה: קריאה בלבד של קובץ המצב המקומי של התוכנה (שעת הודעה ושם מודל בלבד). כל הודעה שנשלחה = בקשה אחת. התוכנה רושמת 0 טוקנים, ולכן הטוקנים 'לא ידוע'. מבנה לא מתועד; נבדק על המחשב של בעל העסק (2 הודעות, 13.12.2026)." },
   { provider: "xai", channel: "Grok Build CLI", measure: "fixture", actualModel: "fixture", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "unverified", hardBudget: "unsupported",
     note: "טלמטריה רשמית של Grok Build CLI (OTLP protobuf, אירוע grok_code.api_request) ל־collector מקומי, מוגדרת בהגדרות. טוקנים לכל בקשה ומודל. נבדק מול נתוני דוגמה בלבד, לא מול הכלי עצמו." },
   { provider: "xai", channel: "Grok (דפדפן)", measure: "fixture", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "planned", hardBudget: "unsupported",
     note: "grok.com בלבד, דרך תוסף הדפדפן: כל הודעה שנשלחת = בקשה אחת, טוקנים לא ידועים. מכסת מנוי לא נחשפת = 'לא זמינה'." },
+  { provider: "xai", channel: "Grok Bot (סוכנים בענן)", measure: "unsupported", actualModel: "unsupported", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
+    note: "סוכנים שרצים במחשב ענן של xAI (גרסה 1.0 מנובמבר 2026), לא כלולים ב־Free או Plus. השימוש השבועי מוצג רק בהגדרות Grok Bot וב־grok.com/dashboard; אין API, טלמטריה או קובץ מקומי רשמי. לכן אין ספירה, אין שליטה ואין ON/OFF." },
 ];
