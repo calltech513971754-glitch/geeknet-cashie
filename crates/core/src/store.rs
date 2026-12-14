@@ -1148,7 +1148,9 @@ impl Store {
             "SELECT id,provider,provider_request_id,channel,machine,account_id,project,session_id,agent,model_requested,model_reported,model_displayed,status,
                     input_total,cache_read,cache_write,output_total,reasoning,cost_amount,cost_currency,cost_state,cost_source,match_certainty,destination_host,
                     first_seen_at,last_seen_at,observation_count,demo,parent_agent,
-                    (SELECT session_name FROM session_meta m WHERE m.session_id = requests.session_id),
+                    COALESCE((SELECT COALESCE(NULLIF(trim(c.manual_title),''), NULLIF(trim(c.source_title),''), NULLIF(trim(c.first_message_title),''))
+                                FROM conversations c WHERE c.source_session_id = requests.session_id AND c.provider IS requests.provider),
+                             (SELECT NULLIF(trim(session_name),'') FROM session_meta m WHERE m.session_id = requests.session_id)),
                     (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id)
                FROM requests WHERE 1=1",
         );

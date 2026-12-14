@@ -608,6 +608,16 @@ impl Store {
         self.audit(actor, "conversation_rename", id, "ok", None)
     }
 
+    /// A conversation row for a session seen before any usage arrived (e.g. its first prompt hook).
+    pub fn ensure_conversation(&self, provider: &str, session_id: &str, tool: &str) -> Result<()> {
+        let t = now();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO conversations(id,provider,source_session_id,tool,channel,created_at,updated_at) VALUES('conv-' || lower(hex(randomblob(8))),?1,?2,?3,'cli',?4,?4)",
+            params![provider, session_id, tool, t],
+        )?;
+        Ok(())
+    }
+
     pub fn set_conversation_first_message(&self, provider: &str, session_id: &str, text: &str) -> Result<bool> {
         if self.get_setting("titles_from_content")?.as_deref() == Some("off") {
             return Ok(false);

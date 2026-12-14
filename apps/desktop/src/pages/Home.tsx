@@ -150,7 +150,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                         <div className="conv">
                           <ProviderGlyph p={r.provider ?? ""} />
                           <div>
-                            <div className="conv-name" title={r.session_name ?? undefined}>{r.session_name ?? <span className="muted">{r.session_id ? "שיחה ללא שם" : providerName[r.provider ?? ""] ?? t("unknown")}</span>}</div>
+                            <div className="conv-name" title={r.session_name ?? undefined}>{r.session_name ?? <span className="muted">{r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? t("unknown")}</span>}</div>
                             <div className="hint ltr" title={r.account_label ?? r.account_id ?? undefined}>{r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : "")}</div>
                           </div>
                         </div>
@@ -202,4 +202,10 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} />}
     </div>
   );
+}
+
+/** Same fallback as the backend: provider · project · date · short id. Never "untitled". */
+function fallbackTitle(r: { provider: string | null; project: string | null; first_seen_at: string; session_id: string | null }) {
+  const short = (r.session_id ?? "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 6);
+  return [providerName[r.provider ?? ""] ?? "שיחה", r.project, r.first_seen_at.slice(0, 10), `#${short}`].filter(Boolean).join(" · ");
 }

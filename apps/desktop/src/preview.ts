@@ -1,4 +1,5 @@
 // Browser-preview backend. Everything here is DEMO data and the UI labels it as such.
+import { previewBiz } from "./previewBiz";
 import type { Account, AppInfo, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "./types";
 
 const now = Date.now();
@@ -65,6 +66,8 @@ const budgets: BudgetStatus[] = [
 ];
 
 export async function previewInvoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  const b = previewBiz(cmd, args);
+  if (b.hit) return b.value as T;
   const r = ((): unknown => {
     switch (cmd) {
       case "app_info":

@@ -92,6 +92,7 @@ pub async fn set_subscription_power(app: AppHandle, state: State<'_, AppState>, 
 #[tauri::command]
 pub fn list_conversations(state: State<AppState>, query: ConversationQuery) -> CmdResult<Value> {
     state.store(|s| {
+        s.sync_conversations()?;
         let (items, total) = s.list_conversations(&query)?;
         Ok(json!({ "items": items, "total": total }))
     })
@@ -497,7 +498,9 @@ pub fn spawn_background(app: AppHandle) {
         .name("geeknet-guard".into())
         .spawn(move || {
             let mut last_fx = std::time::Instant::now() - std::time::Duration::from_secs(6 * 3600 - 20);
+            let mut tick: u64 = 0;
             loop {
+                tick += 1;
                 std::thread::sleep(std::time::Duration::from_secs(2));
                 let st = app.state::<AppState>();
                 let mut changed = false;
@@ -556,6 +559,10 @@ pub fn spawn_background(app: AppHandle) {
                     }
                 }
                 let _ = st.store(|s| s.set_setting("heartbeat_at", &chrono::Utc::now().to_rfc3339()));
+                // conversations list follows new sessions (titles from the source, every ~30 s)
+                if tick % 15 == 0 {
+                    let _ = st.store(|s| s.sync_conversations());
+                }
                 if changed {
                     let _ = app.emit("data-changed", ());
                 }

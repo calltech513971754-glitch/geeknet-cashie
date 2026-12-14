@@ -115,3 +115,29 @@ export function Pager({ page, pages, label, onPage }: { page: number; pages: num
     </div>
   );
 }
+
+/** A list that shows as many rows as fit in its box, with pages for the rest. Unmeasured (tests): everything. */
+export function usePaged<T>(items: T[], rowH: number, reserve = 34, colW = 0) {
+  const [ref, size] = useSize<HTMLDivElement>();
+  const cols = size && colW ? Math.max(1, Math.floor((size.w + 8) / (colW + 8))) : 1;
+  const per = size ? Math.max(1, Math.floor((size.h - reserve) / rowH)) * cols : Math.max(1, items.length);
+  const pages = Math.max(1, Math.ceil(items.length / per));
+  const [page, setPage] = useState(0);
+  const p = Math.min(page, pages - 1);
+  return { ref, slice: items.slice(p * per, p * per + per), page: p, pages, setPage, per };
+}
+
+export function SubTabs<K extends string>({ tabs, value, onChange, label }: { tabs: [K, string][]; value: K; onChange: (k: K) => void; label: string }) {
+  return (
+    <div className="sub-tabs" role="tablist" aria-label={label}>
+      {tabs.map(([k, l]) => (
+        <button key={k} role="tab" aria-selected={value === k} className={`seg-btn ${value === k ? "active" : ""}`} onClick={() => onChange(k)}>{l}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Text that may be English inside Hebrew (emails, paths, ids, numbers): isolated so it reads correctly. */
+export function Bidi({ children }: { children: ReactNode }) {
+  return <bdi className="ltr">{children}</bdi>;
+}
