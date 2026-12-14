@@ -31,7 +31,7 @@ pub fn present() -> bool {
     default_db_path().is_some_and(|p| p.is_file())
 }
 
-fn provider_of(model: &str) -> Option<&'static str> {
+pub(crate) fn provider_of(model: &str) -> Option<&'static str> {
     let m = model.to_ascii_lowercase();
     if m.contains("grok") {
         Some("xai")

@@ -155,12 +155,14 @@ pub fn parse_line(line: &str, machine: &str, st: &mut LogState) -> Option<Observ
         return None;
     }
     let model = meta_str(meta, "modelName").or(turn_model);
+    // the app can run other vendors' models too; an unknown name stays Grok's
+    let provider = model.as_deref().and_then(crate::grok_desktop::provider_of).unwrap_or("xai");
     let cache_read = meta_num(meta, "cacheReadTokens").filter(|c| *c > 0);
     let cache_write = meta_num(meta, "cacheWriteTokens").filter(|c| *c > 0);
     Some(Observation {
         source: SOURCE.into(),
         source_event_id: format!("grok-daemon:{id}"),
-        provider: Some("xai".into()),
+        provider: Some(provider.into()),
         provider_request_id: None,
         correlation_id: None,
         channel: Some("desktop".into()),
@@ -169,7 +171,7 @@ pub fn parse_line(line: &str, machine: &str, st: &mut LogState) -> Option<Observ
         account_id: None,
         project: None,
         session_id: conv,
-        agent: Some("Grok Build (app)".into()),
+        agent: Some(if provider == "xai" { "Grok Build (app)" } else { "Grok Build / Cursor (app)" }.into()),
         parent_agent: None,
         pid: None,
         model_requested: None,
@@ -195,7 +197,8 @@ pub fn read_new(path: &Path, machine: &str, st: &mut LogState) -> std::io::Resul
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
     if len < st.offset {
-        st.offset = 0;
+        // a fresh state reads the same lines into the same ids, which the store already has
+        *st = LogState::default();
     }
     f.seek(SeekFrom::Start(st.offset))?;
     let mut r = BufReader::new(f);
@@ -319,9 +322,12 @@ mod tests {
         std::fs::write(&p, format!("{TURN}\n{INV0}\n{TOK0}\n")).unwrap();
         assert_eq!(read_new(&p, "pc", &mut st).unwrap().len(), 1);
         assert!(read_new(&p, "pc", &mut st).unwrap().is_empty(), "nothing new");
-        // rewritten shorter: read again from the start, the same call is not counted twice
-        std::fs::write(&p, &format!("{TURN}\n{INV0}\n{TOK0}\n")[..10]).unwrap();
-        assert!(read_new(&p, "pc", &mut st).unwrap().is_empty());
+        // rewritten shorter with the same lines first: read again, the same ids come out
+        std::fs::write(&p, format!("{TURN}\n{INV0}\n{TOK0}\n")).unwrap();
+        st.offset += 1_000_000; // as if the old file had been longer
+        let again = read_new(&p, "pc", &mut st).unwrap();
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].source_event_id, "grok-daemon:22222222-2222-2222-2222-222222222222-0-2jlw");
         // title
         let s = dir.join("sessions").join("11111111-1111-1111-1111-111111111111");
         std::fs::create_dir_all(&s).unwrap();
@@ -339,5 +345,7 @@ mod tests {
         let o = parse_line(TOK0, "pc", &mut st).unwrap();
         assert_eq!(o.session_id, None);
         assert_eq!(o.usage.output_total, Some(186));
+        let o = parse_line(&TOK1.replace("grok-4.7", "claude-fable-5"), "pc", &mut st).unwrap();
+        assert_eq!(o.provider.as_deref(), Some("anthropic"));
     }
 }
