@@ -53,7 +53,9 @@ pub fn clean_title(t: &str) -> Option<String> {
     let red = geeknet_core::redact::redact(t.trim());
     let s: String = red.chars().filter(|c| !c.is_control()).take(120).collect();
     let s = s.trim().to_string();
-    (!s.is_empty()).then_some(s)
+    // Claude's desktop app names every unnamed session "Local session (from a project)": a
+    // placeholder, the same for all of them, so it is not kept as a name.
+    (!s.is_empty() && !s.starts_with("Local session (")).then_some(s)
 }
 
 /// Read the lines appended since the last call. Only title lines and the first `cwd` are parsed;
@@ -208,6 +210,7 @@ mod tests {
     fn titles_are_redacted_and_bad_ids_skipped() {
         assert!(clean_title("key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").is_some_and(|t| !t.contains("AAAAAAAAAAAAAAAA")));
         assert!(clean_title("   ").is_none());
+        assert!(clean_title("Local session (from a project)").is_none());
         assert!(session_id_of(Path::new("/x/../a b.jsonl")).is_none());
         assert!(session_id_of(Path::new("/x/7676fdbc-f936-4deb-b28b-493aee39ea74.jsonl")).is_some());
     }
