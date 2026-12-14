@@ -2,6 +2,9 @@
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-14 — fixes from the owner's PC check (0.1.18 screenshots)
+### Fixed (after checking 0.1.19 on the PC)
+- A first-prompt title never starts from a machine envelope (`<relay ...>`, `<system-reminder>`); the desktop app placeholder
+  "Local session (from a project)" is not kept as a name; old rows are repaired; one tool name ("Claude Code").
 ### Fixed
 - Conversation names and project: read from Claude Code's own session files (`~/.claude/projects/*/<session>.jsonl`,
   only the `ai-title` / `custom-title` lines and the first `cwd`, read-only, new bytes only). Sessions from before the hooks

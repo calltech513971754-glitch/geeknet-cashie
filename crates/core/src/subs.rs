@@ -545,7 +545,8 @@ pub fn resolve_title(manual: Option<&str>, source: Option<&str>, first: Option<&
 
 /// Short title from the first message, when the user allowed it: first line, no secrets, ≤ 60 chars.
 pub fn title_from_first_message(text: &str) -> Option<String> {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
+    // machine envelopes (tags such as <relay ...>, <system-reminder>) are not what the person wrote
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('<'))?;
     let red = crate::redact::redact(line);
     let t: String = red.chars().filter(|c| !c.is_control()).take(60).collect();
     let t = t.trim().to_string();
@@ -594,6 +595,12 @@ impl Store {
             "UPDATE conversations SET updated_at = COALESCE((SELECT MAX(last_seen_at) FROM requests r WHERE r.session_id = conversations.source_session_id), updated_at)",
             [],
         )?;
+        // repairs of rows written by earlier versions: one tool name, no machine envelope or
+        // placeholder as a conversation name
+        self.conn.execute("UPDATE conversations SET tool='Claude Code' WHERE tool='claude_code'", [])?;
+        self.conn.execute("UPDATE conversations SET first_message_title=NULL WHERE first_message_title LIKE '<%'", [])?;
+        self.conn.execute("UPDATE conversations SET source_title=NULL WHERE source_title LIKE 'Local session (%'", [])?;
+        self.conn.execute("UPDATE session_meta SET session_name=NULL WHERE session_name LIKE 'Local session (%'", [])?;
         let _ = ts;
         Ok(n)
     }
@@ -955,6 +962,8 @@ mod tests {
         assert!(!t.contains("abcdefghijklmnop"), "{t}");
         assert!(t.chars().count() <= 60);
         assert_eq!(title_from_first_message("  \n "), None);
+        assert_eq!(title_from_first_message("<relay from=\"coordinator\" session=\"x\">\n  fix the printer\n</relay>").as_deref(), Some("fix the printer"));
+        assert_eq!(title_from_first_message("<system-reminder>"), None);
     }
 
     #[test]

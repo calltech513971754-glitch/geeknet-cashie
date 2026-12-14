@@ -236,3 +236,11 @@ Evidence collected on DESKTOP-3ADK3D0 (no file changed):
 - Codex: Store app installed, no `~/.codex` → no usage to read (not a bug). Gemini CLI / Grok CLI: not installed.
 - Subscriptions 0, budgets 0 → "—" on Home was "nothing set up", now worded as such.
 Rule added: a fix is reported as working only after it is seen on the owner's PC after the release (QA round 3).
+
+### 0.1.19 on the owner's PC (2026-12-14 14:00 local, read-only)
+- Auto-update 0.1.18 → 0.1.19 by itself: **passed**. /health 401 without token, heartbeat fresh: **passed**.
+- Project from session files: **passed** (407 of 411 requests now carry a project; 10 sessions mapped).
+- Names from session files: **passed** for 7 sessions with real titles; **failed** for 2 that carry the desktop app's
+  placeholder "Local session (from a project)" and 1 whose first-prompt title was a machine envelope → fixed in the next build.
+- Browser extension: still no contact from the browser (`native-host-status.json` absent) — **not working yet**; the
+  extension is loaded only in Chrome profile "Default". Needs the owner to load it in the profile he browses in.
