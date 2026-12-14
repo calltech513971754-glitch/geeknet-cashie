@@ -11,6 +11,7 @@ pub mod claude_transcripts;
 pub mod codex_logs;
 pub mod codex_settings;
 pub mod gemini_settings;
+pub mod grok_daemon_log;
 pub mod grok_desktop;
 pub mod grok_settings;
 pub mod otlp_proto;

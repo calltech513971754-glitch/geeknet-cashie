@@ -195,7 +195,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       </More></div>}>
         {grok ? (
           <>
-            <div>{grok.desktop_present ? "התוכנה: נספרת לבד (הודעות ומודל)." : "התוכנה לא נמצאה במחשב הזה."}</div>
+            <div>{grok.desktop_present ? "התוכנה: נספרת לבד (טוקנים, מודל ושם שיחה מהלוג של התוכנה)." : "התוכנה לא נמצאה במחשב הזה."}</div>
             {grok.conflict ? <div className="err">ב־Grok Build CLI מוגדר יעד טלמטריה אחר (<span className="ltr">{grok.conflict}</span>). לא נחליף אותו בשקט.</div>
               : <div className="hint" style={{ margin: 0 }}>CLI: {!grok.changed ? "דיווח טוקנים מוגדר" : grok.cli_present ? "אפשר להוסיף דיווח טוקנים" : "לא נמצא במחשב הזה"}</div>}
             <div className="row" style={{ marginTop: 8 }}>
