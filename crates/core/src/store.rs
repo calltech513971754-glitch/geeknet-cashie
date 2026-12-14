@@ -707,7 +707,8 @@ impl Store {
         let dir = path.parent().unwrap_or(Path::new(".")).join("backups");
         std::fs::create_dir_all(&dir).map_err(|e| StoreError::Invalid(format!("backup dir: {e}")))?;
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("db");
-        let dest = dir.join(format!("{stem}-pre-migration-v{current}-{}.sqlite", Utc::now().format("%Y%m%dT%H%M%SZ")));
+        // unique name: two connections upgrading in the same second must not write into the same file
+        let dest = dir.join(format!("{stem}-pre-migration-v{current}-{}-{}.sqlite", Utc::now().format("%Y%m%dT%H%M%SZ"), &uuid::Uuid::new_v4().simple().to_string()[..8]));
         conn.execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()])?;
         Ok(Some(dest))
     }
@@ -718,7 +719,17 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Self> {
         conn.busy_timeout(Duration::from_secs(5))?;
-        conn.pragma_update(None, "journal_mode", "WAL").ok();
+        // Every connection must really be in WAL mode: a connection left in rollback mode (the switch can fail
+        // with "busy" while another connection is creating the file) reads the main file only and misses
+        // committed pages in the WAL, e.g. a migration another connection just ran.
+        for attempt in 0..100 {
+            match conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)) {
+                Ok(m) if m.eq_ignore_ascii_case("wal") || m.eq_ignore_ascii_case("memory") => break,
+                Err(e) if attempt == 99 => return Err(e.into()),
+                _ if attempt == 99 => return Err(StoreError::Invalid("could not switch the database to WAL mode".into())),
+                _ => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         let mut s = Store { conn };
@@ -740,6 +751,13 @@ impl Store {
         }
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
             let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            // another connection (e.g. the collector's writer opening the same file) may have run this step
+            // between our first read and taking the write lock: re-check under the lock.
+            let now: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            if now as usize > i {
+                tx.commit()?;
+                continue;
+            }
             tx.execute_batch(sql)?;
             tx.pragma_update(None, "user_version", (i + 1) as i64)?;
             tx.commit()?;
@@ -1804,5 +1822,18 @@ mod upgrade_tests {
         // already current: no new backup on the next start
         let _ = Store::open(&path).unwrap();
         assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn two_connections_opening_a_new_file_at_once_both_succeed() {
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("race.sqlite");
+            let hs: Vec<_> = (0..4).map(|_| { let p = path.clone(); std::thread::spawn(move || Store::open(&p).map(|_| ())) }).collect();
+            for h in hs {
+                h.join().unwrap().unwrap();
+            }
+            assert_eq!(Store::open(&path).unwrap().schema_version().unwrap() as usize, MIGRATIONS.len());
+        }
     }
 }

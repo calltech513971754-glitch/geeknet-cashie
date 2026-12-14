@@ -193,8 +193,8 @@ Linux container (Ubuntu 24.04, rustc 1.97.0, Node 22). Fixtures and mocks only. 
 - Not run: Windows DPI 150%, screen reader pass, real Windows 11 PC.
 
 ## Round 3 — final regression on the fixed tree
-- `cargo test --workspace --release` (with `GEEKNET_PDF_BROWSER` = bundled Chromium): **148 passed, 0 failed**
-  (desktop 14, collector 40 + 2 gateway + 10 server, core 56 + 17 store, launcher 8 + 1 Docker).
+- `cargo test --workspace --release` (with `GEEKNET_PDF_BROWSER` = bundled Chromium): **149 passed, 0 failed** (after the CI fixes below)
+  (desktop 14, collector 40 + 2 gateway + 10 server, core 57 + 17 store, launcher 8 + 1 Docker).
 - `cargo clippy --workspace --all-targets -- -D warnings`: clean. `tsc`: clean. vitest: 35/35.
 - Real desktop app (release build, Xvfb 1366×768, fresh profile): starts, database at schema 7, background loop heartbeat
   written every 2 s, collector `/health` and `/hooks/claude/gate` answer 401 without token. Bank of Israel fetch was refused by
@@ -211,3 +211,14 @@ role/reason refused; approval deducts once (unique index, `corrections_leave_a_t
 Claude Code honouring the gate hook (documented behaviour, tested only against our server), Bank of Israel live response,
 Edge PDF printing on Windows, Windows installer upgrade from 0.1.16 → this version, real Grok/Gemini sites with the extension
 in the profile the owner browses with.
+
+## CI on PR 6 (GitHub Actions) — failures found and fixed
+- windows-latest: all tests passed on the first run.
+- ubuntu-24.04: (1) real PDF test aborted by a signal: Ubuntu 24.04 blocks Chromium's sandbox for unprivileged users → on Linux
+  one retry without Chromium's sandbox (Windows keeps it); (2) `table subscriptions already exists` when two connections opened a
+  database at the same moment: both wrote the pre-migration backup into the same file name, and the migration step was not
+  re-checked under the write lock → unique backup names, re-check under the lock, WAL mode verified per connection.
+  New test `two_connections_opening_a_new_file_at_once_both_succeed` (4 threads × 20 files) reproduced it and now passes.
+- macos-latest: `SQLITE_BUSY_SNAPSHOT` in the guard race test (deferred read-then-write transaction) → read-then-write
+  transactions start `IMMEDIATE`. `wsl_script_runs_as_own_group_under_plain_sh` also fails on `main` (pre-existing, macOS only;
+  the owner dropped macOS/Linux).
