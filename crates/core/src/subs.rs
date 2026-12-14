@@ -543,11 +543,48 @@ pub fn resolve_title(manual: Option<&str>, source: Option<&str>, first: Option<&
     (parts.join(" · "), "fallback")
 }
 
-/// Short title from the first message, when the user allowed it: first line, no secrets, ≤ 60 chars.
+/// Remove machine markup from text that may become a conversation name: whole tags (`<relay ...>`,
+/// `</x>`) and a cut-off tag at the end (`<relay from="coordinator" session="sess...`). What a
+/// person wrote between tags is kept. Tools wrap automated prompts in such envelopes, and Claude
+/// Code's own summary title can be just the start of one.
+pub fn strip_markup(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find('<') {
+        let after = &rest[i + 1..];
+        let tagish = after.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '/' || c == '!' || c == '?');
+        if !tagish {
+            out.push_str(&rest[..=i]);
+            rest = after;
+            continue;
+        }
+        out.push_str(&rest[..i]);
+        match after.find('>') {
+            // a tag never spans lines here: an unclosed one swallows only the rest of its line
+            Some(j) if !after[..j].contains('\n') => {
+                out.push(' ');
+                rest = &after[j + 1..];
+            }
+            _ => {
+                rest = after.find('\n').map(|n| &after[n..]).unwrap_or("");
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A short, safe title from the first message of a conversation: first line with real text (markup
+/// removed), secrets redacted, at most 60 characters. None when nothing usable remains.
 pub fn title_from_first_message(text: &str) -> Option<String> {
-    // machine envelopes (tags such as <relay ...>, <system-reminder>) are not what the person wrote
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('<'))?;
-    let red = crate::redact::redact(line);
+    // A prompt that opens with a tag is an automated envelope (relay, wake, system reminder): the
+    // sentences inside it are machine text too, so such a prompt gives no title at all.
+    if text.trim_start().starts_with('<') {
+        return None;
+    }
+    let clean = strip_markup(text);
+    let line = clean.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).find(|l| l.chars().count() >= 3)?;
+    let red = crate::redact::redact(&line);
     let t: String = red.chars().filter(|c| !c.is_control()).take(60).collect();
     let t = t.trim().to_string();
     (t.chars().count() >= 3).then_some(t)
@@ -598,9 +635,15 @@ impl Store {
         // repairs of rows written by earlier versions: one tool name, no machine envelope or
         // placeholder as a conversation name
         self.conn.execute("UPDATE conversations SET tool='Claude Code' WHERE tool='claude_code'", [])?;
-        self.conn.execute("UPDATE conversations SET first_message_title=NULL WHERE first_message_title LIKE '<%'", [])?;
-        self.conn.execute("UPDATE conversations SET source_title=NULL WHERE source_title LIKE 'Local session (%'", [])?;
-        self.conn.execute("UPDATE session_meta SET session_name=NULL WHERE session_name LIKE 'Local session (%'", [])?;
+        // (a name holding machine markup such as `<relay from=... session=...` is never a real name)
+        // (0.1.20 kept the first sentence inside a relay envelope; those two openings are its text)
+        self.conn.execute(
+            "UPDATE conversations SET first_message_title=NULL WHERE first_message_title LIKE '%<%=%' OR first_message_title LIKE '<%'
+                OR first_message_title LIKE 'The note below was written by the coordinator%' OR first_message_title LIKE 'The messages below are picked by the coordinator%'",
+            [],
+        )?;
+        self.conn.execute("UPDATE session_meta SET session_name=NULL WHERE session_name LIKE 'Local session (%' OR session_name LIKE '%<%=%' OR session_name LIKE '<%'", [])?;
+        self.conn.execute("UPDATE conversations SET source_title=NULL WHERE source_title LIKE 'Local session (%' OR source_title LIKE '%<%=%' OR source_title LIKE '<%'", [])?;
         let _ = ts;
         Ok(n)
     }
@@ -962,8 +1005,11 @@ mod tests {
         assert!(!t.contains("abcdefghijklmnop"), "{t}");
         assert!(t.chars().count() <= 60);
         assert_eq!(title_from_first_message("  \n "), None);
-        assert_eq!(title_from_first_message("<relay from=\"coordinator\" session=\"x\">\n  fix the printer\n</relay>").as_deref(), Some("fix the printer"));
+        assert_eq!(title_from_first_message("<relay from=\"coordinator\" session=\"x\">\n  The note below was written by the coordinator session\n</relay>"), None);
         assert_eq!(title_from_first_message("<system-reminder>"), None);
+        assert_eq!(title_from_first_message("<relay from=\"coordinator\" session=\"session_01S8936Y3uKbLXez1"), None, "cut-off envelope");
+        assert_eq!(title_from_first_message("please fix <b>the login</b> today").as_deref(), Some("please fix the login today"));
+        assert_eq!(title_from_first_message("is 3 < 5 and 7 > 2?").as_deref(), Some("is 3 < 5 and 7 > 2?"), "plain comparison kept");
     }
 
     #[test]

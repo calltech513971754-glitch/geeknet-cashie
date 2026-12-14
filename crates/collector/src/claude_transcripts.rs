@@ -50,12 +50,14 @@ pub fn session_id_of(path: &Path) -> Option<String> {
 
 /// Clean a title for display: no secrets (redacted), no control characters, at most 120 chars.
 pub fn clean_title(t: &str) -> Option<String> {
-    let red = geeknet_core::redact::redact(t.trim());
+    // Claude Code's summary of an automated session can be the start of a machine envelope
+    let plain = geeknet_core::subs::strip_markup(t).split_whitespace().collect::<Vec<_>>().join(" ");
+    let red = geeknet_core::redact::redact(plain.trim());
     let s: String = red.chars().filter(|c| !c.is_control()).take(120).collect();
     let s = s.trim().to_string();
     // Claude's desktop app names every unnamed session "Local session (from a project)": a
     // placeholder, the same for all of them, so it is not kept as a name.
-    (!s.is_empty() && !s.starts_with("Local session (")).then_some(s)
+    (s.chars().count() >= 3 && !s.starts_with("Local session (")).then_some(s)
 }
 
 /// Read the lines appended since the last call. Only title lines and the first `cwd` are parsed;
@@ -211,6 +213,8 @@ mod tests {
         assert!(clean_title("key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").is_some_and(|t| !t.contains("AAAAAAAAAAAAAAAA")));
         assert!(clean_title("   ").is_none());
         assert!(clean_title("Local session (from a project)").is_none());
+        assert!(clean_title("<relay from=\"coordinator\" session=\"session_01S8936Y3uKbLXez1").is_none());
+        assert_eq!(clean_title("<b>Printer</b> setup").as_deref(), Some("Printer setup"));
         assert!(session_id_of(Path::new("/x/../a b.jsonl")).is_none());
         assert!(session_id_of(Path::new("/x/7676fdbc-f936-4deb-b28b-493aee39ea74.jsonl")).is_some());
     }
