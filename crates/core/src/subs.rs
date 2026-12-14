@@ -1007,6 +1007,9 @@ mod tests {
         assert_eq!(title_from_first_message("  \n "), None);
         assert_eq!(title_from_first_message("<relay from=\"coordinator\" session=\"x\">\n  The note below was written by the coordinator session\n</relay>"), None);
         assert_eq!(title_from_first_message("<system-reminder>"), None);
+        // the real openings seen on the owner's PC (2026-12-14)
+        assert_eq!(title_from_first_message("<relay from=\"coordinator\" session=\"session_01S\" current-time=\"x\">\nThe note below was written"), None);
+        assert_eq!(title_from_first_message("<wake reason=\"mention\" current-time=\"2026-12-14T11:09:25Z\">\n  hello there"), None);
         assert_eq!(title_from_first_message("<relay from=\"coordinator\" session=\"session_01S8936Y3uKbLXez1"), None, "cut-off envelope");
         assert_eq!(title_from_first_message("please fix <b>the login</b> today").as_deref(), Some("please fix the login today"));
         assert_eq!(title_from_first_message("is 3 < 5 and 7 > 2?").as_deref(), Some("is 3 < 5 and 7 > 2?"), "plain comparison kept");
