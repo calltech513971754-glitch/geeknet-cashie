@@ -165,3 +165,49 @@ No open blocking failure in the implemented scope.
 - Extension 0.2.1 (start in already-open tabs): NOT run in a real browser. Owner's PC finding: native host registered and
   answering (33 ms, valid frames); extension loaded only in Chrome profile "Default" while "Profile 1" was last used.
 - Settings → connection tab with the third card: no page overflow at 1366x768 and 1024x680 (browser preview, realistic card text).
+
+
+# Business layer (schema v7) — 2026-12-14, branch `claude/project-thread-zvtotw`
+Linux container (Ubuntu 24.04, rustc 1.97.0, Node 22). Fixtures and mocks only. **No live provider call, no paid call.**
+
+## Round 1 — first verification (per module, while building)
+- Core: new modules `subs`, `biz`, `brand`, `fx`, `timeline`, `guard`, `report` → all unit tests pass.
+  Failures found and fixed: (1) time range check rejected the 10k test → range narrowed; (2) a local-date shift lost 25 events
+  in the 10k test → range starts Dec 1; (3) a decision after the deadline returned "pending" → `guard_decide` now expires first
+  and returns the real final state (race test run 3×, one winner each time); (4) negative minutes in the sample report; (5) full
+  report columns cut in portrait → full report is A4 landscape with 8 columns; (6) Chromium refused to run as root without
+  `--no-sandbox` → detected via `/proc/self/status`; (7) clippy `too_many_arguments` on `launch_managed`.
+- Collector: gateway + server tests incl. `subscription_off_blocks_only_its_own_key_before_sending` and
+  `claude_gate_hook_blocks_prompts_of_an_off_subscription_only` → pass.
+- Real PDF: `cargo test -p geeknet-cashier` with headless Chromium prints a report → valid PDF (pages counted).
+  Samples: `docs/samples/sample-report-{summary,full,empty}-SYNTHETIC.pdf` (3, 7 and 1 pages, checked visually).
+
+## Round 2 — UI, layout and fixes
+- `tsc` clean; vitest 35/35 (new: subscriptions power + pending, conversations rename, clients tabs, waiver error shown,
+  charts table + unknown, appearance save/reset/clamp, loop guard with backend alerts ×4).
+- Playwright sweep over every menu item and every sub-tab (browser preview, demo data) at 1366×768, 1024×680 and 1920×1080:
+  measured document, main area and sidebar overflow. Problems found and fixed: subscription cards clipped (paging by rows ×
+  columns), work-item and time lists collapsed to a narrow column, chart max label cut in RTL, header 78 px too wide at 1024 px,
+  settings forms 75–232 px too tall at 680 px, sidebar 5 px too tall at 680 px. After fixes: **0 px overflow everywhere**.
+  Dark theme checked on Home and Clients.
+- Not run: Windows DPI 150%, screen reader pass, real Windows 11 PC.
+
+## Round 3 — final regression on the fixed tree
+- `cargo test --workspace --release` (with `GEEKNET_PDF_BROWSER` = bundled Chromium): **148 passed, 0 failed**
+  (desktop 14, collector 40 + 2 gateway + 10 server, core 56 + 17 store, launcher 8 + 1 Docker).
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean. `tsc`: clean. vitest: 35/35.
+- Real desktop app (release build, Xvfb 1366×768, fresh profile): starts, database at schema 7, background loop heartbeat
+  written every 2 s, collector `/health` and `/hooks/claude/gate` answer 401 without token. Bank of Israel fetch was refused by
+  this sandbox's network → stored as `fx_last_error`, **no rate invented** (expected behaviour; the live rate is unverified).
+- Upgrade: `upgrade_backs_up_and_keeps_data` (one schema behind → backup written first, data kept, no second backup).
+
+## Security tests (this layer)
+Gate hook without token → 401; foreign Origin refused (shared collector rule); OFF matched by key hash only
+(`api_keys_identify_their_connection_by_hash_only`); first-prompt title never contains a key (`first_prompt_names_…`);
+open-link allowlist (`open_urls_are_restricted`); logo validation; report HTML escaping + sandboxed preview; waiver without
+role/reason refused; approval deducts once (unique index, `corrections_leave_a_trace_and_do_not_double_deduct`).
+
+## Not verified (needs the owner's PC or live accounts)
+Claude Code honouring the gate hook (documented behaviour, tested only against our server), Bank of Israel live response,
+Edge PDF printing on Windows, Windows installer upgrade from 0.1.16 → this version, real Grok/Gemini sites with the extension
+in the profile the owner browses with.

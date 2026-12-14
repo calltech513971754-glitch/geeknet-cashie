@@ -27,3 +27,20 @@ collector (loopback) ↔ local exporters; native host ↔ Chrome extension.
   responses. Native messaging host = the app's own exe started with `chrome-extension://<fixed id>/`; any other origin exits with
   code 2. Registration is per user (HKCU) for Chrome and Edge. The manifest carries only a public key (fixed ID); no private key
   exists in the repo or is needed.
+
+## Business layer (schema v7, 2026-12-14)
+- **ON/OFF gate**: `POST /hooks/claude/gate` requires the collector bearer token and refuses any `Origin` (same rules as every
+  collector route); unauthenticated stop/block endpoints do not exist. The gateway matches a request to a subscription only by
+  the SHA-256 of its API key (`accounts.key_hash`); the key itself stays in the OS credential store and is never stored or logged.
+- **First-prompt titles**: from the `UserPromptSubmit` hook only the first 400 characters are held in memory, redacted with
+  `geeknet_core::redact`, cut to 60 characters and stored only while the conversation has no better name. Off switch:
+  Settings → נתונים וגיבוי. The prompt is never logged and never stored in full. Test: `first_prompt_names_an_unnamed_conversation_redacted_and_only_once`.
+- **Links**: "open conversation" opens only `https://` URLs on claude.ai, chatgpt.com, gemini.google.com, grok.com, x.com and
+  aistudio.google.com (`safe_open_url`, test `open_urls_are_restricted`).
+- **Logos**: PNG/JPEG only, magic bytes and declared type must agree, ≤512 KB, 1–4000 px (`logo_validation_rejects_bad_files`).
+- **Reports**: HTML is built with escaping of every field (`report::esc`); the in-app preview iframe is `sandbox=""` (no scripts).
+  PDF printing uses the system Edge/Chrome headless with a temporary profile; only the app's own child process is killed on timeout.
+- **Exchange rate**: one fixed official URL (Bank of Israel SDMX); rates outside (0, 100] are rejected; failures are shown, never 0.
+- **Roles**: approving hours, waivers, delivery and issuing reports check the actor's role (`actor_roles` setting; single owner by default).
+- **Audit**: power changes, attribution links, renames, assignments, approvals, corrections, waivers, rates and reports are written
+  to the audit log with actor and time.

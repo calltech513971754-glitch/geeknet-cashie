@@ -1,7 +1,35 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased] - 2026-12-13
+## [Unreleased] - 2026-12-14 — business layer (master prompt, sections 1–22)
+### Added
+- Subscriptions: several per provider, each with its own card, usage (24 h / 30 days), control state and ON/OFF button.
+  Requests are attributed only by proven identity (account id, account email reported by the tool, API key hash); everything
+  else waits under "ממתין לשיוך". OFF blocks new requests on controlled channels only (managed runs, local API gateway,
+  Claude Code `UserPromptSubmit`/`PreToolUse` http hook) and stops that subscription's managed runs; other subscriptions keep
+  working; ON never restarts stopped work. Web/desktop chat apps are listed as "monitor only". Schema v7.
+- Conversations page: real names (manual → tool's own name → short redacted first-prompt title → provider · project · date · id),
+  rename, search, assign to project/work item, copy id, open a safe provider link. "שיחה ללא שם" is gone.
+- Clients → projects → work items (15 statuses, history, completion / owner approval / delivery / client approval kept apart),
+  per-project daily timeline with notes, folder→project mapping, progress from items (never from tokens).
+- Hours: timer (start/pause/resume/stop), manual entries, approval deducts from the hour bank exactly once, overage is recorded
+  and decided explicitly (billed / waived with reason / partial / pending), corrections keep a trace. AI time is shown apart.
+- USD→ILS: Bank of Israel representative rate (SDMX, every 6 h), per-day conversion with carry-forward marking, manual rate
+  with a reason, exact decimals, rounding only for display.
+- Daily charts (tokens, cost USD/ILS, human hours, AI cumulative / wall time) with filters, table view and Asia/Jerusalem days.
+- Client reports: summary and full, Hebrew RTL, from one stored snapshot, numbered with versions, "not a tax invoice",
+  PDF through the system Edge/Chrome (headless, local), issuing-business branding with a validated logo.
+- Loop guard runs in the background service: stored 60-second deadline, atomic continue-vs-timeout, verified stop result,
+  per-subscription / per-project rules, quiet hours mute sound only. The popup shows subscription, conversation, client,
+  project, task, models, tokens and cost.
+- Appearance: font, text size, density, light / dark / high-contrast themes with live preview, save and reset.
+- Connection check per provider (Accounts → בדיקת חיבורים): extension installed, site seen, messages counted, Grok Build,
+  CLIs. Grok Bot documented as unsupported (cloud agents, no official usage source, not on Free/Plus).
+### Changed
+- Live activity names a conversation the same way as the Conversations page.
+- Menu: Conversations, Clients & projects, Daily charts. Every screen fits 1024×680 without page scrolling.
+
+## [0.1.16] - 2026-12-13
 ### Added
 - Grok Build desktop app is counted with no setup: every message you send is one request with its model. The app's local state
   file is opened read-only and only the message time, model name and token counters are read (never the text or sign-in data).

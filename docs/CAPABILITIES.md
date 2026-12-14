@@ -58,3 +58,23 @@ Other:
   costs API (shape from prior knowledge, **re-verify**). Gemini and xAI have no official cost API → **N**. Shown side by side with
   per-request estimates, never summed.
 - Projects: Claude Code `SessionStart` http hook gives the session's working folder → project = repo/folder name only (**F**).
+
+
+## Business layer (2026-12-14)
+| Capability | Status | Evidence / limit |
+|---|---|---|
+| Several subscriptions per provider, proven attribution, "ממתין לשיוך" | fixture-tested | `subs.rs` tests, UI tests |
+| ON/OFF: managed runs | tested (Linux), Windows via CI | launcher tests |
+| ON/OFF: local API gateway (key hash) | fixture-tested | gateway test against a mock provider |
+| ON/OFF: Claude Code hook | fixture-tested | against our collector only; if the app is closed Claude Code continues |
+| ON/OFF: claude.ai, ChatGPT, Gemini, Grok web; desktop chat apps; IDE extensions | unsupported (monitor only) | no official control |
+| Conversation names (manual / tool / first prompt / fallback) | fixture-tested | first prompt only from Claude Code hook |
+| Clients, projects, work items, 15 statuses, timeline | fixture-tested | `biz.rs`, `timeline.rs` |
+| Hours, timer, hour bank, overage, waiver, corrections | fixture-tested | 10 h bank / 13 h worked case |
+| USD→ILS Bank of Israel | fixture-tested, **live unverified** | sandbox could not reach edge.boi.org.il |
+| Daily charts (tokens, USD, ILS, human hours, AI time) | fixture-tested | Asia/Jerusalem days, missing ≠ 0 |
+| Client reports summary/full, PDF | tested on Linux Chromium; Windows Edge unverified | sample PDFs in `docs/samples` |
+| Loop guard 60 s in the background | fixture-tested | atomic race test |
+| Appearance (font, size, density, themes) | tested in browser preview | screenshots |
+| Connection check per provider | tested in browser preview | real checks run in the app |
+| Grok Bot | unsupported | cloud agents, not on Free/Plus, usage only in Grok Bot settings / grok.com dashboard |
