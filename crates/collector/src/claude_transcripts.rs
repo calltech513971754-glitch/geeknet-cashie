@@ -170,16 +170,19 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("geeknet-tr-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("C--proj")).unwrap();
         let p = dir.join("C--proj").join("4fc27a22-6413-43fa-bb99-b2d66db21b48.jsonl");
+        // an absolute path on every OS (on Windows "/tmp/x" is not absolute)
+        let cwd = dir.join("MyProject");
+        let user = serde_json::json!({"type":"user","cwd": cwd.to_string_lossy(),"sessionId":"4fc27a22-6413-43fa-bb99-b2d66db21b48","message":{"role":"user","content":"SECRET PROMPT sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}).to_string();
         let lines = [
-            r#"{"type":"queue-operation","operation":"enqueue"}"#,
-            r#"{"type":"user","cwd":"/tmp/MyProject","sessionId":"4fc27a22-6413-43fa-bb99-b2d66db21b48","message":{"role":"user","content":"SECRET PROMPT sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}"#,
-            r#"{"type":"ai-title","aiTitle":"Fix the export button","sessionId":"4fc27a22-6413-43fa-bb99-b2d66db21b48"}"#,
+            r#"{"type":"queue-operation","operation":"enqueue"}"#.to_string(),
+            user,
+            r#"{"type":"ai-title","aiTitle":"Fix the export button","sessionId":"4fc27a22-6413-43fa-bb99-b2d66db21b48"}"#.to_string(),
         ];
         std::fs::write(&p, lines.join("\n") + "\n").unwrap();
         let mut st = FileState::default();
         read_new(&p, &mut st).unwrap();
         assert_eq!(st.title().as_deref(), Some("Fix the export button"));
-        assert_eq!(st.cwd.as_deref(), Some("/tmp/MyProject"));
+        assert_eq!(st.cwd.as_deref(), Some(cwd.to_string_lossy().as_ref()));
         match pending(&p, &mut st) {
             Some(WriterMsg::TranscriptMeta { session_id, title, project }) => {
                 assert_eq!(session_id, "4fc27a22-6413-43fa-bb99-b2d66db21b48");
