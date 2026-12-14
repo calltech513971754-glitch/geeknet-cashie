@@ -1,7 +1,23 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased] - 2026-12-14 — business layer (master prompt, sections 1–22)
+## [Unreleased] - 2026-12-14 — fixes from the owner's PC check (0.1.18 screenshots)
+### Fixed
+- Conversation names and project: read from Claude Code's own session files (`~/.claude/projects/*/<session>.jsonl`,
+  only the `ai-title` / `custom-title` lines and the first `cwd`, read-only, new bytes only). Sessions from before the hooks
+  were installed now get their real name and project. The user's rename in Claude Code wins over its summary; a manual
+  name in the app still wins over both; a project from the SessionStart hook is never overwritten. Names off = not stored.
+- After an update, our own Claude Code hooks/status line are brought up to date automatically (only when Claude Code already
+  reports to this app; backup first; audited as `claude_settings_refresh`). No more "already configured" with a locked button.
+- Tool name of a conversation first seen by the gate hook is "Claude Code" (was "claude_code").
+- Browser extension card shows the real state step by step: registered for Chrome/Edge, which browser profiles have it
+  loaded (and which not), and when the browser last contacted the app with the result. The folder path stays visible.
+  The native host now records its last contact (time, result code, site; no content) and reads the live collector port.
+- Home: Gemini/Grok cards no longer say "connected" before any data arrived from that route. Cost/tokens today show 0 when
+  no request was counted today (was "—"); monthly budget says "אין" when none is set.
+- Capability map: Claude Code (CLI) measure/model/estimate/plan windows marked tested on the owner's PC.
+
+## [0.1.17] - 2026-12-14 — business layer (master prompt, sections 1–22)
 ### Added
 - Subscriptions: several per provider, each with its own card, usage (24 h / 30 days), control state and ON/OFF button.
   Requests are attributed only by proven identity (account id, account email reported by the tool, API key hash); everything

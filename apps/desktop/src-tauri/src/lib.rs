@@ -711,6 +711,35 @@ fn claude_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys, "statusline_conflict": plan.statusline_conflict}))
 }
 
+/// After an app update: when Claude Code already reports to this app (the owner opted in before),
+/// add hooks that the new version needs (gate, project, names) without asking again. Only our own
+/// entries are added or refreshed, always with a backup; a foreign destination is never touched.
+fn refresh_claude_settings(state: &AppState) {
+    let Some(path) = claude_settings::default_settings_path() else { return };
+    let Ok(c) = state.collector.lock().map(|c| c.clone()) else { return };
+    if !c.token_persisted || !c.running {
+        return;
+    }
+    let Ok(token) = state.collector_token.lock().map(|t| t.clone()) else { return };
+    let Some(existing) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { return };
+    let ours = existing.pointer("/env/OTEL_EXPORTER_OTLP_ENDPOINT").and_then(|v| v.as_str()) == Some(format!("http://127.0.0.1:{}", c.port).as_str());
+    if !ours {
+        return;
+    }
+    let (script, cmd, content) = statusline_parts(&path, c.port, &token);
+    let Ok(plan) = claude_settings::plan(&existing, c.port, &token, false, Some(&cmd)) else { return };
+    if !plan.statusline_conflict {
+        let _ = claude_settings::write_statusline_script(&script, &content);
+    }
+    if !plan.conflicts.is_empty() || plan.changed_keys.is_empty() {
+        return;
+    }
+    if let Ok(backup) = claude_settings::apply(&path, &plan) {
+        let detail = format!("{} · backup {}", plan.changed_keys.join(","), backup.map(|b| b.to_string_lossy().into_owned()).unwrap_or_default());
+        let _ = state.store(|s| s.audit("system", "claude_settings_refresh", &path.to_string_lossy(), "ok", Some(&detail)));
+    }
+}
+
 /// Script path, `statusLine.command` and script content for this OS.
 fn statusline_parts(settings: &std::path::Path, port: u16, token: &str) -> (std::path::PathBuf, String, String) {
     let win = cfg!(windows);
@@ -924,6 +953,11 @@ fn set_claude_usage_auto(state: State<AppState>, on: bool) -> CmdResult<()> {
 /// Per tool: is it connected, and did data really arrive? `state` is one of
 /// `counted` (data arrived), `waiting` (connected, nothing arrived yet), `not_connected`.
 /// Nothing is assumed: "counted" only when observations from that tool are stored.
+#[tauri::command]
+fn browser_extension_status() -> Value {
+    browser_ext::status()
+}
+
 #[tauri::command]
 fn browser_extension_setup(state: State<AppState>) -> CmdResult<Value> {
     let r = browser_ext::setup()?;
@@ -1185,6 +1219,9 @@ pub fn run() {
                         // Codex's own session files: tokens + plan quota, no setup needed
                         codex_logs::spawn_scanner(h.tx.clone(), machine_name(), h.addr.port(), st.collector_token.lock().unwrap().clone());
                         browser_ext::refresh_if_installed();
+                        browser_ext::write_collector_port(h.addr.port());
+                        // Claude Code session files: conversation names + project folder, read-only
+                        geeknet_collector::claude_transcripts::spawn_scanner(h.tx.clone());
                         // Grok Build desktop app: sent messages from its own local state, read-only
                         grok_desktop::spawn_scanner(h.tx.clone(), machine_name());
                         // API gateway shares the collector's writer queue
@@ -1212,6 +1249,9 @@ pub fn run() {
                     }
                 }
             }
+
+            // the collector state lock is released here: bring our Claude Code hooks up to date
+            refresh_claude_settings(&handle.state::<AppState>());
 
             // supervise managed processes: mark exits as completed/failed
             let h3 = handle.clone();
@@ -1292,6 +1332,7 @@ pub fn run() {
             focus_main_window,
             open_mini_window,
             browser_extension_setup,
+            browser_extension_status,
             set_kill_switch,
             claude_telemetry_plan,
             claude_telemetry_apply,

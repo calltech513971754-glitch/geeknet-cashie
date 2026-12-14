@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type ToolStatus } from "../api";
+import { api, type BrowserExtStatus, type ToolStatus } from "../api";
 import { Card, More } from "../components/common";
 import { biz } from "../bizApi";
 import { AppearanceTab, BrandTab, GuardTab } from "./SettingsExtra";
@@ -23,6 +23,26 @@ function ToolBadge({ s }: { s?: ToolStatus }) {
 }
 
 
+/** Real state of the browser extension route, step by step: files, registration, profiles, contact. */
+function ExtState({ ext }: { ext: BrowserExtStatus | null }) {
+  if (!ext) return <div>Gemini, Grok, ChatGPT ו־Claude באתר: סופר הודעות (טוקנים: אין מקור).</div>;
+  const when = (t?: string) => t ? new Date(t).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+  const loaded = ext.profiles.filter((p) => p.loaded && !p.disabled);
+  const missing = ext.profiles.filter((p) => !p.loaded && !/^(System Profile|Guest Profile)$/.test(p.profile));
+  const name = (p: BrowserExtStatus["profiles"][number]) => `${p.browser} ${p.name ?? p.profile}`;
+  const r = ext.host?.last_result;
+  const resultText: Record<string, string> = { ok: "נספר", app_not_running: "האפליקציה לא רצה", app_token_unavailable: "אסימון האפליקציה לא זמין" };
+  const step = (ok: boolean | null, text: string) => <li className={ok ? "ok" : ok === false ? "bad" : ""}>{ok ? "✓" : ok === false ? "✗" : "•"} {text}</li>;
+  if (!ext.files_present) return <div>לא הותקן. לחץ "התקן", ואז טען את התיקייה בדפדפן.</div>;
+  return (
+    <ul className="ext-steps" data-testid="ext-steps">
+      {step(ext.registered.length > 0 || ext.installed, ext.registered.length ? `רשום ל־${ext.registered.join(" ו־")}` : ext.installed ? "קבצים ורישום קיימים" : "לא רשום בדפדפן: לחץ התקן מחדש")}
+      {step(loaded.length > 0 ? true : ext.profiles.length ? false : null, loaded.length ? `טעון ב: ${loaded.map(name).join(", ")}${missing.length ? ` · לא טעון ב: ${missing.map(name).join(", ")}` : ""}` : ext.profiles.length ? "לא טעון באף פרופיל דפדפן" : "לא נמצאו פרופילים של Chrome או Edge")}
+      {step(ext.host?.last_contact_at ? (r == null || r === "ok") : false, ext.host?.last_contact_at ? `קשר אחרון מהדפדפן: ${when(ext.host.last_contact_at)}${r ? ` · ${resultText[r] ?? r}` : ""}${ext.host.last_host ? ` (${ext.host.last_host})` : ""}` : "הדפדפן עוד לא פנה לאפליקציה: טען את התוסף בפרופיל שבו אתה גולש ורענן (F5) את לשונית האתר")}
+    </ul>
+  );
+}
+
 export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [codex, setCodex] = useState<CodexPlan | null>(null);
@@ -37,7 +57,9 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [days, setDays] = useState("180");
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [names, setNames] = useState<boolean | null>(null);
-  const [extFolder, setExtFolder] = useState<string | null>(null);
+  const [ext, setExt] = useState<BrowserExtStatus | null>(null);
+  const extFolder = ext?.folder && ext.files_present ? ext.folder : null;
+  const loadExt = () => api.browserExtensionStatus().then(setExt).catch(() => setExt(null));
   const [fromContent, setFromContent] = useState<boolean | null>(null);
   const run = async (f: () => Promise<unknown>, ok: (r: unknown) => string) => {
     try { setMsg(ok(await f())); } catch (e) { setMsg("שגיאה: " + String(e)); }
@@ -51,6 +73,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       api.geminiTelemetryPlan().then((g) => { setGemini(g); setGeminiErr(null); }).catch((e) => setGeminiErr(String(e)));
     }
     api.toolStatus().then(setTools).catch(() => setTools([]));
+    loadExt();
     api.getSessionNames().then(setNames).catch(() => setNames(null));
     biz.getTitlesFromContent().then(setFromContent).catch(() => setFromContent(null));
   }, [info]);
@@ -116,15 +139,16 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
         <p><strong>חשוב:</strong> התוסף נטען לכל פרופיל של Chrome בנפרד. אם יש לך כמה פרופילים, טען אותו בפרופיל שבו אתה גולש ב־Grok וב־Gemini. אחרי הטעינה רענן (F5) לשוניות של האתרים שכבר היו פתוחות.</p>
         <p>לא נספרים: Gemini שבתוך Chrome (חלונית הצד), אפליקציות שולחן העבודה והטלפון. נבדק בבדיקות אוטומטיות, עדיין לא מול האתרים עצמם.</p>
       </More></div>}>
-        {extFolder ? (
-          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-            <span>שלב אחרון, בפרופיל הדפדפן שבו אתה גולש: טען את התיקייה</span>
-            <code className="ltr" style={{ userSelect: "all" }}>{extFolder}</code>
-            <button className="btn" onClick={() => navigator.clipboard?.writeText(extFolder).then(() => setMsg("הנתיב הועתק"), () => {})}>העתק נתיב</button>
+        <ExtState ext={ext} />
+        {extFolder && (
+          <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+            <code className="ltr" style={{ userSelect: "all", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }} title={extFolder}>{extFolder}</code>
+            <button className="btn" style={{ whiteSpace: "nowrap", flexShrink: 0 }} onClick={() => navigator.clipboard?.writeText(extFolder).then(() => setMsg("הנתיב הועתק. ב־chrome://extensions: מצב מפתח ← טען פריט לא ארוז ← הדבק"), () => {})}>העתק נתיב</button>
           </div>
-        ) : <div>Gemini, Grok, ChatGPT ו־Claude באתר: סופר הודעות (טוקנים: אין מקור).</div>}
+        )}
         <div className="row" style={{ marginTop: 8 }}>
-          <button className="btn primary" disabled={info?.preview} onClick={() => run(async () => { const r = await api.browserExtensionSetup(); setExtFolder(r.folder); return r; }, (r) => { const x = r as { registered: string[] }; return `התוסף הוכן${x.registered.length ? ` ונרשם ל־${x.registered.join(" ו־")}` : ""}. עכשיו טען את התיקייה בדפדפן (פרטים ב־"מידע נוסף").`; })}>התקן</button>
+          <button className="btn primary" disabled={info?.preview} onClick={() => run(async () => { const r = await api.browserExtensionSetup(); await loadExt(); return r; }, (r) => { const x = r as { registered: string[] }; return `התוסף הוכן${x.registered.length ? ` ונרשם ל־${x.registered.join(" ו־")}` : ""}. עכשיו טען את התיקייה בדפדפן (פרטים ב־"מידע נוסף").`; })}>{ext?.installed ? "התקן מחדש" : "התקן"}</button>
+          <button className="btn" onClick={() => loadExt()}>בדוק שוב</button>
         </div>
       </Card>
       </div>}

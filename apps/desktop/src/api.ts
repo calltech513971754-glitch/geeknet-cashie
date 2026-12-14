@@ -25,6 +25,12 @@ export async function onDataChanged(cb: () => void): Promise<() => void> {
   };
 }
 
+export type BrowserExtStatus = {
+  folder: string | null; files_present: boolean; installed: boolean; registered: string[]; extension_id: string;
+  host: { last_contact_at?: string; last_message_at?: string; last_result?: string; last_host?: string; messages?: number } | null;
+  profiles: { browser: string; profile: string; name: string | null; loaded: boolean; disabled: boolean; path: string | null }[];
+};
+
 export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected"; observations: number; last_at: string | null };
 
 /** Result of the Claude Code `/usage` check that brings the weekly percent per model. */
@@ -79,6 +85,7 @@ export const api = {
   grokTelemetryPlan: () => call<{ path: string; exists: boolean; cli_present: boolean; desktop_present: boolean; changed: boolean; conflict: string | null; token_persisted: boolean }>("grok_telemetry_plan"),
   grokTelemetryApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("grok_telemetry_apply", { force }),
   toolStatus: () => call<ToolStatus[]>("tool_status"),
+  browserExtensionStatus: () => call<BrowserExtStatus>("browser_extension_status"),
   browserExtensionSetup: () => call<{ folder: string; extension_id: string; registered: string[]; manifest: string }>("browser_extension_setup"),
   codexTelemetryApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("codex_telemetry_apply", { force }),
   probeEnvironment: () => call<EnvComponent[]>("probe_environment"),

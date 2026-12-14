@@ -222,3 +222,17 @@ in the profile the owner browses with.
 - macos-latest: `SQLITE_BUSY_SNAPSHOT` in the guard race test (deferred read-then-write transaction) → read-then-write
   transactions start `IMMEDIATE`. `wsl_script_runs_as_own_group_under_plain_sh` also fails on `main` (pre-existing, macOS only;
   the owner dropped macOS/Linux).
+
+## 2026-12-14 — owner's PC check of 0.1.18 (Remote Control, read-only) and fixes
+Evidence collected on DESKTOP-3ADK3D0 (no file changed):
+- App 0.1.18 running; collector 127.0.0.1:47821 answers 401 without a token; heartbeat fresh; DB schema 7.
+- `~/.claude/settings.json` already had our env, SessionStart, UserPromptSubmit + PreToolUse gate hooks and status line.
+- Claude Code 2.1.345 (bundled in the Claude Store app, not on PATH) → requests stored live (3 rows within a minute). **Passed.**
+- Conversation names: all 6 conversations had no source title, all projects null, although Claude Code's session files carry
+  `ai-title` / `custom-title` and `cwd`. **Failed → fixed** (transcript reader, unit test on the real line shapes).
+- Browser extension: registered for Chrome + Edge, loaded only in Chrome profile "Default"; the owner also used profile
+  "Joseph" today; zero browser rows. Cause not proven. **Fixed what we can:** card now shows per-profile load state and the
+  last browser→app contact. Native host smoke test was not run (blocked by the PC session's permission check) — **not run**.
+- Codex: Store app installed, no `~/.codex` → no usage to read (not a bug). Gemini CLI / Grok CLI: not installed.
+- Subscriptions 0, budgets 0 → "—" on Home was "nothing set up", now worded as such.
+Rule added: a fix is reported as working only after it is seen on the owner's PC after the release (QA round 3).

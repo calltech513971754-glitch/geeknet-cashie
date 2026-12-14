@@ -75,8 +75,10 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   };
 
   const ps = provider ? sum?.by_provider.find((p) => p.provider === provider) : null;
-  const cost = provider ? ps?.cost_known ?? null : sum?.cost_known ?? null;
-  const tok = provider ? ps?.tokens_known ?? null : sum?.tokens_known ?? null;
+  const reqToday = provider ? ps?.requests ?? 0 : sum?.requests ?? 0;
+  // nothing was observed today: a counted zero, not an unknown value (unknown stays "—")
+  const cost = sum && reqToday === 0 ? "0" : provider ? ps?.cost_known ?? null : sum?.cost_known ?? null;
+  const tok = sum && reqToday === 0 ? 0 : provider ? ps?.tokens_known ?? null : sum?.tokens_known ?? null;
   const missingCost = provider ? ps?.requests_without_cost ?? 0 : sum?.requests_without_cost ?? 0;
   const activeRuns = runs.filter((r) => r.state === "running" && (!provider || r.provider === provider));
   const monthly = budgets.find((b) => b.budget.period === "month");
@@ -111,10 +113,10 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       )}
       {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
       <div className="kpis">
-        <Kpi label={t("kpi_cost")} value={money(cost)} note={`${cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
-        <Kpi label={t("kpi_tokens")} value={tokens(tok)} note={t("kpi_tokens_note")} icon={<Layers color="#7c4dff" />} tint="#efe8ff" onClick={() => go("reports")} />
-        <Kpi label={t("monthly_budget")} value={monthly?.percent != null ? `${Math.round(monthly.percent)}%` : "—"}
-          note={monthly ? `${money(monthly.spent_known, monthly.budget.currency)} ${t("limit")} ${money(monthly.budget.limit_amount, monthly.budget.currency)}${monthly.requests_without_cost > 0 ? ` · ${monthly.requests_without_cost} ללא עלות` : ""}` : "לא הוגדר, לחץ להגדרה"}
+        <Kpi label={t("kpi_cost")} value={money(cost)} note={`${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
+        <Kpi label={t("kpi_tokens")} value={tokens(tok)} note={sum && reqToday === 0 ? "לא נספרו בקשות היום" : t("kpi_tokens_note")} icon={<Layers color="#7c4dff" />} tint="#efe8ff" onClick={() => go("reports")} />
+        <Kpi label={t("monthly_budget")} value={monthly?.percent != null ? `${Math.round(monthly.percent)}%` : monthly ? "—" : "אין"}
+          note={monthly ? `${money(monthly.spent_known, monthly.budget.currency)} ${t("limit")} ${money(monthly.budget.limit_amount, monthly.budget.currency)}${monthly.requests_without_cost > 0 ? ` · ${monthly.requests_without_cost} ללא עלות` : ""}` : "לא הוגדר תקציב · לחץ להגדרה"}
           icon={<PieChart color="#d97706" />} tint="#fff4df" alert={(monthly?.percent ?? 0) >= 100} onClick={() => go("budgets")} />
         <Kpi label={t("kpi_agents")} value={String(activeRuns.length)} note="מנוהלים על ידי המערכת" icon={<Users color="#3b82f6" />} tint="#e6f1ff" onClick={() => go("agents")} />
         <Kpi label={t("kpi_alerts")} value={String(alerts.length)} note={alerts[0] ? `${alerts[0].title} · ${alerts[0].evidence}` : "אין התראות פתוחות"} icon={<Bell color="#e11d48" />} tint="#ffe4e6" alert={alerts.length > 0} onClick={() => go("alerts")} />
@@ -182,15 +184,18 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
           const n = ps?.requests ?? 0;
           const keyOk = accounts.some((a) => a.provider === p && a.status === "connected");
           const web = p === "google" || p === "xai";
-          // connected for real (extension registered / Grok Build found on this PC), just nothing counted today
-          const linked = web && tools.some((x) => (x.tool === "browser" || (p === "xai" && x.tool === "grok_build")) && x.state !== "not_connected");
-          const hint = n > 0 ? "" : linked ? `${providerName[p]} מחובר, אבל עוד לא נספרה הודעה היום. באתר: ודא שהתוסף טעון בפרופיל הדפדפן שבו אתה גולש, ורענן את הלשונית` : web ? `באתר של ${providerName[p]} הספק לא מדווח טוקנים. לספירת הודעות: הגדרות ← חיבור כלים ← אתרי AI בדפדפן` : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
+          // "connected" only once data really arrived from that route; installed-but-silent says so
+          const relevant = tools.filter((x) => x.tool === "browser" || (p === "xai" && x.tool === "grok_build"));
+          const counted = web && relevant.some((x) => x.state === "counted");
+          const silent = web && !counted && relevant.some((x) => x.state === "waiting");
+          const linked = counted;
+          const hint = n > 0 ? "" : counted ? `${providerName[p]} נספר בעבר, אבל היום עוד לא נספרה הודעה` : silent ? "תוסף הדפדפן הותקן אבל עוד לא שלח אף נתון. כנראה שלא נטען בפרופיל הדפדפן שבו אתה גולש: הגדרות ← חיבור כלים ← אתרי AI בדפדפן" : web ? `באתר של ${providerName[p]} הספק לא מדווח טוקנים. לספירת הודעות: הגדרות ← חיבור כלים ← אתרי AI בדפדפן` : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
           return (
             <button key={p} className="card provider" onClick={() => go(n > 0 ? "accounts" : "settings")} title={hint || "לחשבונות"}>
               <ProviderGlyph p={p} size={22} />
               <span className="provider-text">
                 <strong>{providerName[p]}</strong>
-                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : linked ? "מחובר, עוד לא נספרה הודעה היום" : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
+                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : linked ? "נספר בעבר, היום עוד לא" : silent ? "התוסף עוד לא שלח נתונים" : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
               </span>
               <span className={`dot-state ${n > 0 ? "ok" : keyOk || linked ? "warn" : ""}`} aria-hidden />
               <strong className="ltr">{n > 0 ? money(ps?.cost_known ?? null) : ""}</strong>

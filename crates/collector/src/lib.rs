@@ -7,6 +7,7 @@
 //!   (backpressure) instead of growing memory without bound.
 
 pub mod claude_settings;
+pub mod claude_transcripts;
 pub mod codex_logs;
 pub mod codex_settings;
 pub mod gemini_settings;
@@ -41,6 +42,9 @@ pub enum WriterMsg {
     Observation(Box<Observation>),
     /// From the Claude Code `SessionStart` hook: which project (folder name only) a session runs in.
     SessionProject { session_id: String, project: String },
+    /// From Claude Code's own session file: its title (the user's rename or Claude Code's summary)
+    /// and project folder name. The hook's project wins when both exist.
+    TranscriptMeta { session_id: String, title: Option<String>, project: Option<String> },
     /// From Claude Code's status line command: plan windows (% used, reset time) and conversation name.
     Status(Box<geeknet_core::plan::StatusReport>),
     /// Plan windows of another provider's tool, read from that tool's own local files.
@@ -378,13 +382,30 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                     WriterMsg::Gate { session_id, first_prompt, reply } => {
                         let blocked = store.claude_session_gate(&session_id).ok().flatten();
                         if let Some(p) = first_prompt.filter(|_| blocked.is_none()) {
-                            let _ = store.ensure_conversation("anthropic", &session_id, "claude_code");
+                            let _ = store.ensure_conversation("anthropic", &session_id, "Claude Code");
                             let _ = store.set_conversation_first_message("anthropic", &session_id, &p);
                         }
                         if let Some(sub) = &blocked {
                             let _ = store.record_power_result(sub, "claude_code_hooks", &session_id, "blocked_new", None);
                         }
                         let _ = reply.try_send(blocked);
+                        continue;
+                    }
+                    WriterMsg::TranscriptMeta { session_id, title, project } => {
+                        let names_on = store.get_setting(SETTING_SESSION_NAMES).ok().flatten().as_deref() != Some("0");
+                        let title = title.filter(|_| names_on);
+                        match store.set_transcript_meta(&session_id, title.as_deref(), project.as_deref()) {
+                            Ok(true) => {
+                                if let Some(cb) = &on_ingest {
+                                    cb();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("transcript meta failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
                         continue;
                     }
                     WriterMsg::SessionProject { session_id, project } => {
