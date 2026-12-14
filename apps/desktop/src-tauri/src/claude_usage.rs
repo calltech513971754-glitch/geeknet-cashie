@@ -103,7 +103,18 @@ pub fn run_capture<S: AsRef<std::ffi::OsStr>>(exe: &Path, args: &[S], cwd: &Path
         use std::os::windows::process::CommandExt;
         c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    let mut child = c.spawn().map_err(|e| e.to_string())?;
+    // "Text file busy" (ETXTBSY, Linux): a program file that was just written can stay open for a moment in a
+    // child that another thread forked at that instant. It is transient, so retry briefly.
+    let mut tries = 0;
+    let mut child = loop {
+        match c.spawn() {
+            Err(e) if e.raw_os_error() == Some(26) && cfg!(unix) && tries < 20 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            r => break r.map_err(|e| e.to_string())?,
+        }
+    };
     let mut out = child.stdout.take().ok_or("no stdout")?;
     let reader = std::thread::spawn(move || {
         let mut s = Vec::new();
