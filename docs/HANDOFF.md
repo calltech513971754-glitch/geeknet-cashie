@@ -1,3 +1,29 @@
+# Handoff — 2026-12-14 (business layer, schema v7)
+
+Branch `claude/project-thread-zvtotw` (from `main` 5c046b1 = 0.1.16). Owner gave standing approval for merges/releases.
+
+## What this branch adds
+Master prompt sections 1–22: subscriptions with per-subscription ON/OFF (`core/subs.rs`, gateway key-hash gate, Claude Code
+`UserPromptSubmit`/`PreToolUse` http gate at `/hooks/claude/gate`), conversation names (`conversations` table, first-prompt
+titles from the gate hook), clients/projects/work items/time/hour bank/billing decisions (`core/biz.rs`), daily series and
+project timeline in Asia/Jerusalem (`core/timeline.rs`), Bank of Israel USD/ILS (`core/fx.rs`), branding (`core/brand.rs`),
+client reports + PDF via system Edge/Chrome (`core/report.rs`, `src-tauri/pdf.rs`), background loop guard with stored
+deadlines (`core/guard.rs`, `src-tauri/biz_cmds.rs::spawn_background`), UI pages Conversations / Clients / Charts /
+Subscriptions / Connection check, Settings tabs Appearance / Reports & rate / Loop guard. Docs: `BUSINESS_GUIDE_HE.md`,
+`CONTROL_AND_LIMITS_HE.md`, `INSTALL_UPGRADE_BACKUP_HE.md`, QA in `QA_REPORT.md` (3 rounds).
+
+## Owner actions after updating
+1. Accounts → מנויים ושליטה: add a subscription per provider account; link identities from "ממתין לשיוך".
+2. Settings → חיבור כלים → Claude Code → "הגדר" once more (adds the ON/OFF hook), restart Claude Code.
+3. Settings → דוחות ושער דולר: business details + logo; press "משוך עכשיו" to check the Bank of Israel rate.
+4. Accounts → בדיקת חיבורים: see exactly why Grok/Gemini web are not counted (usually: extension not loaded in the Chrome
+   profile actually used).
+
+## Open / next
+- Verify on Windows: Edge PDF printing, BOI live fetch, Claude Code honouring the gate hook, upgrade 0.1.16 → this.
+- Roles: single owner (`actor_roles` setting); multi-user UI not built.
+- Antigravity, Codex bonus reset, several Claude accounts on one PC (stage 3) still need the customer's PC.
+
 # Handoff — 2026-12-11 (v0.1.3)
 
 Branch: `feat/windows-foundation` (repo `calltech513971754-glitch/geeknet-cashie`, public). `main` is still empty; nothing merged, no release.

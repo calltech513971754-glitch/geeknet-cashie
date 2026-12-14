@@ -75,6 +75,11 @@ pub fn plan(existing: &Value, port: u16, token: &str, force: bool, statusline: O
     if merge_session_hook(&mut root, port, token)? {
         changed.push("hooks.SessionStart".to_string());
     }
+    for ev in GATE_EVENTS {
+        if merge_gate_hook(&mut root, ev, port, token)? {
+            changed.push(format!("hooks.{ev}"));
+        }
+    }
     let mut statusline_conflict = false;
     if let Some(cmd) = statusline {
         let want = serde_json::json!({ "type": "command", "command": cmd, "padding": 0 });
@@ -194,6 +199,46 @@ fn merge_session_hook(root: &mut Map<String, Value>, port: u16, token: &str) -> 
     Ok(true)
 }
 
+/// Events on which the app's ON/OFF gate is asked (prompt submit and tool use).
+pub const GATE_EVENTS: [&str; 2] = ["UserPromptSubmit", "PreToolUse"];
+
+pub fn gate_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/hooks/claude/gate")
+}
+
+fn is_our_gate(h: &Value) -> bool {
+    h.get("type").and_then(|t| t.as_str()) == Some("http")
+        && h.get("url").and_then(|u| u.as_str()).is_some_and(|u| u.starts_with("http://127.0.0.1:") && u.ends_with("/hooks/claude/gate"))
+}
+
+/// Add (or refresh) the gate hook for one event. Other hooks stay untouched.
+fn merge_gate_hook(root: &mut Map<String, Value>, event: &str, port: u16, token: &str) -> Result<bool, String> {
+    let want = serde_json::json!({
+        "type": "http",
+        "url": gate_url(port),
+        "headers": { "Authorization": format!("Bearer {token}") },
+        "timeout": 5
+    });
+    let hooks = root.entry("hooks").or_insert_with(|| Value::Object(Map::new()));
+    let hooks = hooks.as_object_mut().ok_or("settings.json `hooks` is not an object")?;
+    let groups = hooks.entry(event).or_insert_with(|| Value::Array(vec![]));
+    let groups = groups.as_array_mut().ok_or(format!("settings.json `hooks.{event}` is not a list"))?;
+    for g in groups.iter_mut() {
+        if let Some(list) = g.get_mut("hooks").and_then(|l| l.as_array_mut()) {
+            if let Some(h) = list.iter_mut().find(|h| is_our_gate(h)) {
+                if *h == want {
+                    return Ok(false);
+                }
+                *h = want;
+                return Ok(true);
+            }
+        }
+    }
+    let group = if event == "PreToolUse" { serde_json::json!({ "matcher": "*", "hooks": [want] }) } else { serde_json::json!({ "hooks": [want] }) };
+    groups.push(group);
+    Ok(true)
+}
+
 pub fn default_settings_path() -> Option<PathBuf> {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     Some(PathBuf::from(home).join(".claude").join("settings.json"))
@@ -239,6 +284,20 @@ mod tests {
         assert_eq!(p.new_settings["env"]["OTEL_EXPORTER_OTLP_ENDPOINT"], "https://corp-collector:4318");
         assert_eq!(p.conflicts.len(), 2);
         assert!(!format!("{:?}", p.conflicts).contains("secret"));
+    }
+
+    #[test]
+    fn gate_hooks_are_added_once_for_prompts_and_tools() {
+        let ex = json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "guard.sh"}]}]}});
+        let p = plan(&ex, 47821, "tok", false, None).unwrap();
+        let pre = p.new_settings["hooks"]["PreToolUse"].as_array().unwrap();
+        assert_eq!(pre.len(), 2);
+        assert_eq!(pre[0]["hooks"][0]["command"], "guard.sh");
+        assert_eq!(pre[1]["hooks"][0]["url"], "http://127.0.0.1:47821/hooks/claude/gate");
+        assert_eq!(p.new_settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["type"], "http");
+        let again = plan(&p.new_settings, 47821, "tok", false, None).unwrap();
+        assert!(!again.changed_keys.iter().any(|k| k.contains("PreToolUse") || k.contains("UserPromptSubmit")));
+        assert_eq!(again.new_settings["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
     }
 
     #[test]

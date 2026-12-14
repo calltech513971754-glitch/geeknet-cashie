@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, type ToolStatus } from "../api";
 import { Card, More } from "../components/common";
-import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
+import { biz } from "../bizApi";
+import { AppearanceTab, BrandTab, GuardTab } from "./SettingsExtra";
 import type { AppInfo } from "../types";
 
 type Plan = Awaited<ReturnType<typeof api.claudeTelemetryPlan>>;
 type CodexPlan = Awaited<ReturnType<typeof api.codexTelemetryPlan>>;
 
-type SettingsTab = "connect" | "alerts" | "general" | "local" | "data";
-const tabs: [SettingsTab, string][] = [["connect", "חיבור כלים"], ["alerts", "התראת לולאה"], ["general", "כללי ועצירה"], ["local", "שרתים מקומיים"], ["data", "נתונים וגיבוי"]];
+type SettingsTab = "connect" | "alerts" | "look" | "brand" | "general" | "local" | "data";
+const tabs: [SettingsTab, string][] = [["connect", "חיבור כלים"], ["alerts", "התראת לולאה"], ["look", "מראה"], ["brand", "דוחות ושער דולר"], ["general", "כללי ועצירה"], ["local", "שרתים מקומיים"], ["data", "נתונים וגיבוי"]];
 
 /** Long explanations open in a dialog, so every tab fits the minimum window (1024x680) without scrolling.
  *  Portal: .card has backdrop-filter, which would trap a fixed-position dialog inside the card. */
@@ -37,9 +38,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [names, setNames] = useState<boolean | null>(null);
   const [extFolder, setExtFolder] = useState<string | null>(null);
-  const [loop, setLoop] = useState<LoopSettings>(loadLoopSettings);
-  const setL = (p: Partial<LoopSettings>) => { const n = { ...loop, ...p }; setLoop(n); saveLoopSettings(n); };
-  const num = (v: string) => (/^\d+$/.test(v) ? Number(v) : 0);
+  const [fromContent, setFromContent] = useState<boolean | null>(null);
   const run = async (f: () => Promise<unknown>, ok: (r: unknown) => string) => {
     try { setMsg(ok(await f())); } catch (e) { setMsg("שגיאה: " + String(e)); }
     reload();
@@ -53,6 +52,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
     }
     api.toolStatus().then(setTools).catch(() => setTools([]));
     api.getSessionNames().then(setNames).catch(() => setNames(null));
+    biz.getTitlesFromContent().then(setFromContent).catch(() => setFromContent(null));
   }, [info]);
 
   return (
@@ -133,6 +133,10 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           <input type="checkbox" checked={names ?? true} disabled={names == null} onChange={(e) => run(async () => { await api.setSessionNames(e.target.checked); setNames(e.target.checked); }, () => e.target.checked ? "שמות שיחות יישמרו ויוצגו" : "שמות שיחות חדשים לא יישמרו")} />
           שמור והצג את שם השיחה (כפי ש־Claude Code קורא לה) ליד כל בקשה
         </label>
+        <label className="row" style={{ gap: 8 }}>
+          <input type="checkbox" checked={fromContent ?? true} disabled={fromContent == null} onChange={(e) => run(async () => { await biz.setTitlesFromContent(e.target.checked); setFromContent(e.target.checked); }, () => e.target.checked ? "שיחה בלי שם תקבל שם קצר מההודעה הראשונה" : "לא ייקבעו שמות מתוכן ההודעות")} />
+          כשאין שם מהכלי: תן לשיחה שם קצר מההודעה הראשונה (עד 60 תווים, מנוקה ממפתחות, נשמר רק כאן)
+        </label>
         <p className="hint">שם השיחה עלול לרמוז על התוכן שלה. הוא נשמר רק במחשב הזה, ונכלל ביצוא CSV. כיבוי עוצר שמירה של שמות חדשים; שמות שכבר נשמרו נמחקים יחד עם הנתונים במחיקה לפי תאריך.</p>
       </Card>}
       {tab === "connect" && <div className="settings-pair three">
@@ -179,21 +183,9 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       </Card>
       </div>}
 
-      {tab === "alerts" && <Card title="התראת לולאה (סוכן ששורף טוקנים)">
-        <div className="form">
-          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.enabled} onChange={(e) => setL({ enabled: e.target.checked })} /> התראה פעילה</label>
-          <label>אורך הסירנה (שניות)<input className="ltr" style={{ width: 90 }} value={loop.sirenSecs} onChange={(e) => setL({ sirenSecs: Math.min(60, num(e.target.value)) })} /></label>
-          <label>עצירה אוטומטית אחרי (שניות, 0 = לעולם לא)<input className="ltr" style={{ width: 90 }} value={loop.autoStopSecs} onChange={(e) => setL({ autoStopSecs: Math.min(3600, num(e.target.value)) })} /></label>
-          <label>סף טוקנים ב־5 דקות (0 = כבוי)<input className="ltr" style={{ width: 130 }} value={loop.burnTokens} onChange={(e) => setL({ burnTokens: num(e.target.value) })} /></label>
-          <label>אחרי "זה בסדר", לא להתריע שוב (דקות)<input className="ltr" style={{ width: 90 }} value={loop.snoozeMins} onChange={(e) => setL({ snoozeMins: Math.max(1, num(e.target.value)) })} /></label>
-          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.dnd} onChange={(e) => setL({ dnd: e.target.checked })} /> נא לא להפריע (DND): בלי סירנה, החלון והספירה נשארים</label>
-          <div className="row">
-            <button className="btn" onClick={() => playSiren(loop.sirenSecs)} disabled={loop.sirenSecs === 0}>השמע סירנה לבדיקה</button>
-            <button className="btn" onClick={() => { setLoop(defaultLoopSettings); saveLoopSettings(defaultLoopSettings); }}>ברירת מחדל</button>
-          </div>
-        </div>
-        <p className="hint">סוכן נחשב "בלולאה" כשאותה בקשה נשלחת 4 פעמים או יותר ב־5 דקות, כשיש 5 שגיאות או ניסיונות חוזרים, או כשהוא עובר את סף הטוקנים. יופיע חלון קופץ עם סירנה וספירה לאחור, ובסופה הסוכן נעצר מייד. אפשר ללחוץ "עצור מייד" או "זה בסדר, שימשיך". חל על סוכנים שהופעלו מתוך האפליקציה (רק אותם ניתן לעצור).</p>
-      </Card>}
+      {tab === "alerts" && <GuardTab say={setMsg} />}
+      {tab === "look" && <AppearanceTab say={setMsg} />}
+      {tab === "brand" && <BrandTab say={setMsg} preview={!!info?.preview} />}
       {tab === "general" && <Card title="עצירה כללית">
         <div className="row">
           <button className={`btn ${info?.kill_switch ? "primary" : "danger"}`} onClick={() => run(() => api.setKillSwitch(!info?.kill_switch), (n) => info?.kill_switch ? "מתג העצירה כובה" : `מתג העצירה הופעל; נעצרו ${n} פעילויות מנוהלות`)}>
