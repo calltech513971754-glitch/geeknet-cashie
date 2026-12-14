@@ -227,6 +227,109 @@ impl Store {
     }
 }
 
+impl Store {
+    /// Everything an alert must show about a run, without secrets: subscription, conversation name,
+    /// client/project/task, tool, model, duration, tokens, cost and where the numbers come from.
+    pub fn run_alert_context(&self, run_id: &str, window_secs: i64) -> Result<serde_json::Value> {
+        let run = self.list_runs()?.into_iter().find(|r| r.id == run_id);
+        let since = (Utc::now() - Duration::seconds(window_secs)).to_rfc3339();
+        let mut st = self.conn.prepare(
+            "SELECT r.session_id, COALESCE(r.model_reported, r.model_requested), r.input_total, r.output_total, r.cost_amount, r.cost_currency, r.account_id,
+                    (SELECT GROUP_CONCAT(DISTINCT o.source) FROM observations o WHERE o.request_id=r.id), r.first_seen_at
+               FROM requests r WHERE r.parent_agent=?1 AND r.first_seen_at>=?2 ORDER BY r.first_seen_at",
+        )?;
+        #[allow(clippy::type_complexity)]
+        let rows: Vec<(Option<String>, Option<String>, Option<i64>, Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>, String)> =
+            st.query_map(params![run_id, since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)))?.collect::<std::result::Result<_, _>>()?;
+        let mut tokens: Option<i64> = None;
+        let mut missing_tokens = 0;
+        let mut cost: Option<rust_decimal::Decimal> = None;
+        let mut missing_cost = 0;
+        let mut models: Vec<String> = vec![];
+        let mut sources: Vec<String> = vec![];
+        let mut session: Option<String> = None;
+        let mut account: Option<String> = None;
+        for (sid, m, i, o, c, cur, acc, src, _) in &rows {
+            match (i, o) {
+                (Some(i), Some(o)) => tokens = Some(tokens.unwrap_or(0) + i + o),
+                _ => missing_tokens += 1,
+            }
+            match (c.as_deref().and_then(|c| rust_decimal::Decimal::from_str_exact(c).ok()), cur.as_deref()) {
+                (Some(c), Some("USD")) => cost = Some(cost.unwrap_or_default() + c),
+                _ => missing_cost += 1,
+            }
+            if let Some(m) = m {
+                if !models.contains(m) {
+                    models.push(m.clone());
+                }
+            }
+            for x in src.as_deref().unwrap_or("").split(',').filter(|x| !x.is_empty()) {
+                if !sources.iter().any(|y| y == x) {
+                    sources.push(x.to_string());
+                }
+            }
+            if sid.is_some() {
+                session = sid.clone();
+            }
+            if acc.is_some() {
+                account = acc.clone();
+            }
+        }
+        let sub_id = match self.conn.query_row("SELECT subscription_id FROM managed_runs WHERE id=?1", [run_id], |r| r.get::<_, Option<String>>(0)).optional()?.flatten() {
+            Some(s) => Some(s),
+            None => self.subscription_for_account(account.as_deref())?,
+        };
+        let sub = match &sub_id {
+            Some(id) => self.get_subscription(id)?,
+            None => None,
+        };
+        let (title, project_id, item_id) = match &session {
+            Some(sid) => {
+                let t = self.conversation_title(run.as_ref().and_then(|r| r.provider.as_deref()), sid)?.map(|(t, _)| t);
+                let (p, w): (Option<i64>, Option<i64>) =
+                    self.conn.query_row("SELECT project_id, work_item_id FROM conversations WHERE source_session_id=?1", [sid], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.unwrap_or((None, None));
+                (t, p, w)
+            }
+            None => (None, None, None),
+        };
+        let project_id = project_id.or(self.project_of_session(None, run.as_ref().and_then(|r| r.project.as_deref()))?);
+        let proj = match project_id {
+            Some(p) => self.get_project(p)?,
+            None => None,
+        };
+        let item = match item_id {
+            Some(w) => self.get_work_item(w)?,
+            None => None,
+        };
+        let started = run.as_ref().map(|r| r.created_at.clone());
+        let duration = started.as_deref().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| (Utc::now() - d.with_timezone(&Utc)).num_seconds());
+        Ok(serde_json::json!({
+            "run_id": run_id,
+            "label": run.as_ref().map(|r| r.label.clone()),
+            "tool": run.as_ref().map(|r| crate::redact::redact(r.command.split_whitespace().next().unwrap_or(""))),
+            "provider": run.as_ref().and_then(|r| r.provider.clone()),
+            "subscription_id": sub_id,
+            "subscription_label": sub.as_ref().map(|s| s.label.clone()),
+            "account_email": sub.as_ref().and_then(|s| s.account_email.clone()),
+            "conversation": title,
+            "session_id": session,
+            "client": proj.as_ref().map(|p| p.client_name.clone()),
+            "project": proj.as_ref().map(|p| p.name.clone()).or_else(|| run.as_ref().and_then(|r| r.project.clone())),
+            "work_item": item.as_ref().map(|w| format!("{} {}", w.code, w.title)),
+            "models": models,
+            "duration_secs": duration,
+            "window_secs": window_secs,
+            "requests_in_window": rows.len(),
+            "tokens_in_window": tokens,
+            "requests_without_tokens": missing_tokens,
+            "cost_usd_in_window": cost.map(|c| c.round_dp(4).to_string()),
+            "requests_without_cost": missing_cost,
+            "sources": sources,
+            "accuracy": if missing_tokens == 0 && !rows.is_empty() { "reported" } else { "partial" },
+        }))
+    }
+}
+
 /// Is `local` (HH:MM) inside quiet hours [from, to) (wrapping midnight)?
 pub fn in_quiet_hours(cfg: &GuardConfig, local: chrono::NaiveTime) -> bool {
     let (Some(f), Some(t)) = (cfg.quiet_from.as_deref(), cfg.quiet_to.as_deref()) else { return false };

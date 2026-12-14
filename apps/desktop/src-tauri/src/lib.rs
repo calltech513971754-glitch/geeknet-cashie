@@ -1,6 +1,8 @@
 //! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
 
 mod billing;
+mod biz_cmds;
+mod pdf;
 mod browser_ext;
 
 pub fn native_host_main(origin: &str) -> i32 {
@@ -238,6 +240,7 @@ fn set_account_key(state: State<AppState>, id: String, key: String) -> CmdResult
     keyring_entry(&user)?.set_password(&key).map_err(|e| format!("שמירה במאגר האישורים של מערכת ההפעלה נכשלה: {}", err(e)))?;
     let fp = geeknet_core::redact::key_fingerprint(&key);
     state.store(|s| s.set_account_key_ref(&id, Some(&user), Some(&fp)))?;
+    state.store(|s| s.set_account_key_hash(&id, Some(&key)))?;
     state.store(|s| s.audit("user", "account_key_set", &id, "ok", None))?;
     Ok(fp)
 }
@@ -434,6 +437,10 @@ fn show_mini(app: &AppHandle) -> tauri::Result<()> {
 
 #[tauri::command]
 fn focus_main_window(app: tauri::AppHandle) -> CmdResult<()> {
+    show_main(&app)
+}
+
+pub(crate) fn show_main(app: &AppHandle) -> CmdResult<()> {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -464,6 +471,7 @@ fn list_runs(state: State<AppState>) -> CmdResult<Vec<geeknet_core::store::Manag
 /// Start a tool under management. For Claude Code we inject telemetry env vars pointing at the
 /// local collector and tag the run's project, so its usage is attributed without editing settings.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn launch_managed(
     state: State<AppState>,
     label: String,
@@ -475,9 +483,16 @@ fn launch_managed(
     via_gateway: Option<bool>,
     runtime: Option<String>,
     target: Option<String>,
+    subscription_id: Option<String>,
 ) -> CmdResult<String> {
     if state.store(|s| s.kill_switch())? {
         return Err("מתג העצירה הכללי פעיל. כבה אותו כדי להפעיל כלים".into());
+    }
+    if let Some(sub) = subscription_id.as_deref().filter(|s| !s.is_empty()) {
+        if state.store(|s| s.subscription_power(sub))? == "off" {
+            state.store(|s| s.record_power_result(sub, "managed_runs", "launch", "blocked_new", None))?;
+            return Err("המנוי כבוי (OFF). הפעל אותו כדי להריץ עבודה חדשה במסגרתו".into());
+        }
     }
     let id = uuid::Uuid::new_v4().to_string();
     // Docker / WSL: the program and its args run inside the container / distro.
@@ -560,6 +575,7 @@ fn launch_managed(
     let pid = p.pid();
     let cmdline = format!("{program} {}", args.join(" "));
     state.store(|s| s.create_run(&id, &label, provider.as_deref(), project.as_deref(), &cmdline, Some(pid)))?;
+    state.store(|s| s.set_run_subscription(&id, subscription_id.as_deref().filter(|s| !s.is_empty()), Some(&chrono::Utc::now().to_rfc3339())))?;
     state.runs.lock().map_err(err)?.insert(id.clone(), p);
     if rt != Runtime::Host {
         state.run_runtimes.lock().map_err(err)?.insert(id.clone(), rt);
@@ -1198,6 +1214,8 @@ pub fn run() {
                 }
             });
 
+            // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
+            biz_cmds::spawn_background(handle.clone());
             build_tray(app)?;
             Ok(())
         })
@@ -1261,7 +1279,64 @@ pub fn run() {
             claude_usage_state,
             claude_usage_refresh,
             set_claude_usage_auto,
-            probe_environment
+            probe_environment,
+            biz_cmds::subscriptions_overview,
+            biz_cmds::add_subscription,
+            biz_cmds::update_subscription,
+            biz_cmds::link_subscription,
+            biz_cmds::unlink_subscription,
+            biz_cmds::set_subscription_power,
+            biz_cmds::list_conversations,
+            biz_cmds::rename_conversation,
+            biz_cmds::assign_conversation,
+            biz_cmds::open_safe_url,
+            biz_cmds::get_titles_from_content,
+            biz_cmds::set_titles_from_content,
+            biz_cmds::biz_overview,
+            biz_cmds::add_client,
+            biz_cmds::update_client,
+            biz_cmds::set_client_logo,
+            biz_cmds::add_biz_project,
+            biz_cmds::update_biz_project,
+            biz_cmds::map_project,
+            biz_cmds::unmap_project,
+            biz_cmds::list_work_items,
+            biz_cmds::add_work_item,
+            biz_cmds::update_work_item,
+            biz_cmds::transition_work_item,
+            biz_cmds::owner_approve_work_item,
+            biz_cmds::work_item_history,
+            biz_cmds::add_project_note,
+            biz_cmds::project_timeline,
+            biz_cmds::list_time_entries,
+            biz_cmds::timer_action,
+            biz_cmds::add_manual_time,
+            biz_cmds::approve_time_entry,
+            biz_cmds::correct_time_entry,
+            biz_cmds::add_contract,
+            biz_cmds::update_contract_rate,
+            biz_cmds::bank_entry,
+            biz_cmds::bank_ledger,
+            biz_cmds::decide_billing,
+            biz_cmds::fx_status,
+            biz_cmds::fx_refresh,
+            biz_cmds::fx_set_manual,
+            biz_cmds::daily_series,
+            biz_cmds::get_report_tz,
+            biz_cmds::set_report_tz,
+            biz_cmds::get_branding,
+            biz_cmds::set_branding,
+            biz_cmds::set_brand_logo,
+            biz_cmds::preview_report,
+            biz_cmds::issue_report,
+            biz_cmds::list_reports,
+            biz_cmds::report_html,
+            biz_cmds::export_report_pdf,
+            biz_cmds::open_reports_folder,
+            biz_cmds::guard_alerts,
+            biz_cmds::guard_decide,
+            biz_cmds::get_guard_config,
+            biz_cmds::set_guard_config
         ])
         .run(ctx)
         .expect("error while running GeekNet_Cashier");
