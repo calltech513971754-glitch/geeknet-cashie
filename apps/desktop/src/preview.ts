@@ -85,6 +85,11 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
         { tool: "gateway", state: "waiting", observations: 0, last_at: null },
         { tool: "browser", state: "not_connected", observations: 0, last_at: null },
       ];
+      case "browser_extension_status": return {
+        folder: "C:\\Users\\USER\\AppData\\Local\\GeekNet_Cashier\\browser-extension", files_present: true, installed: true, registered: ["Chrome", "Edge"], extension_id: "klaanbbibcmogjdbfmfkndipglofofjh",
+        host: null,
+        profiles: [{ browser: "Chrome", profile: "Default", name: "אישי", loaded: true, disabled: false, path: null }, { browser: "Chrome", profile: "Profile 1", name: "עבודה", loaded: false, disabled: false, path: null }],
+      };
       case "get_session_names_enabled": return sessionNames;
       case "set_session_names_enabled": sessionNames = Boolean(args.on); return null;
       case "list_requests": {

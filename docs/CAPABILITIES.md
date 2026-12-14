@@ -6,7 +6,7 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 
 | Provider / channel | Measure | Actual model | Cost | Subscription | History | Destination | Stop | Hard budget |
 |---|---|---|---|---|---|---|---|---|
-| Claude Code (CLI) | F | F | F (Claude Code's own estimate) | F (Pro/Max/Ultra only: % used + reset time of 5-hour / weekly windows, via status line; real script run on Linux sh + pwsh 7, **U** on Windows PowerShell 5.1) | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
+| Claude Code (CLI) | T (owner's PC 2026-12-14) | T | T (Claude Code's own estimate) | T (Pro/Max/Ultra: % used + reset time of 5-hour / weekly / per-model windows, seen on the owner's PC) | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
 | Anthropic API (via local gateway) | F (mock upstream, JSON + SSE) | F | U (dated catalog estimate) | N | P | F (fixed host allowlist) | P (kill switch blocks new requests) | F |
 | claude.ai (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 | OpenAI Codex CLI / VS Code / app (local session files `~/.codex/sessions`, read-only; optional OTLP) | F (fixture `token_count` / `codex.sse_event`) | F | U (catalog estimate) | F (plan % + reset from `rate_limits`) | F (last 8 days of session files) | P | U (managed launch only) | N |

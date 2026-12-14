@@ -598,6 +598,40 @@ impl Store {
         Ok(n)
     }
 
+    /// Title and project folder read from Claude Code's own session file. The title updates the
+    /// conversation's source name (a manual name still wins on display); the project is only set
+    /// when no hook reported one. Returns true when something changed.
+    pub fn set_transcript_meta(&self, session_id: &str, title: Option<&str>, project: Option<&str>) -> Result<bool> {
+        let sid = session_id.trim();
+        if sid.is_empty() || sid.len() > 200 {
+            return Err(StoreError::Invalid("session_id must be 1-200 chars".into()));
+        }
+        let mut changed = false;
+        if let Some(t) = title.map(str::trim).filter(|t| !t.is_empty()) {
+            let ts = now();
+            let before: Option<Option<String>> = self.conn.query_row("SELECT session_name FROM session_meta WHERE session_id=?1", [sid], |r| r.get(0)).optional()?;
+            if before.flatten().as_deref() != Some(t) {
+                self.conn.execute(
+                    "INSERT INTO session_meta(session_id,session_name,source,first_seen_at,last_seen_at) VALUES(?1,?2,'claude_transcript',?3,?3)
+                     ON CONFLICT(session_id) DO UPDATE SET session_name=excluded.session_name, last_seen_at=excluded.last_seen_at",
+                    params![sid, t, ts],
+                )?;
+                changed = true;
+            }
+            changed |= self.conn.execute(
+                "UPDATE conversations SET source_title=?2 WHERE source_session_id=?1 AND provider='anthropic' AND source_title IS NOT ?2",
+                params![sid, t],
+            )? > 0;
+        }
+        if let Some(p) = project.map(str::trim).filter(|p| !p.is_empty()) {
+            if self.session_project(sid)?.is_none() {
+                self.set_session_project(sid, p, "claude_transcript")?;
+                changed = true;
+            }
+        }
+        Ok(changed)
+    }
+
     /// Rename by hand. Changes no usage, cost or activity.
     pub fn rename_conversation(&self, id: &str, title: Option<&str>, actor: &str) -> Result<()> {
         let t = title.map(str::trim).filter(|t| !t.is_empty()).map(|t| t.chars().filter(|c| !c.is_control()).take(120).collect::<String>());
@@ -921,5 +955,27 @@ mod tests {
         assert!(!t.contains("abcdefghijklmnop"), "{t}");
         assert!(t.chars().count() <= 60);
         assert_eq!(title_from_first_message("  \n "), None);
+    }
+
+    #[test]
+    fn transcript_title_names_the_conversation_and_project_fills_only_when_unknown() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.ingest(&obs("t1", "sess-old", "acc", 100)).unwrap();
+        s.sync_conversations().unwrap();
+        assert!(s.set_transcript_meta("sess-old", Some("Fix the export"), Some("GeekNet_Cashier")).unwrap());
+        assert!(!s.set_transcript_meta("sess-old", Some("Fix the export"), Some("GeekNet_Cashier")).unwrap(), "idempotent");
+        let rows = s.list_requests(&crate::store::Filter::default()).unwrap();
+        assert_eq!(rows[0].session_name.as_deref(), Some("Fix the export"));
+        assert_eq!(rows[0].project.as_deref(), Some("GeekNet_Cashier"));
+        // the hook's project is not overwritten
+        s.set_session_project("sess-2", "FromHook", "claude_hook").unwrap();
+        s.set_transcript_meta("sess-2", None, Some("Other")).unwrap();
+        assert_eq!(s.session_project("sess-2").unwrap().as_deref(), Some("FromHook"));
+        // a manual name still wins on display
+        let (list, _) = s.list_conversations(&ConversationQuery::default()).unwrap();
+        s.rename_conversation(&list[0].id, Some("Mine"), "user").unwrap();
+        s.set_transcript_meta("sess-old", Some("Newer AI title"), None).unwrap();
+        let (list, _) = s.list_conversations(&ConversationQuery::default()).unwrap();
+        assert_eq!(list[0].title, "Mine");
     }
 }
