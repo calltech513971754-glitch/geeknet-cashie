@@ -163,7 +163,7 @@ impl Store {
     /// stop_requested (the caller then stops the run); monitor-mode ones become monitor_only.
     pub fn guard_expire(&self, at: DateTime<Utc>) -> Result<Vec<(i64, String)>> {
         let ts = at.to_rfc3339();
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
         let mut st = tx.prepare("SELECT id, run_id, mode FROM guard_alerts WHERE state='pending' AND deadline_at <= ?1")?;
         let rows: Vec<(i64, String, String)> = st.query_map([&ts], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
         drop(st);

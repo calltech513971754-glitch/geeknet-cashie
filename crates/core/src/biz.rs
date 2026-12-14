@@ -557,7 +557,7 @@ impl Store {
             "blocked" if txt(note, 10).is_none() => return Err(StoreError::Invalid("blocked needs a reason".into())),
             _ => {}
         }
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
         match to {
             "in_progress" => {
                 tx.execute("UPDATE work_items SET actual_start=COALESCE(actual_start, ?2) WHERE id=?1", params![id, when])?;
@@ -1073,7 +1073,7 @@ impl Store {
             _ => {}
         }
         let be = if bank_effect == "deduct" { "deduct" } else { "none" };
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("UPDATE billing_decisions SET superseded=1 WHERE work_item_id=?1 AND superseded=0", [work_item_id])?;
         tx.execute(
             "INSERT INTO billing_decisions(work_item_id,decision,billed_minutes,waived_minutes,bank_effect,approver,reason,at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",

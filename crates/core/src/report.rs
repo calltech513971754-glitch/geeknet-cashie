@@ -383,7 +383,7 @@ impl Store {
         snap.number = number.clone();
         snap.version = version;
         let json = serde_json::to_string(&snap)?;
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
         for kind in ["summary", "full"] {
             tx.execute(
                 "INSERT INTO reports(number,version,kind,client_id,project_id,period_start,period_end,created_at,created_by,snapshot,html,note) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
