@@ -49,9 +49,27 @@ fn file_url(p: &Path) -> String {
 
 pub fn print_to_pdf(html: &Path, pdf: &Path) -> Result<(), String> {
     let browser = find_browser().ok_or("לא נמצא Microsoft Edge או Chrome להפקת PDF")?;
+    #[cfg(not(windows))]
+    {
+        let first = print_once(&browser, html, pdf, unsafe_is_root());
+        // Linux distributions that restrict unprivileged user namespaces (Ubuntu 24.04 AppArmor) make Chromium's own
+        // sandbox abort at start. The page is our own escaped report with no scripts, so one retry without the
+        // Chromium sandbox is acceptable there. Windows always keeps the sandbox.
+        match first {
+            Err(e) if !unsafe_is_root() && cfg!(target_os = "linux") => print_once(&browser, html, pdf, true).map_err(|e2| format!("{e}; {e2}")),
+            r => r,
+        }
+    }
+    #[cfg(windows)]
+    {
+        print_once(&browser, html, pdf, false)
+    }
+}
+
+fn print_once(browser: &Path, html: &Path, pdf: &Path, no_sandbox: bool) -> Result<(), String> {
     let profile = std::env::temp_dir().join(format!("geeknet-pdf-{}", uuid::Uuid::new_v4().simple()));
     let _ = std::fs::remove_file(pdf);
-    let mut cmd = Command::new(&browser);
+    let mut cmd = Command::new(browser);
     cmd.args([
         "--headless",
         "--disable-gpu",
@@ -67,8 +85,7 @@ pub fn print_to_pdf(html: &Path, pdf: &Path) -> Result<(), String> {
     .arg(file_url(html))
     .stdout(std::process::Stdio::null())
     .stderr(std::process::Stdio::null());
-    #[cfg(not(windows))]
-    if unsafe_is_root() {
+    if no_sandbox {
         cmd.arg("--no-sandbox");
     }
     #[cfg(windows)]
