@@ -265,13 +265,266 @@ const MIGRATIONS: &[&str] = &[
         email TEXT NOT NULL
     );
     "#,
+    // v7: business layer (master prompt 2026-12-14): subscriptions + per-subscription power policy,
+    // conversations with title provenance, clients/projects/work items with status history,
+    // time entries + hour bank ledger + billing decisions, exchange rates, loop-guard alerts, reports.
+    r#"
+    CREATE TABLE subscriptions (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        label TEXT NOT NULL,
+        account_email TEXT,
+        workspace TEXT,
+        plan_kind TEXT,
+        plan_source TEXT NOT NULL DEFAULT 'user',
+        connection_kind TEXT,
+        monthly_price TEXT,
+        price_currency TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE subscription_links (
+        subscription_id TEXT NOT NULL REFERENCES subscriptions(id),
+        match_kind TEXT NOT NULL CHECK (match_kind IN ('account_id','email','api_account','config_dir')),
+        match_value TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (match_kind, match_value)
+    );
+    CREATE TABLE subscription_power (
+        subscription_id TEXT PRIMARY KEY REFERENCES subscriptions(id),
+        power TEXT NOT NULL CHECK (power IN ('on','off')),
+        changed_at TEXT NOT NULL,
+        changed_by TEXT NOT NULL,
+        reason TEXT
+    );
+    CREATE TABLE power_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        subscription_id TEXT NOT NULL,
+        at TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        target TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        detail TEXT
+    );
+    ALTER TABLE managed_runs ADD COLUMN subscription_id TEXT;
+    ALTER TABLE managed_runs ADD COLUMN process_started_at TEXT;
+    ALTER TABLE managed_runs ADD COLUMN stop_reason TEXT;
+    ALTER TABLE managed_runs ADD COLUMN resume_hint TEXT;
+
+    CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        provider TEXT,
+        source_session_id TEXT NOT NULL,
+        tool TEXT,
+        channel TEXT,
+        manual_title TEXT,
+        source_title TEXT,
+        first_message_title TEXT,
+        project_id INTEGER,
+        work_item_id INTEGER,
+        open_url TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (provider, source_session_id)
+    );
+
+    CREATE TABLE clients (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'client' CHECK (kind IN ('client','internal')),
+        contact TEXT,
+        notes TEXT,
+        logo TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE biz_projects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER NOT NULL REFERENCES clients(id),
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('retainer','adhoc','internal')),
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE project_mappings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES biz_projects(id),
+        match_kind TEXT NOT NULL CHECK (match_kind IN ('folder','repo','launcher')),
+        match_value TEXT NOT NULL,
+        approved_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (match_kind, match_value)
+    );
+    CREATE TABLE work_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        project_id INTEGER NOT NULL REFERENCES biz_projects(id),
+        kind TEXT NOT NULL CHECK (kind IN ('development','change','addon','fix','maintenance','other')),
+        title TEXT NOT NULL,
+        request_text TEXT,
+        request_source TEXT,
+        received_at TEXT,
+        description TEXT,
+        acceptance TEXT,
+        outcome TEXT,
+        owner TEXT,
+        priority TEXT,
+        planned_hours TEXT,
+        budget_amount TEXT,
+        budget_currency TEXT,
+        planned_start TEXT,
+        actual_start TEXT,
+        due_date TEXT,
+        completed_at TEXT,
+        owner_approved_at TEXT,
+        delivered_at TEXT,
+        client_approved_at TEXT,
+        status TEXT NOT NULL DEFAULT 'new',
+        blockers TEXT,
+        blocker_owner TEXT,
+        next_action TEXT,
+        weight TEXT NOT NULL DEFAULT '1',
+        artifact_ref TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE work_item_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        work_item_id INTEGER NOT NULL REFERENCES work_items(id),
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        event TEXT NOT NULL,
+        from_status TEXT,
+        to_status TEXT,
+        note TEXT,
+        evidence TEXT
+    );
+    CREATE INDEX idx_wie_item ON work_item_events(work_item_id, at);
+    CREATE TABLE project_notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES biz_projects(id),
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('note','plan','blocker','decision','delivery','test','artifact')),
+        text TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE time_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES biz_projects(id),
+        work_item_id INTEGER REFERENCES work_items(id),
+        user_name TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('timer','manual','correction')),
+        started_at TEXT,
+        ended_at TEXT,
+        pause_started_at TEXT,
+        paused_secs INTEGER NOT NULL DEFAULT 0,
+        minutes INTEGER,
+        work_date TEXT NOT NULL,
+        description TEXT,
+        state TEXT NOT NULL CHECK (state IN ('running','paused','draft','approved','superseded','void')),
+        approved_at TEXT,
+        approved_by TEXT,
+        supersedes INTEGER REFERENCES time_entries(id),
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE bank_contracts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER NOT NULL REFERENCES clients(id),
+        project_id INTEGER REFERENCES biz_projects(id),
+        name TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT,
+        expiry_policy TEXT NOT NULL DEFAULT 'none' CHECK (expiry_policy IN ('none','rollover','expire')),
+        alert_percent INTEGER,
+        overage_policy TEXT NOT NULL DEFAULT 'track' CHECK (overage_policy IN ('track','bill','ask')),
+        hourly_rate TEXT,
+        rate_currency TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE bank_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        contract_id INTEGER NOT NULL REFERENCES bank_contracts(id),
+        kind TEXT NOT NULL CHECK (kind IN ('purchase','addition','deduction','overage','adjustment','expiry','rollover')),
+        minutes INTEGER NOT NULL,
+        time_entry_id INTEGER REFERENCES time_entries(id),
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        note TEXT
+    );
+    CREATE UNIQUE INDEX bank_once_per_entry ON bank_ledger(time_entry_id, kind) WHERE time_entry_id IS NOT NULL;
+    CREATE TABLE billing_decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        work_item_id INTEGER NOT NULL REFERENCES work_items(id),
+        decision TEXT NOT NULL CHECK (decision IN ('in_bank','overage_billed','overage_waived','partial','pending','not_billable')),
+        billed_minutes INTEGER NOT NULL DEFAULT 0,
+        waived_minutes INTEGER NOT NULL DEFAULT 0,
+        bank_effect TEXT NOT NULL DEFAULT 'none' CHECK (bank_effect IN ('none','deduct')),
+        approver TEXT NOT NULL,
+        reason TEXT,
+        at TEXT NOT NULL,
+        superseded INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE fx_rates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        base TEXT NOT NULL,
+        quote TEXT NOT NULL,
+        rate_date TEXT NOT NULL,
+        rate TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('boi','manual')),
+        fetched_at TEXT NOT NULL,
+        actor TEXT,
+        note TEXT,
+        UNIQUE (base, quote, rate_date, source)
+    );
+
+    CREATE TABLE guard_alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL,
+        subscription_id TEXT,
+        reason TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('enforce','monitor')),
+        created_at TEXT NOT NULL,
+        deadline_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending','continued','stop_requested','stopped','stop_failed','monitor_only','dismissed')),
+        decided_at TEXT,
+        decided_by TEXT,
+        continue_until TEXT,
+        outcome TEXT
+    );
+    CREATE UNIQUE INDEX guard_one_pending ON guard_alerts(run_id) WHERE state = 'pending';
+
+    CREATE TABLE reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        number TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('summary','full')),
+        client_id INTEGER NOT NULL REFERENCES clients(id),
+        project_id INTEGER REFERENCES biz_projects(id),
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        snapshot TEXT NOT NULL,
+        html TEXT NOT NULL,
+        pdf_path TEXT,
+        note TEXT,
+        UNIQUE (number, version, kind)
+    );
+    "#,
 ];
 
 pub struct Store {
     pub(crate) conn: Connection,
 }
 
-pub(crate) fn now() -> String {
+pub fn now() -> String {
     Utc::now().to_rfc3339()
 }
 
