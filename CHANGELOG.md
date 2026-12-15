@@ -2,6 +2,10 @@
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-14 — fixes from the owner's PC check (0.1.18 screenshots)
+### Added
+- Start with Windows (Settings → כללי ועצירה): one value in the current user's `Run` key, on by default on first run of an
+  installed build, starts hidden in the tray (`--autostart`), toggle to turn it off; reads Task Manager's on/off flag so the
+  switch shows the real state. Status: unit-tested; **not yet verified on the owner's PC**.
 ### Fixed (after checking 0.1.19 on the PC)
 - A first-prompt title never starts from a machine envelope (`<relay ...>`, `<system-reminder>`); the desktop app placeholder
   "Local session (from a project)" is not kept as a name; old rows are repaired; one tool name ("Claude Code").

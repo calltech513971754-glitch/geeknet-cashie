@@ -1,5 +1,6 @@
 //! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
 
+mod autostart;
 mod billing;
 mod biz_cmds;
 mod pdf;
@@ -768,6 +769,19 @@ fn set_session_names_enabled(state: State<AppState>, on: bool) -> CmdResult<()> 
     })
 }
 
+#[tauri::command]
+fn get_autostart() -> Option<bool> {
+    autostart::enabled()
+}
+
+#[tauri::command]
+fn set_autostart(state: State<AppState>, on: bool) -> CmdResult<()> {
+    autostart::set(on)?;
+    let store = state.live_store()?;
+    store.set_setting(autostart::SETTING_INIT, "1").map_err(err)?;
+    store.audit("user", "autostart", if on { "on" } else { "off" }, "ok", None).map_err(err)
+}
+
 /// OpenAI Codex CLI: same idea as Claude Code, in `~/.codex/config.toml` `[otel]`.
 #[tauri::command]
 fn codex_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
@@ -1283,6 +1297,27 @@ pub fn run() {
             // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
             biz_cmds::spawn_background(handle.clone());
             build_tray(app)?;
+
+            // Start with Windows: on by default the first time (installed builds only); the
+            // stored path is refreshed while it stays on. A Task Manager "off" is respected.
+            if cfg!(all(windows, not(debug_assertions))) {
+                if let Ok(store) = handle.state::<AppState>().live_store() {
+                    let first = store.get_setting(autostart::SETTING_INIT).ok().flatten().is_none();
+                    if first || autostart::enabled() == Some(true) {
+                        let r = autostart::set(true);
+                        if first {
+                            let _ = store.set_setting(autostart::SETTING_INIT, "1");
+                            let _ = store.audit("system", "autostart", "on (default)", if r.is_ok() { "ok" } else { "failed" }, r.err().as_deref());
+                        }
+                    }
+                }
+            }
+            // Launched by Windows at sign-in: stay in the tray, don't open the window.
+            if autostart::launched_at_login(&std::env::args().collect::<Vec<_>>()) {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.hide();
+                }
+            }
             Ok(())
         })
         .on_window_event(|w, e| {
@@ -1302,6 +1337,8 @@ pub fn run() {
             summary,
             plan_usage,
             get_session_names_enabled,
+            get_autostart,
+            set_autostart,
             set_session_names_enabled,
             list_requests,
             export_csv,

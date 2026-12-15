@@ -216,6 +216,6 @@ mod tests {
         assert!(clean_title("<relay from=\"coordinator\" session=\"session_01S8936Y3uKbLXez1").is_none());
         assert_eq!(clean_title("<b>Printer</b> setup").as_deref(), Some("Printer setup"));
         assert!(session_id_of(Path::new("/x/../a b.jsonl")).is_none());
-        assert!(session_id_of(Path::new("/x/7676fdbc-f936-4deb-b28b-493aee39ea74.jsonl")).is_some());
+        assert!(session_id_of(Path::new("/x/dddddddd-4444-4444-8444-dddddddddddd.jsonl")).is_some());
     }
 }

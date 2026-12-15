@@ -92,6 +92,8 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       };
       case "get_session_names_enabled": return sessionNames;
       case "set_session_names_enabled": sessionNames = Boolean(args.on); return null;
+      case "get_autostart": return true; // preview: the real state is read from the Windows registry
+      case "set_autostart": return null;
       case "list_requests": {
         const f = (args.filter ?? {}) as { provider?: string };
         return requests.filter((r) => !f.provider || r.provider === f.provider);
