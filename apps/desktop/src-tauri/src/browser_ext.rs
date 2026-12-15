@@ -140,13 +140,23 @@ pub fn native_host_main(origin: &str) -> i32 {
     while let Ok(Some(msg)) = geeknet_collector::native::read_frame(&mut input) {
         let port = collector_port().unwrap_or(geeknet_collector::DEFAULT_PORT);
         let reply = geeknet_collector::native::handle_message(&msg, token.as_deref(), &machine, port);
-        let result = if reply.get("ok").and_then(|v| v.as_bool()) == Some(true) { "ok".to_string() } else { reply.get("error").and_then(|e| e.as_str()).unwrap_or("error").to_string() };
+        let result = host_result(&reply);
         write_host_status(&result, msg.get("host").and_then(|h| h.as_str()));
         if geeknet_collector::native::write_frame(&mut output, &reply).is_err() {
             break;
         }
     }
     0
+}
+
+/// Short result for the status file. "ok" only when the collector stored something: a page that was
+/// open but whose model label was not found is answered `ok` by the host, yet nothing was counted, and
+/// the app must not show that as counted (seen on the owner's PC 2026-12-15: "נספר" with no rows).
+fn host_result(reply: &Value) -> String {
+    if reply.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        return reply.get("error").and_then(|e| e.as_str()).unwrap_or("error").to_string();
+    }
+    if reply.get("ingested").and_then(|v| v.as_bool()) == Some(true) { "ok".into() } else { "not_counted".into() }
 }
 
 fn host_status_path() -> Option<PathBuf> {
@@ -183,8 +193,13 @@ fn write_host_status(result: &str, host: Option<&str>) {
         if let Some(h) = host {
             v["last_host"] = json!(h);
         }
-        let n = v.get("messages").and_then(|n| n.as_i64()).unwrap_or(0);
-        v["messages"] = json!(n + 1);
+        let n = v.get("contacts").and_then(|n| n.as_i64()).unwrap_or(0);
+        v["contacts"] = json!(n + 1);
+        if result == "ok" {
+            let n = v.get("counted").and_then(|n| n.as_i64()).unwrap_or(0);
+            v["counted"] = json!(n + 1);
+            v["last_counted_at"] = json!(now);
+        }
     }
     let _ = std::fs::write(&p, serde_json::to_vec_pretty(&v).unwrap_or_default());
 }
@@ -261,6 +276,15 @@ pub fn status() -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn host_result_ok_only_when_stored() {
+        use serde_json::json;
+        assert_eq!(super::host_result(&json!({"ok": true, "ingested": true})), "ok");
+        assert_eq!(super::host_result(&json!({"ok": true, "ingested": false, "reason": "collection_failure_not_ingested"})), "not_counted");
+        assert_eq!(super::host_result(&json!({"ok": false, "error": "app_not_running"})), "app_not_running");
+        assert_eq!(super::host_result(&json!({})), "error");
+    }
+
     use super::*;
     use sha2::{Digest, Sha256};
 
