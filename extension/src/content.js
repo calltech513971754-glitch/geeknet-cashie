@@ -56,11 +56,21 @@
   document.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && isComposer(e.target) && hasText(e.target)) sent("enter");
   }, true);
+  // A send button counts only when a message box near it holds text: cookie banners, empty boxes and
+  // other forms on the page are not messages.
+  const composerNear = (b) => {
+    let n = b.parentElement;
+    for (let i = 0; n && n !== document.body && i < 8; i++, n = n.parentElement) {
+      const boxes = n.querySelectorAll("textarea, [contenteditable='true']");
+      if (boxes.length) return [...boxes].some(hasText);
+    }
+    return false;
+  };
   const sendSel = [...(sel.send || []), ...SEND_FALLBACK].join(",");
   document.addEventListener("click", (e) => {
     let b = null;
     try { b = e.target instanceof Element ? e.target.closest(sendSel) : null; } catch { b = null; }
-    if (b && !b.disabled && b.getAttribute("aria-disabled") !== "true") sent("button");
+    if (b && !b.disabled && b.getAttribute("aria-disabled") !== "true" && composerNear(b)) sent("button");
   }, true);
 
   // Stop: only clicks the site's own Stop button in THIS tab, and reports whether it existed.

@@ -1,7 +1,18 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased] - 2026-12-14 — fixes from the owner's PC check (0.1.18 screenshots)
+## [Unreleased] - 2026-12-15 — web counting (browser extension 0.2.2)
+### Fixed
+- The extension card said "נספר" (counted) when the browser only reported an open page whose model label was not found,
+  so nothing was stored (owner's PC 2026-12-15: 2 contacts from chatgpt.com, 0 web rows). The host now writes `ok` only when
+  the collector stored something, `not_counted` otherwise, and keeps `contacts` / `counted` / `last_counted_at` apart.
+- Send-button detection checked on the live sites (signed out, 2026-12-15): ChatGPT's new composer button
+  (`data-composer-submit`, label switches to "Stop generating"), Gemini in Hebrew ("שליחת הודעה" was never matched, so
+  clicks on send were missed), Grok ("Send").
+- False counts: the generic `button[type='submit']` also matched grok.com's cookie-banner buttons. Removed; a click counts
+  only when a message box next to the button holds text.
+
+## [0.1.21] - 2026-12-14 — fixes from the owner's PC check (0.1.18 screenshots)
 ### Fixed (after checking 0.1.19 on the PC)
 - A first-prompt title never starts from a machine envelope (`<relay ...>`, `<system-reminder>`); the desktop app placeholder
   "Local session (from a project)" is not kept as a name; old rows are repaired; one tool name ("Claude Code").

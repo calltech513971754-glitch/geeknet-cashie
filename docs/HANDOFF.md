@@ -1,3 +1,15 @@
+# Handoff — 2026-12-15 (web counting, branch `claude/web-counting-fixes`)
+
+Owner's PC, read-only check of `%APPDATA%\net.geeknet.cashier\cashier.sqlite` (0.1.21 installed):
+- Claude Code CLI: 457 requests with tokens (Opus/Sonnet/Haiku 5.5), last 2026-12-14 15:10 UTC; plan windows: 38 snapshots.
+- Grok Build desktop: 2 requests, tokens unknown (the app stores 0). Grok Bot desktop 1.11.1 installed but signed out, no usage.
+- Web (extension): native host contacted twice from chatgpt.com, result "ok", but **0 web rows**: page reports with no model
+  label are answered ok/not ingested. Fixed here (status honesty + send selectors + no cookie-banner counts).
+- Codex, Gemini CLI, Grok CLI, API gateway: no data (no requests in the DB).
+Live selector check (built-in browser, signed out): send buttons OK on ChatGPT, Gemini (he), Grok; model label found only on
+Gemini. Signed-in pages and claude.ai still unverified.
+Next: owner reloads the extension (0.2.2) after the update, sends one message on each site, checks Settings → חיבור כלים.
+
 # Handoff — 2026-12-14 (business layer, schema v7)
 
 Branch `claude/project-thread-zvtotw` (from `main` 5c046b1 = 0.1.16). Owner gave standing approval for merges/releases.

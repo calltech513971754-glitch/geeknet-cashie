@@ -31,14 +31,14 @@ function ExtState({ ext }: { ext: BrowserExtStatus | null }) {
   const missing = ext.profiles.filter((p) => !p.loaded && !/^(System Profile|Guest Profile)$/.test(p.profile));
   const name = (p: BrowserExtStatus["profiles"][number]) => `${p.browser} ${p.name ?? p.profile}`;
   const r = ext.host?.last_result;
-  const resultText: Record<string, string> = { ok: "נספר", app_not_running: "האפליקציה לא רצה", app_token_unavailable: "אסימון האפליקציה לא זמין" };
+  const resultText: Record<string, string> = { ok: "נספר", not_counted: "הדף פתוח, אבל לא נספרה הודעה (שם המודל לא נמצא בדף; הודעה שנשלחת כן נספרת)", app_not_running: "האפליקציה לא רצה", app_token_unavailable: "אסימון האפליקציה לא זמין" };
   const step = (ok: boolean | null, text: string) => <li className={ok ? "ok" : ok === false ? "bad" : ""}>{ok ? "✓" : ok === false ? "✗" : "•"} {text}</li>;
   if (!ext.files_present) return <div>לא הותקן. לחץ "התקן", ואז טען את התיקייה בדפדפן.</div>;
   return (
     <ul className="ext-steps" data-testid="ext-steps">
       {step(ext.registered.length > 0 || ext.installed, ext.registered.length ? `רשום ל־${ext.registered.join(" ו־")}` : ext.installed ? "קבצים ורישום קיימים" : "לא רשום בדפדפן: לחץ התקן מחדש")}
       {step(loaded.length > 0 ? true : ext.profiles.length ? false : null, loaded.length ? `טעון ב: ${loaded.map(name).join(", ")}${missing.length ? ` · לא טעון ב: ${missing.map(name).join(", ")}` : ""}` : ext.profiles.length ? "לא טעון באף פרופיל דפדפן" : "לא נמצאו פרופילים של Chrome או Edge")}
-      {step(ext.host?.last_contact_at ? (r == null || r === "ok") : false, ext.host?.last_contact_at ? `קשר אחרון מהדפדפן: ${when(ext.host.last_contact_at)}${r ? ` · ${resultText[r] ?? r}` : ""}${ext.host.last_host ? ` (${ext.host.last_host})` : ""}` : "הדפדפן עוד לא פנה לאפליקציה: טען את התוסף בפרופיל שבו אתה גולש ורענן (F5) את לשונית האתר")}
+      {step(ext.host?.last_contact_at ? (r == null || r === "ok" ? true : r === "not_counted" ? null : false) : false, ext.host?.last_contact_at ? `קשר אחרון מהדפדפן: ${when(ext.host.last_contact_at)}${r ? ` · ${resultText[r] ?? r}` : ""}${ext.host.last_host ? ` (${ext.host.last_host})` : ""}${ext.host.last_counted_at ? ` · נספר לאחרונה: ${when(ext.host.last_counted_at)}` : ""}` : "הדפדפן עוד לא פנה לאפליקציה: טען את התוסף בפרופיל שבו אתה גולש ורענן (F5) את לשונית האתר")}
     </ul>
   );
 }
