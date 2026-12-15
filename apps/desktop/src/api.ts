@@ -27,7 +27,7 @@ export async function onDataChanged(cb: () => void): Promise<() => void> {
 
 export type BrowserExtStatus = {
   folder: string | null; files_present: boolean; installed: boolean; registered: string[]; extension_id: string;
-  host: { last_contact_at?: string; last_message_at?: string; last_result?: string; last_host?: string; messages?: number } | null;
+  host: { last_contact_at?: string; last_message_at?: string; last_result?: string; last_host?: string; messages?: number; contacts?: number; counted?: number; last_counted_at?: string } | null;
   profiles: { browser: string; profile: string; name: string | null; loaded: boolean; disabled: boolean; path: string | null }[];
 };
 

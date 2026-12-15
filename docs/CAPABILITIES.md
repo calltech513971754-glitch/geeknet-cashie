@@ -28,7 +28,8 @@ Other:
 - Browser extension (v0.2.1, Windows Chrome/Edge): shipped inside the app; Settings → חיבור כלים → "אתרי AI בדפדפן" writes it to
   `%LOCALAPPDATA%\GeekNet_Cashier\browser-extension`, registers the app exe as native messaging host (HKCU only, fixed extension ID from
   the manifest `key`). The user loads the folder once (Developer mode → Load unpacked). Counts each sent message (Enter / send button),
-  never the text. Not covered: Gemini in Chrome's side panel, desktop and phone apps.
+  never the text. 0.2.2 (2026-12-15): send buttons checked live signed-out on ChatGPT, Gemini (Hebrew UI) and Grok; a click
+  counts only with text in the message box next to it; the host status says "not counted" when nothing was stored. Not covered: Gemini in Chrome's side panel, desktop and phone apps.
 - Subscription windows (v0.1.4): Claude Code passes `rate_limits.five_hour/seven_day` (`used_percentage`, `resets_at`) and
   `session_name` to its status line command. Our status line script relays that JSON to the loopback collector; only the plan
   windows, conversation name, model id and version are kept. Several subscriptions are told apart by the `user.account_uuid` /

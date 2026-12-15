@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GeekNet_Cashier Monitor",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Counts the messages you send on approved AI sites (and the model name shown) for the local GeekNet_Cashier app. No cookies, no prompts, no page content.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0L9b9JsLTc0zMUOvPjx/SElpcTdvAwg06JFE+hGancbFFc1SR55Xm/ouyoONQGPUmh6bS3ETYU4brCVsBkXsBE826671rk1SF9HUJwJMCzMD37DzTpKQPmda6ZuS7WbGGhAdpGpS/E6ygySOhD1YURJoRD4Mkba/urAf+CXIDxNgkLzwTpDBs3MiQJA2GJaFistpjeYYYmHT8tSJuoIM056ih3h8sKAWMkGE1fU4nZ/RQSBbhUi2YEjFrvE6Lq3jX4BwQd3U7S6nJptC6VJTFaSzvx6Z+V3Fr90BXuwr1xJ8oe97E0oJjlyyr2iDv1NvvVSoDWAIuWfY9IsLssgJdwIDAQAB",
   "permissions": [
