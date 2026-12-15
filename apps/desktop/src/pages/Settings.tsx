@@ -57,6 +57,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [days, setDays] = useState("180");
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [names, setNames] = useState<boolean | null>(null);
+  const [autostart, setAutostart] = useState<boolean | null | undefined>(undefined);
   const [ext, setExt] = useState<BrowserExtStatus | null>(null);
   const extFolder = ext?.folder && ext.files_present ? ext.folder : null;
   const loadExt = () => api.browserExtensionStatus().then(setExt).catch(() => setExt(null));
@@ -75,6 +76,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
     api.toolStatus().then(setTools).catch(() => setTools([]));
     loadExt();
     api.getSessionNames().then(setNames).catch(() => setNames(null));
+    api.getAutostart().then(setAutostart).catch(() => setAutostart(null));
     biz.getTitlesFromContent().then(setFromContent).catch(() => setFromContent(null));
   }, [info]);
 
@@ -87,6 +89,13 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
         ))}
       </div>
       {msg && <div className="banner demo" role="status">{msg}</div>}
+      {tab === "general" && <Card title="הפעלה עם Windows">
+        <label className="row" style={{ gap: 8 }}>
+          <input type="checkbox" data-testid="autostart" checked={autostart ?? false} disabled={info?.preview || autostart == null} onChange={(e) => { const on = e.target.checked; run(async () => { await api.setAutostart(on); setAutostart(await api.getAutostart()); }, () => on ? "GeekNet_Cashier יופעל אוטומטית כשנכנסים ל־Windows" : "ההפעלה האוטומטית בוטלה"); }} />
+          הפעל את GeekNet_Cashier אוטומטית כשנכנסים ל־Windows
+        </label>
+        <p className="hint">{autostart === null ? "לא זמין במערכת הפעלה זו (Windows בלבד)." : "נפתח ממוזער לאזור ההודעות (ליד השעון), כך שהמעקב פועל מיד. אפשר לכבות כאן בכל רגע, או ב־Windows: מנהל המשימות ← אפליקציות הפעלה."}</p>
+      </Card>}
       {tab === "general" && <Card title="מצב נתונים">
         <div className="row">
           <button className={`btn ${info?.demo ? "" : "primary"}`} disabled={info?.preview || !info?.demo} onClick={() => run(() => api.setDemoMode(false), () => "עברת לנתונים אמיתיים")}>נתונים אמיתיים</button>
