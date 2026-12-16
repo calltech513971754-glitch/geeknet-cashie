@@ -1,4 +1,4 @@
-export type ProviderId = "anthropic" | "openai" | "google" | "xai";
+export type ProviderId = "anthropic" | "openai" | "xai";
 
 export interface Usage {
   input_total: number | null;

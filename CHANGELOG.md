@@ -1,13 +1,14 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
-## [Unreleased] - 2026-12-16 — Gemini desktop app (owner's screenshots)
+## [Unreleased] - 2026-12-16 — Gemini removed (owner's request)
+### Removed
+- Everything Gemini in the app: the provider tab, Home card, mini panel row, Settings (Gemini CLI card, gateway line), connection
+  check card, Accounts/subscriptions/charts/agents provider choice, guide and capability rows. Google data is no longer recorded
+  (`REMOVED_PROVIDERS` in the store) and old Google rows are hidden; they stay in the database untouched. The browser extension
+  (0.2.2) no longer runs on gemini.google.com and the native host refuses it.
 ### Fixed
-- Opening an AI site in Chrome (extension "page seen") is no longer counted as a request: it showed as "1 counted today" and a
-  live-activity row with no usage. Only a sent message counts. The extension still shows as working.
-- Google's native Gemini desktop app (Electron, 1.27.4) is detected as installed and explained as not measurable: it runs its
-  own Chromium (the extension cannot see it), keeps no local usage or message record, and has no documented telemetry.
-  Checked read-only on the owner's PC. The Gemini/Grok quota panel says there is no official quota source.
+- Opening an AI site in Chrome (extension "page seen") is no longer counted as a request; only a sent message counts.
 
 ## [Unreleased] - 2026-12-14 — fixes from the owner's PC check (0.1.18 screenshots)
 ### Fixed (after checking 0.1.19 on the PC)

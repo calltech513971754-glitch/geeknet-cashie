@@ -533,10 +533,16 @@ fn dec_opt(s: Option<String>) -> Option<Decimal> {
     s.and_then(|v| Decimal::from_str(&v).ok())
 }
 
+/// Providers the owner asked to remove from the app (2026-12-16: Gemini). Their data is neither
+/// recorded nor shown; rows stored before that stay in the database untouched.
+pub const REMOVED_PROVIDERS: &[&str] = &["google"];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "request_id", rename_all = "snake_case")]
 pub enum IngestOutcome {
     Duplicate,
+    /// From a provider the owner removed from the app (Gemini, 2026-12-16): not stored.
+    Ignored,
     New(String),
     Merged(String),
 }
@@ -920,6 +926,9 @@ impl Store {
         if obs.source.is_empty() || obs.source_event_id.is_empty() {
             return Err(StoreError::Invalid("source and source_event_id are required".into()));
         }
+        if obs.provider.as_deref().is_some_and(|p| REMOVED_PROVIDERS.contains(&p)) {
+            return Ok(IngestOutcome::Ignored);
+        }
         let catalog = self.price_catalog()?;
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let dup: Option<i64> = tx
@@ -1052,7 +1061,7 @@ impl Store {
         };
         let rid = match &outcome {
             IngestOutcome::New(i) | IngestOutcome::Merged(i) => i.clone(),
-            IngestOutcome::Duplicate => unreachable!(),
+            IngestOutcome::Duplicate | IngestOutcome::Ignored => unreachable!(),
         };
         // A request without its own project inherits the project its session was started in.
         tx.execute(
@@ -1181,7 +1190,7 @@ impl Store {
                                 FROM conversations c WHERE c.source_session_id = requests.session_id AND c.provider IS requests.provider),
                              (SELECT NULLIF(trim(session_name),'') FROM session_meta m WHERE m.session_id = requests.session_id)),
                     (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id)
-               FROM requests WHERE status IS NOT 'observed'",
+               FROM requests WHERE status IS NOT 'observed' AND provider IS NOT 'google'",
         );
         let mut args: Vec<String> = vec![];
         let mut push = |cond: &str, v: &Option<String>| {
@@ -1238,7 +1247,7 @@ impl Store {
     /// Dashboard summary. Reading it never creates or counts anything.
     pub fn summary(&self, since: &str) -> Result<Summary> {
         let mut by: std::collections::BTreeMap<String, ProviderSummary> = Default::default();
-        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1 AND status IS NOT 'observed'")?;
+        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1 AND status IS NOT 'observed' AND provider IS NOT 'google'")?;
         let mut total = Summary { since: since.into(), ..Default::default() };
         let mut cost_sum: Option<Decimal> = None;
         let mut tok_sum: Option<i64> = None;
@@ -1849,7 +1858,7 @@ mod page_view_tests {
     fn page_view_is_not_counted_as_request() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = Store::open(&dir.path().join("c.sqlite")).unwrap();
-        let base = Observation { provider: Some("google".into()), channel: Some("browser".into()), destination_host: Some("gemini.google.com".into()), ..Default::default() };
+        let base = Observation { provider: Some("xai".into()), channel: Some("browser".into()), destination_host: Some("grok.com".into()), ..Default::default() };
         s.ingest(&Observation { source: "chrome_ext".into(), source_event_id: "page1".into(), status: Some("observed".into()), ..base.clone() }).unwrap();
         assert_eq!(s.summary("2000").unwrap().requests, 0);
         assert!(s.list_requests(&Filter::default()).unwrap().is_empty());
@@ -1858,5 +1867,16 @@ mod page_view_tests {
         assert_eq!(s.list_requests(&Filter::default()).unwrap().len(), 1);
         // the extension still shows as working (its observations are kept)
         assert!(s.source_activity().unwrap().iter().any(|(src, n, _)| src == "chrome_ext" && *n == 1));
+    }
+
+    /// Gemini was removed from the app at the owner's request: nothing is stored or shown.
+    #[test]
+    fn removed_provider_is_not_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("c.sqlite")).unwrap();
+        let o = Observation { source: "chrome_ext_message".into(), source_event_id: "msg:gemini01".into(), provider: Some("google".into()), status: Some("ok".into()), ..Default::default() };
+        assert_eq!(s.ingest(&o).unwrap(), IngestOutcome::Ignored);
+        assert_eq!(s.summary("2000").unwrap().requests, 0);
+        assert!(s.source_activity().unwrap().is_empty());
     }
 }

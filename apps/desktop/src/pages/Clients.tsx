@@ -107,7 +107,7 @@ function ClientsTab({ ov, say, pick }: { ov: BizOverview; say: (m: string) => vo
           </div>
           <Pager page={paged.page} pages={paged.pages} label={`עמוד ${paged.page + 1} מתוך ${paged.pages}`} onPage={paged.setPage} />
         </Card>
-        <Card className="fit-card" title="תיקיות שלא שויכו לפרויקט" extra={<More iconOnly title="שיוך תיקייה לפרויקט"><p>פעילות של Claude Code, Codex ו־Gemini CLI מגיעה עם שם התיקייה שבה עבדו. שיוך תיקייה לפרויקט מחבר אליו את כל הפעילות שלה, כולל העבר. תיקייה אחת שייכת לפרויקט אחד בלבד.</p></More>}>
+        <Card className="fit-card" title="תיקיות שלא שויכו לפרויקט" extra={<More iconOnly title="שיוך תיקייה לפרויקט"><p>פעילות של Claude Code ו־Codex מגיעה עם שם התיקייה שבה עבדו. שיוך תיקייה לפרויקט מחבר אליו את כל הפעילות שלה, כולל העבר. תיקייה אחת שייכת לפרויקט אחד בלבד.</p></More>}>
           <div className="fit" ref={folders.ref}>
             {ov.unmapped_folders.length === 0 && <Empty>כל התיקיות שנצפו משויכות.</Empty>}
             {folders.slice.map(([f, n]) => (

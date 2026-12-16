@@ -30,7 +30,7 @@ pub fn write_frame(w: &mut impl Write, v: &Value) -> std::io::Result<()> {
     w.flush()
 }
 
-const ALLOWED_HOSTS: &[(&str, &str)] = &[("chatgpt.com", "openai"), ("claude.ai", "anthropic"), ("gemini.google.com", "google"), ("grok.com", "xai")];
+const ALLOWED_HOSTS: &[(&str, &str)] = &[("chatgpt.com", "openai"), ("claude.ai", "anthropic"), ("grok.com", "xai")];
 
 /// Validate an extension message and turn it into an observation. Host/provider pairs are
 /// re-checked here: the extension cannot claim an unapproved site.
@@ -153,9 +153,8 @@ mod tests {
         assert_eq!(o.model_displayed.as_deref(), Some("Grok 4"));
         assert_eq!(o.usage.total(), None, "tokens unknown, not 0");
         assert_eq!(o.event_time.as_deref(), Some("2026-12-13T06:30:00Z"));
-        let g = to_observation(&json!({"kind": "browser_message", "id": "abcdef12-3456", "host": "gemini.google.com"}), "pc").unwrap().unwrap();
-        assert_eq!(g.provider.as_deref(), Some("google"));
-        assert!(g.model_displayed.is_none());
+        // Gemini was removed from the app (owner, 2026-12-16): its site is no longer accepted
+        assert_eq!(to_observation(&json!({"kind": "browser_message", "id": "abcdef12-3456", "host": "gemini.google.com"}), "pc").unwrap_err(), "host not allowed");
         assert_eq!(to_observation(&json!({"kind": "browser_message", "id": "abcdef12", "host": "evil.com"}), "pc").unwrap_err(), "host not allowed");
         assert_eq!(to_observation(&json!({"kind": "browser_message", "id": "x;drop", "host": "grok.com"}), "pc").unwrap_err(), "bad id");
         assert_eq!(to_observation(&json!({"kind": "browser_message", "host": "grok.com"}), "pc").unwrap_err(), "missing id");
