@@ -1181,7 +1181,7 @@ impl Store {
                                 FROM conversations c WHERE c.source_session_id = requests.session_id AND c.provider IS requests.provider),
                              (SELECT NULLIF(trim(session_name),'') FROM session_meta m WHERE m.session_id = requests.session_id)),
                     (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id)
-               FROM requests WHERE 1=1",
+               FROM requests WHERE status IS NOT 'observed'",
         );
         let mut args: Vec<String> = vec![];
         let mut push = |cond: &str, v: &Option<String>| {
@@ -1238,7 +1238,7 @@ impl Store {
     /// Dashboard summary. Reading it never creates or counts anything.
     pub fn summary(&self, since: &str) -> Result<Summary> {
         let mut by: std::collections::BTreeMap<String, ProviderSummary> = Default::default();
-        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1")?;
+        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1 AND status IS NOT 'observed'")?;
         let mut total = Summary { since: since.into(), ..Default::default() };
         let mut cost_sum: Option<Decimal> = None;
         let mut tok_sum: Option<i64> = None;
@@ -1835,5 +1835,28 @@ mod upgrade_tests {
             }
             assert_eq!(Store::open(&path).unwrap().schema_version().unwrap() as usize, MIGRATIONS.len());
         }
+    }
+}
+
+#[cfg(test)]
+mod page_view_tests {
+    use super::*;
+    use crate::model::Observation;
+
+    /// Opening an AI site (extension "page seen", status "observed") is not a request: it must not
+    /// show as "1 counted today" or as a live-activity row. A sent message still counts.
+    #[test]
+    fn page_view_is_not_counted_as_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("c.sqlite")).unwrap();
+        let base = Observation { provider: Some("google".into()), channel: Some("browser".into()), destination_host: Some("gemini.google.com".into()), ..Default::default() };
+        s.ingest(&Observation { source: "chrome_ext".into(), source_event_id: "page1".into(), status: Some("observed".into()), ..base.clone() }).unwrap();
+        assert_eq!(s.summary("2000").unwrap().requests, 0);
+        assert!(s.list_requests(&Filter::default()).unwrap().is_empty());
+        s.ingest(&Observation { source: "chrome_ext_message".into(), source_event_id: "msg:abcdefgh".into(), status: Some("ok".into()), is_final: true, ..base }).unwrap();
+        assert_eq!(s.summary("2000").unwrap().requests, 1);
+        assert_eq!(s.list_requests(&Filter::default()).unwrap().len(), 1);
+        // the extension still shows as working (its observations are kept)
+        assert!(s.source_activity().unwrap().iter().any(|(src, n, _)| src == "chrome_ext" && *n == 1));
     }
 }

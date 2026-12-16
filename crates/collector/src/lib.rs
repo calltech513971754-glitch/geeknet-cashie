@@ -10,6 +10,7 @@ pub mod claude_settings;
 pub mod claude_transcripts;
 pub mod codex_logs;
 pub mod codex_settings;
+pub mod gemini_desktop;
 pub mod gemini_settings;
 pub mod grok_desktop;
 pub mod grok_settings;

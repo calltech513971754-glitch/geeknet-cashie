@@ -31,7 +31,7 @@ export type BrowserExtStatus = {
   profiles: { browser: string; profile: string; name: string | null; loaded: boolean; disabled: boolean; path: string | null }[];
 };
 
-export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected"; observations: number; last_at: string | null };
+export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "gemini_app" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected" | "unsupported"; observations: number; last_at: string | null };
 
 /** Result of the Claude Code `/usage` check that brings the weekly percent per model. */
 export type ClaudeUsageState = { state: "never" | "busy" | "ok" | "login_needed" | "not_found" | "no_report" | "charged" | "error"; at?: string; detail?: string; auto?: boolean; windows?: number };

@@ -202,7 +202,9 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
       <div className="fit" ref={box}>
         {list.length === 0 ? (
           <Empty>
-            עדיין לא התקבל נתון מכסה. ב־Claude הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code, וב־Codex אחרי הבקשה הראשונה.
+            {provider === "google" || provider === "xai"
+              ? `ל־${provider === "google" ? "Gemini" : "Grok"} אין מקור רשמי למכסת מנוי (לא באתר, לא באפליקציה למחשב), ולכן אי אפשר להציג כמה נשאר.`
+              : "עדיין לא התקבל נתון מכסה. ב־Claude הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code, וב־Codex אחרי הבקשה הראשונה."}
           </Empty>
         ) : (
           <div className={`plans ${compact ? "compact" : ""}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>

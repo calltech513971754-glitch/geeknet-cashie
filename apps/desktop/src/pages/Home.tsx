@@ -189,13 +189,15 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
           const counted = web && relevant.some((x) => x.state === "counted");
           const silent = web && !counted && relevant.some((x) => x.state === "waiting");
           const linked = counted;
-          const hint = n > 0 ? "" : counted ? `${providerName[p]} נספר בעבר, אבל היום עוד לא נספרה הודעה` : silent ? "תוסף הדפדפן הותקן אבל עוד לא שלח אף נתון. כנראה שלא נטען בפרופיל הדפדפן שבו אתה גולש: הגדרות ← חיבור כלים ← אתרי AI בדפדפן" : web ? `באתר של ${providerName[p]} הספק לא מדווח טוקנים. לספירת הודעות: הגדרות ← חיבור כלים ← אתרי AI בדפדפן` : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
+          // Google's Gemini desktop app keeps no usage record and reports nothing (checked on a real install)
+          const geminiApp = p === "google" && tools.some((x) => x.tool === "gemini_app" && x.state === "unsupported");
+          const hint = n > 0 ? "" : geminiApp ? "אפליקציית Gemini למחשב לא שומרת ולא מדווחת שימוש, ולכן אי אפשר לספור בה הודעות או טוקנים. נספרות רק הודעות שנשלחות באתר gemini.google.com בכרום עם התוסף" : counted ? `${providerName[p]} נספר בעבר, אבל היום עוד לא נספרה הודעה` : silent ? "תוסף הדפדפן הותקן אבל עוד לא שלח אף נתון. כנראה שלא נטען בפרופיל הדפדפן שבו אתה גולש: הגדרות ← חיבור כלים ← אתרי AI בדפדפן" : web ? `באתר של ${providerName[p]} הספק לא מדווח טוקנים. לספירת הודעות: הגדרות ← חיבור כלים ← אתרי AI בדפדפן` : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
           return (
             <button key={p} className="card provider" onClick={() => go(n > 0 ? "accounts" : "settings")} title={hint || "לחשבונות"}>
               <ProviderGlyph p={p} size={22} />
               <span className="provider-text">
                 <strong>{providerName[p]}</strong>
-                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : linked ? "נספר בעבר, היום עוד לא" : silent ? "התוסף עוד לא שלח נתונים" : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
+                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : geminiApp ? "האפליקציה למחשב לא ניתנת למדידה" : linked ? "נספר בעבר, היום עוד לא" : silent ? "התוסף עוד לא שלח נתונים" : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
               </span>
               <span className={`dot-state ${n > 0 ? "ok" : keyOk || linked ? "warn" : ""}`} aria-hidden />
               <strong className="ltr">{n > 0 ? money(ps?.cost_known ?? null) : ""}</strong>

@@ -44,6 +44,8 @@ export const capabilities: CapRow[] = [
     note: "דרך ה־gateway: generateContent ו־streamGenerateContent; usageMetadata האחרון נלקח (מצטבר, לא מסוכם). נבדק מול נתוני דוגמה בלבד." },
   { provider: "google", channel: "Gemini (דפדפן)", measure: "fixture", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "planned", hardBudget: "unsupported",
     note: "תוסף Chrome בעמודים מאושרים בלבד." },
+  { provider: "google", channel: "Gemini (אפליקציה למחשב)", measure: "unsupported", actualModel: "unsupported", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
+    note: "נבדק על המחשב של בעל העסק (16.12.2026, Gemini 1.27.4): אפליקציית Electron עם Chromium משלה, כך שתוסף Chrome לא רץ בה; אין בה קובץ שימוש או הודעות מקומי ואין טלמטריה מתועדת. האפליקציה רק מזהה שהיא מותקנת ומסבירה למה לא נספר כלום. פתיחת עמוד באתר בלי לשלוח הודעה לא נספרת כבקשה." },
   { provider: "xai", channel: "API", measure: "fixture", actualModel: "fixture", billing: "unverified", subscription: "unsupported", history: "planned", destination: "fixture", stop: "planned", hardBudget: "fixture",
     note: "דרך ה־gateway (base_url של הלקוח): Chat ו־Responses בפורמט OpenAI; reasoning נפרד מ־completion. נבדק מול נתוני דוגמה בלבד." },
   { provider: "xai", channel: "Grok Build (תוכנה)", measure: "tested", actualModel: "tested", billing: "unsupported", subscription: "unsupported", history: "unverified", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",

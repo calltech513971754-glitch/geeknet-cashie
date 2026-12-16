@@ -13,7 +13,7 @@ mod demo;
 mod env_probe;
 mod providers;
 
-use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings, grok_desktop, grok_settings};
+use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_desktop, gemini_settings, grok_desktop, grok_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -1007,6 +1007,8 @@ fn tool_status(state: State<AppState>) -> CmdResult<Value> {
         entry("claude_code", claude_ok, &["claude_code_otel"]),
         entry("codex", codex_ok, &[codex_logs::SOURCE, "codex_otel"]),
         entry("gemini_cli", gemini_ok, &["gemini_cli_otel"]),
+        // installed but never measurable: no local record, no telemetry (see gemini_desktop.rs)
+        json!({"tool": "gemini_app", "state": if gemini_desktop::present() { "unsupported" } else { "not_connected" }, "observations": 0, "last_at": null}),
         entry("gateway", state.gateway.lock().map_err(err)?.running, &["gateway"]),
         entry("browser", browser_ext::installed(), &["chrome_ext", "chrome_ext_message"]),
     ]))
@@ -1033,7 +1035,7 @@ fn provider_diagnostics(state: State<AppState>) -> CmdResult<Value> {
         "collector_running": c.running,
         "anthropic": { "web": web("anthropic"), "otel": get("anthropic", "claude_code_otel") },
         "openai": { "web": web("openai"), "codex_files": get("openai", codex_logs::SOURCE), "otel": get("openai", "codex_otel") },
-        "google": { "web": web("google"), "cli_configured": gemini_cfg, "otel": get("google", "gemini_cli_otel") },
+        "google": { "web": web("google"), "desktop_app_present": gemini_desktop::present(), "cli_configured": gemini_cfg, "otel": get("google", "gemini_cli_otel") },
         "xai": { "web": web("xai"), "desktop_present": grok_desktop::present(), "desktop": get("xai", grok_desktop::SOURCE), "cli_configured": grok_cli_cfg, "otel": get("xai", "grok_build_otel") },
     }))
 }
