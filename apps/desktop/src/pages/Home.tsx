@@ -267,7 +267,7 @@ function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; group
     try {
       if (conv.trim() !== (r.session_name ?? "")) await api.renameSession(r.provider, key, conv.trim() || null);
       if (r.project && proj.trim() !== (r.project_label ?? "")) await api.setProjectAlias(r.project, proj.trim() || null);
-      if (into === "split") for (const k of merged) await api.linkConversation(r.provider, k, null);
+      if (into === "split") for (const k of new Set(g.rows.map(convKey))) await api.linkConversation(r.provider, k, null);
       else if (into) {
         const target = groups.find((x) => x.key === into);
         if (target) for (const k of [key, ...merged]) await api.linkConversation(r.provider, k, target.rows[0].group_key ?? convKey(headRow(target)));
