@@ -25,6 +25,7 @@ function Accounts({ list, now }: { list: PlanAccountUsage[]; now: number }) {
         {list.map((a) => (
           <div key={a.account_id ?? "?"} className="mini-account" data-testid="mini-account">
             <div className="mini-name ltr">{accountTitle(a)}</div>
+            {a.windows.length === 0 && <div className="hint">מכסה: לא ידוע{a.requests_7d ? ` · 7 ימים: ${tokens(a.tokens_7d ?? 0)} טוקנים` : ""}</div>}
             {a.windows.map((w) => (
               <div key={w.window} className="mini-row">
                 <span>{windowLabel(w.window, true)}</span>

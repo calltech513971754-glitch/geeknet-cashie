@@ -301,7 +301,19 @@ pub struct PlanAccountUsage {
     pub windows: Vec<PlanWindow>,
     /// Where the numbers come from (shown in the UI).
     pub source: String,
+    /// What this app itself counted for the account in the last 7 days (input + output of requests
+    /// with both known). Our own count, never a quota.
+    #[serde(default)]
+    pub tokens_7d: i64,
+    #[serde(default)]
+    pub requests_7d: i64,
+    #[serde(default)]
+    pub requests_without_tokens_7d: i64,
 }
+
+/// Accounts with usage but no quota report are still listed (one card per Claude account) when
+/// seen within this many days.
+const SEEN_ACCOUNT_DAYS: i64 = 30;
 
 impl Store {
     /// Save one status line report. Returns true when something new was stored (UI refresh).
@@ -428,7 +440,9 @@ impl Store {
             }
         }
 
+        let week_start = (at - Duration::days(7)).to_rfc3339();
         let mut out = vec![];
+        let mut listed: Vec<(String, String)> = vec![];
         for ((provider, account), wins) in groups {
             let sess = sessions.remove(&(provider.clone(), account.clone())).unwrap_or_default();
             let mut windows: Vec<PlanWindow> = vec![];
@@ -481,6 +495,10 @@ impl Store {
                 let args: Vec<&str> = if sess.is_empty() { vec![""] } else { sess.iter().map(String::as_str).collect() };
                 st.query_row(rusqlite::params_from_iter(args), |r| r.get(0)).optional()?
             };
+            let (t7, n7, m7) = self.tokens_since(account.as_deref(), &sess, &week_start)?;
+            if let Some(a) = &account {
+                listed.push((provider.clone(), a.clone()));
+            }
             out.push(PlanAccountUsage {
                 provider,
                 account_id: account,
@@ -490,6 +508,49 @@ impl Store {
                 last_session_name: last_name,
                 windows,
                 source: sources.join(","),
+                tokens_7d: t7,
+                requests_7d: n7,
+                requests_without_tokens_7d: m7,
+            });
+        }
+
+        // Claude accounts that sent requests (telemetry/transcripts carry the account) but never
+        // reported a quota: show them as their own subscription with the percentage unknown.
+        let seen_start = (at - Duration::days(SEEN_ACCOUNT_DAYS)).to_rfc3339();
+        let mut st = self.conn.prepare(
+            "SELECT q.account_id, l.email, l.organization_id, COUNT(DISTINCT q.session_id)
+               FROM requests q LEFT JOIN account_labels l ON l.account_id = q.account_id
+              WHERE q.provider = 'anthropic' AND q.demo = 0 AND q.account_id IS NOT NULL AND q.first_seen_at >= ?1
+              GROUP BY q.account_id ORDER BY MAX(q.last_seen_at) DESC",
+        )?;
+        type Seen = (String, Option<String>, Option<String>, i64);
+        let seen: Vec<Seen> = st.query_map([&seen_start], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<std::result::Result<_, _>>()?;
+        for (acc, email, org, sessions) in seen {
+            if listed.iter().any(|(p, a)| p == "anthropic" && *a == acc) {
+                continue;
+            }
+            let (t7, n7, m7) = self.tokens_since(Some(&acc), &[], &week_start)?;
+            let last_name: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT m.session_name FROM session_meta m JOIN requests q ON q.session_id = m.session_id
+                      WHERE q.account_id = ?1 AND m.session_name IS NOT NULL ORDER BY m.last_seen_at DESC LIMIT 1",
+                    [&acc],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            out.push(PlanAccountUsage {
+                provider: "anthropic".into(),
+                account_id: Some(acc),
+                account_label: email,
+                organization_id: org,
+                sessions,
+                last_session_name: last_name,
+                windows: vec![],
+                source: "requests".into(),
+                tokens_7d: t7,
+                requests_7d: n7,
+                requests_without_tokens_7d: m7,
             });
         }
         Ok(out)
@@ -623,6 +684,33 @@ mod tests {
         assert_eq!(p.sessions, 1);
         let got: Vec<_> = p.windows.iter().map(|x| (x.window.as_str(), x.used_percentage)).collect();
         assert_eq!(got, vec![("five_hour", Some(30.0)), ("seven_day", Some(41.2)), ("seven_day:Fable", Some(12.0))]);
+    }
+
+    #[test]
+    fn second_claude_account_without_quota_report_is_its_own_card() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&d.path().join("t.sqlite")).unwrap();
+        let now = Utc::now();
+        let obs = |id: &str, acc: &str, sid: &str, inp: i64| crate::model::Observation {
+            source: "claude_code_otel".into(), source_event_id: id.into(), provider: Some("anthropic".into()), account_id: Some(acc.into()),
+            session_id: Some(sid.into()), event_time: Some(now.to_rfc3339()), usage: crate::usage::NormalizedUsage { input_total: Some(inp as u64), output_total: Some(10), ..Default::default() }, is_final: true, ..Default::default()
+        };
+        s.ingest(&obs("e1", "acc-A", "s1", 100)).unwrap();
+        s.ingest(&obs("e2", "acc-B", "s2", 200)).unwrap();
+        s.ingest(&obs("e3", "acc-B", "s3", 300)).unwrap();
+        s.set_account_label("acc-A", Some("a@example.com"), None).unwrap();
+        s.set_account_label("acc-B", Some("b@example.com"), None).unwrap();
+        // only account A reports a quota (status line)
+        s.record_status(&parse_statusline(&sample("s1", 10.0, now.timestamp() + 7200), true).unwrap(), "anthropic", "claude_code_statusline").unwrap();
+        let plans = s.plan_usage(now).unwrap();
+        assert_eq!(plans.len(), 2, "two Claude accounts, two cards");
+        let a = plans.iter().find(|p| p.account_id.as_deref() == Some("acc-A")).unwrap();
+        assert!(!a.windows.is_empty());
+        assert_eq!((a.tokens_7d, a.requests_7d), (110, 1));
+        let b = plans.iter().find(|p| p.account_id.as_deref() == Some("acc-B")).unwrap();
+        assert_eq!(b.account_label.as_deref(), Some("b@example.com"));
+        assert!(b.windows.is_empty(), "no quota report: percentage stays unknown, never 0");
+        assert_eq!((b.tokens_7d, b.requests_7d, b.sessions), (520, 2, 2));
     }
 
     #[test]
