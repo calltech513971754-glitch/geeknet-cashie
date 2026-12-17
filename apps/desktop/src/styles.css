@@ -95,7 +95,16 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 /* main cashier: fills the window exactly; lists are paged, never scrolled */
 .main > .home { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
 .home > * { flex: none; }
-.home > .home-main { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
+.home > .home-main { flex: 1 1 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1.2fr); grid-template-rows: minmax(0, 1fr); }
+/* resizable two-column split (home): drag the divider, the button swaps sides */
+.split > .split-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.split > .split-pane > * { flex: 1 1 0; min-height: 0; }
+.split-divider { position: relative; cursor: col-resize; touch-action: none; display: flex; align-items: center; justify-content: center; border-radius: 6px; outline: none; }
+.split-divider .split-grip { width: 4px; height: 44px; border-radius: 4px; background: rgba(124, 77, 255, .25); transition: background .15s, height .15s; }
+.split-divider:hover .split-grip, .split-divider:focus-visible .split-grip, .split.dragging .split-grip { background: var(--primary); height: 80px; }
+.split-divider .split-swap { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 1px solid rgba(124, 77, 255, .35); background: var(--card); color: var(--primary); display: flex; align-items: center; justify-content: center; cursor: pointer; opacity: .55; }
+.split-divider .split-swap:hover, .split-divider:focus-within .split-swap { opacity: 1; }
+.split.dragging { cursor: col-resize; user-select: none; }
 .home .banner { padding: 7px 14px; }
 .home .banner .btn { white-space: nowrap; flex: none; padding: 5px 12px; }
 .home .card { padding: 10px 12px; }
@@ -383,6 +392,20 @@ dl.kv dd { margin: 0; }
 .ext-steps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-steps li.ok { color: var(--ok, #059669); }
 .ext-steps li.bad { color: var(--bad, #dc2626); }
+/* subscriptions: read time / live, month, price; cards for subscriptions without a quota source */
+.plan-foot { display: flex; align-items: center; gap: 10px; height: 18px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+.plan-foot > * { flex: none; }
+.plan-foot .plan-month { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.plan-live { color: #15803d; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.plan-stale { color: var(--ink-2); }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.2); }
+.plan-foot .btn.plan-money { height: 18px; padding: 0 8px; font-size: 11px; margin-inline-start: auto; }
+.plan-account.missing { background: rgba(245,243,255,.5); border-style: dashed; }
+.plan-missing { white-space: normal; height: auto; min-height: 42px; font-size: 12px; line-height: 16px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.plan-ext-list { margin: 0 0 8px; padding-inline-start: 18px; font-size: 13px; }
+.plan-ext-list .btn { height: 22px; padding: 0 8px; font-size: 11px; }
+[data-theme="dark"] .plan-account.missing { background: #211d3d; }
+[data-theme="dark"] .plan-live { color: #4ade80; }
 
 /* automatic conversation timers (hour bank + pop-up) */
 .ct { display: flex; flex-direction: column; gap: 8px; }

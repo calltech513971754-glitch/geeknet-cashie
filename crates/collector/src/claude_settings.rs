@@ -123,7 +123,11 @@ pub fn statusline_command(script: &Path, windows: bool) -> String {
 /// the collector token) and prints the short text it answers. Never blocks Claude Code for more
 /// than ~2 s; when the app is not running it prints a short notice instead.
 pub fn statusline_script(port: u16, token: &str, windows: bool) -> String {
-    let url = format!("http://127.0.0.1:{port}/hooks/claude/statusline");
+    statusline_script_to(&format!("http://127.0.0.1:{port}/hooks/claude/statusline"), token, windows)
+}
+
+/// The same relay script for any loopback URL (Antigravity CLI uses its own route).
+pub fn statusline_script_to(url: &str, token: &str, windows: bool) -> String {
     if windows {
         format!(
             "# GeekNet_Cashier status line relay. Written by the app; deleting it only turns plan tracking off.\r\n\

@@ -386,3 +386,29 @@ async fn first_prompt_names_an_unnamed_conversation_redacted_and_only_once() {
     assert!(t.0.starts_with("Fix the export button"), "{}", t.0);
     assert!(!t.0.contains("sk-ant-api03-AAAA"), "secret leaked into title: {}", t.0);
 }
+
+#[test]
+fn antigravity_report_becomes_a_subscription_card_with_tokens() {
+    use geeknet_collector::{antigravity_cli, record_antigravity};
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Store::open(&d.path().join("c.sqlite")).unwrap();
+    let reset = (chrono::Utc::now() + chrono::Duration::days(2)).to_rfc3339();
+    let mk = |i: u64, o: u64| {
+        serde_json::json!({"conversation_id": "conv-9", "conversation_title": "Refactor", "email": "me@example.com", "model": {"id": "gemini-3-pro"},
+            "context_window": {"total_input_tokens": i, "total_output_tokens": o},
+            "quota": {"pro-weekly": {"remaining_fraction": 0.75, "reset_time": reset}}})
+    };
+    for (i, o) in [(1000, 100), (1000, 100), (1500, 160)] {
+        let r = antigravity_cli::parse(&mk(i, o), true, chrono::Utc::now()).unwrap();
+        record_antigravity(&mut s, &r, "pc").unwrap();
+    }
+    let plans = s.plan_usage(chrono::Utc::now()).unwrap();
+    let g = plans.iter().find(|p| p.provider == "google").expect("google card");
+    assert_eq!(g.account_label.as_deref(), Some("me@example.com"));
+    assert_eq!(g.last_session_name.as_deref(), Some("Refactor"));
+    assert_eq!(g.windows.len(), 1);
+    assert_eq!(g.windows[0].window, "seven_day:pro-weekly");
+    assert_eq!(g.windows[0].used_percentage, Some(25.0));
+    assert_eq!(g.tokens_7d, 1660, "1100 then +560, the repeated report adds nothing");
+    assert_eq!(g.requests_7d, 2);
+}

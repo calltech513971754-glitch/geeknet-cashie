@@ -45,7 +45,7 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
           <label>ארגומנטים<input className="ltr" value={args} onChange={(e) => setArgs(e.target.value)} /></label>
           <label>ספק
             <select value={provider} onChange={(e) => setProvider(e.target.value)}>
-              <option value="anthropic">Claude</option><option value="openai">OpenAI</option><option value="xai">Grok</option>
+              <option value="anthropic">Claude</option><option value="openai">OpenAI</option><option value="google">Gemini</option><option value="xai">Grok</option>
             </select>
           </label>
           <label>פרויקט<input value={project} onChange={(e) => setProject(e.target.value)} /></label>
