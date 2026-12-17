@@ -315,6 +315,20 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .with_state(st)
 }
 
+/// A live signal of a conversation for its automatic hour-bank timer (see `geeknet_core::convtimer`).
+/// A new timer wakes the UI so the pop-up appears at once. Errors never stop ingest.
+fn conv_timer_touch(store: &Store, provider: Option<&str>, session_id: &str, tool: Option<&str>, at: Option<&str>, on_ingest: &Option<Box<dyn Fn() + Send>>) {
+    match store.touch_conv_timer(provider, session_id, tool, at) {
+        Ok(Some(_)) => {
+            if let Some(cb) = on_ingest {
+                cb();
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!("conversation timer failed: {}", geeknet_core::redact::redact(&e.to_string())),
+    }
+}
+
 /// Spawn the writer thread that owns the SQLite connection.
 pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn() + Send>>) -> SyncSender<WriterMsg> {
     let (tx, rx) = sync_channel::<WriterMsg>(QUEUE_CAPACITY);
@@ -382,6 +396,9 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                     }
                     WriterMsg::Gate { session_id, first_prompt, reply } => {
                         let blocked = store.claude_session_gate(&session_id).ok().flatten();
+                        if blocked.is_none() {
+                            conv_timer_touch(&store, Some("anthropic"), &session_id, Some("Claude Code"), None, &on_ingest);
+                        }
                         if let Some(p) = first_prompt.filter(|_| blocked.is_none()) {
                             let _ = store.ensure_conversation("anthropic", &session_id, "Claude Code");
                             let _ = store.set_conversation_first_message("anthropic", &session_id, &p);
@@ -410,7 +427,11 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         continue;
                     }
                     WriterMsg::SessionProject { session_id, project } => {
-                        match store.set_session_project(&session_id, &project, "claude_hook") {
+                        let r = store.set_session_project(&session_id, &project, "claude_hook");
+                        // SessionStart: the conversation's timer starts now (after the folder is known,
+                        // so an approved folder mapping can pre-assign the project)
+                        conv_timer_touch(&store, Some("anthropic"), &session_id, Some("Claude Code"), None, &on_ingest);
+                        match r {
                             Ok(n) => {
                                 stats.sessions_mapped.fetch_add(1, Ordering::Relaxed);
                                 if n > 0 {
@@ -431,6 +452,12 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                 if o.source == codex_logs::SOURCE && o.session_id.as_deref().is_some_and(|s| store.session_has_source(s, "codex_otel").unwrap_or(false)) {
                     stats.duplicates.fetch_add(1, Ordering::Relaxed);
                     continue;
+                }
+                if !o.demo {
+                    if let Some(sid) = o.session_id.as_deref() {
+                        let at = o.event_time.as_deref().or(o.started_at.as_deref());
+                        conv_timer_touch(&store, o.provider.as_deref(), sid, o.agent.as_deref(), at, &on_ingest);
+                    }
                 }
                 match store.ingest(&o) {
                     Ok(geeknet_core::store::IngestOutcome::Duplicate | geeknet_core::store::IngestOutcome::Ignored) => {

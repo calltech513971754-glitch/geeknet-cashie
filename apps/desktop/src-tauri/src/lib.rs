@@ -480,6 +480,33 @@ fn show_mini(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Small always-on-top pop-up for conversation timers (`#timers` route), bottom corner of the main
+/// screen. It does not take the keyboard focus, so typing in the AI tool is not interrupted.
+pub(crate) fn show_timers(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window("timers") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        return Ok(());
+    }
+    let (w, h) = (420.0, 520.0);
+    let mut b = tauri::WebviewWindowBuilder::new(app, "timers", tauri::WebviewUrl::App("index.html#timers".into()))
+        .title("GeekNet_Cashier — טיימרים")
+        .inner_size(w, h)
+        .min_inner_size(340.0, 260.0)
+        .always_on_top(true)
+        .focused(false)
+        .resizable(true);
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let sf = m.scale_factor();
+        let size = m.size().to_logical::<f64>(sf);
+        let pos = m.position().to_logical::<f64>(sf);
+        // bottom-left (RTL app), above the taskbar
+        b = b.position(pos.x + 16.0, pos.y + (size.height - h - 72.0).max(0.0));
+    }
+    b.build()?;
+    Ok(())
+}
+
 #[tauri::command]
 fn focus_main_window(app: tauri::AppHandle) -> CmdResult<()> {
     show_main(&app)
@@ -1389,6 +1416,11 @@ pub fn run() {
             set_claude_usage_auto,
             probe_environment,
             provider_diagnostics,
+            biz_cmds::conv_timers,
+            biz_cmds::conv_timer_action,
+            biz_cmds::set_conv_timer_settings,
+            biz_cmds::open_timers_window,
+            biz_cmds::hide_timers_window,
             biz_cmds::subscriptions_overview,
             biz_cmds::add_subscription,
             biz_cmds::update_subscription,

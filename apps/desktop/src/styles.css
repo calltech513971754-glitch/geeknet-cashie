@@ -383,3 +383,14 @@ dl.kv dd { margin: 0; }
 .ext-steps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-steps li.ok { color: var(--ok, #059669); }
 .ext-steps li.bad { color: var(--bad, #dc2626); }
+
+/* automatic conversation timers (hour bank + pop-up) */
+.ct { display: flex; flex-direction: column; gap: 8px; }
+.ct-row { border: 1px solid #ece9f7; border-radius: 12px; padding: 8px 10px; background: rgba(255,255,255,.7); }
+.ct-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ct-clock { font-variant-numeric: tabular-nums; font-size: 1.05em; }
+.ct-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-actions { margin-top: 6px; }
+.ct-actions select { min-width: 0; flex: 1; }
+.ct-done { display: flex; flex-direction: column; gap: 6px; opacity: .8; }
+.ct-cfg { border-top: 1px solid #ece9f7; padding-top: 8px; }

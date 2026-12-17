@@ -76,6 +76,7 @@ Other:
 | Conversation names (manual / tool / first prompt / fallback) | fixture-tested | first prompt only from Claude Code hook |
 | Clients, projects, work items, 15 statuses, timeline | fixture-tested | `biz.rs`, `timeline.rs` |
 | Hours, timer, hour bank, overage, waiver, corrections | fixture-tested | 10 h bank / 13 h worked case |
+| Automatic timer per AI conversation + pop-up, parallel conversations | fixture-tested, **PC unverified** | `convtimer.rs` tests + hook test; starts on Claude Code SessionStart/prompt hooks or live telemetry with a session id (Claude Code, Codex, Grok Build, gateway); ends after idle minutes (default 15) or by hand; measured = first signal → last activity; claude.ai / ChatGPT web chats without a session id are not timed |
 | USD→ILS Bank of Israel | fixture-tested, **live unverified** | sandbox could not reach edge.boi.org.il |
 | Daily charts (tokens, USD, ILS, human hours, AI time) | fixture-tested | Asia/Jerusalem days, missing ≠ 0 |
 | Client reports summary/full, PDF | tested on Linux Chromium; Windows Edge unverified | sample PDFs in `docs/samples` |
