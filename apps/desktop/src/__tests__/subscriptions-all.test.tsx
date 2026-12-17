@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { monthCost, PlanUsage, readText } from "../components/PlanUsage";
 import { dueAlerts } from "../components/ResetAlerts";
@@ -38,7 +38,14 @@ describe("subscriptions and quotas", () => {
   });
 
   it("shows a card for every subscription, unknown ones with the reason", () => {
-    render(<PlanUsage plans={[acc()]} provider={null} />);
+    // the card reads the real clock: pin it to the fixture's time, or the test fails 15 min after 20:22 UTC
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    try {
+      render(<PlanUsage plans={[acc()]} provider={null} />);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(screen.getAllByTestId("plan-account")).toHaveLength(1);
     const missing = screen.getAllByTestId("plan-missing").map((e) => e.textContent ?? "");
     expect(missing).toHaveLength(3);
