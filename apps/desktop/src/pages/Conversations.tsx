@@ -52,7 +52,7 @@ export function Conversations() {
       <div className={`grow ${sel ? "split wide-left" : ""}`} style={{ display: sel ? undefined : "flex" }}>
         <Card className="fit-card" title={null}>
           <div className="fit" ref={ref}>
-            {data.total === 0 ? <Empty>אין שיחות להצגה. שיחות מופיעות כשכלי מדווח מזהה שיחה (Claude Code, Codex, Gemini CLI).</Empty> : (
+            {data.total === 0 ? <Empty>אין שיחות להצגה. שיחות מופיעות כשכלי מדווח מזהה שיחה (Claude Code, Codex).</Empty> : (
               <table>
                 <thead><tr><th style={{ width: "40%" }}>שיחה</th><th>חשבון</th><th>פרויקט</th><th style={{ width: 80 }}>בקשות</th><th style={{ width: 110 }}>עדכון</th></tr></thead>
                 <tbody>

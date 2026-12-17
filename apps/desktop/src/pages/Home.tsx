@@ -8,7 +8,7 @@ import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, Req
 import { PlanUsage } from "../components/PlanUsage";
 import { RequestDetails } from "./RequestDetails";
 
-const PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
+const PROVIDERS = ["anthropic", "openai", "xai"] as const;
 // Heights in px; they must match .activity in styles.css.
 const ROW_H = 44;
 const HEAD_H = 34;
@@ -183,7 +183,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
           const ps = sum?.by_provider.find((x) => x.provider === p);
           const n = ps?.requests ?? 0;
           const keyOk = accounts.some((a) => a.provider === p && a.status === "connected");
-          const web = p === "google" || p === "xai";
+          const web = p === "xai";
           // "connected" only once data really arrived from that route; installed-but-silent says so
           const relevant = tools.filter((x) => x.tool === "browser" || (p === "xai" && x.tool === "grok_build"));
           const counted = web && relevant.some((x) => x.state === "counted");

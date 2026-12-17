@@ -433,7 +433,7 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                     continue;
                 }
                 match store.ingest(&o) {
-                    Ok(geeknet_core::store::IngestOutcome::Duplicate) => {
+                    Ok(geeknet_core::store::IngestOutcome::Duplicate | geeknet_core::store::IngestOutcome::Ignored) => {
                         stats.duplicates.fetch_add(1, Ordering::Relaxed);
                     }
                     Ok(_) => {
