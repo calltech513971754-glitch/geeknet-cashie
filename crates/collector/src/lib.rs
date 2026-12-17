@@ -217,6 +217,20 @@ async fn observation(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> R
     Ok(Json(json!({"queued": 1})))
 }
 
+/// Conversation name seen by the browser extension (tab title on an approved site), sent by the
+/// native host: `{"session_id": "<host>:<id>", "title": …}`. Obeys the conversation-names switch.
+async fn conversation_name(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
+    authorized(&st, &h)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let sid = v.get("session_id").and_then(|x| x.as_str()).unwrap_or("");
+    if sid.is_empty() || sid.len() > 200 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let title = v.get("title").and_then(|x| x.as_str()).map(|t| t.chars().filter(|c| !c.is_control()).take(120).collect::<String>());
+    enqueue_msgs(&st, [WriterMsg::TranscriptMeta { session_id: sid.to_string(), title, project: None }])?;
+    Ok(Json(json!({})))
+}
+
 /// Claude Code `"type": "http"` hook endpoint. Only `SessionStart` is registered by the app; it
 /// carries no prompt content. We read `session_id` and `cwd` and drop everything else.
 async fn claude_hook(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
@@ -307,6 +321,7 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .route("/grok/{key}/v1/logs", post(grok_logs))
         .route("/grok/{key}/v1/metrics", post(grok_metrics))
         .route("/ingest/observation", post(observation))
+        .route("/ingest/conversation", post(conversation_name))
         .route("/hooks/claude", post(claude_hook))
         .route("/hooks/claude/statusline", post(claude_statusline))
         .route("/hooks/claude/gate", post(claude_gate))

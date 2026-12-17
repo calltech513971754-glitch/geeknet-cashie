@@ -1,6 +1,7 @@
-// Runs only on allowlisted hosts (manifest). Reads ONLY the visible model label and notices that
-// a message was sent (Enter in the message box or a click on the site's send button); never reads
-// prompts, responses, cookies or storage of the page. Token counts are not visible on these sites
+// Runs only on allowlisted hosts (manifest). Reads ONLY the visible model label, the tab's title
+// (the site puts the conversation's name there) and the conversation id in the address, and notices
+// that a message was sent (Enter in the message box or a click on the site's send button); never
+// reads prompts, responses, cookies or storage of the page. Token counts are not visible on these sites
 // and are never guessed: each sent message is reported as one request with unknown tokens.
 (async () => {
   // Started twice in one page (manifest + late start by the background script, or a reloaded
@@ -26,8 +27,34 @@
     return null;
   };
 
+  // Conversation id from the address (chatgpt.com/c/<id>, claude.ai/chat/<id>, grok.com/c/<id>).
+  const conversation = () => {
+    const m = location.pathname.match(/\/(?:c|chat)\/([A-Za-z0-9-]{8,64})(?:[/?#]|$)/);
+    return m ? m[1] : null;
+  };
+  // Tab title without the site's own suffix; the bare site name means "no name yet".
+  const GENERIC = /^(chatgpt|claude|grok|new chat|שיחה חדשה)$/i;
+  const tabTitle = () => {
+    const t = (document.title || "").replace(/\s+[-|–]\s+(ChatGPT|Claude|Grok)\s*$/i, "").replace(/\s+/g, " ").trim().slice(0, 120);
+    return t && !GENERIC.test(t) ? t : null;
+  };
+  const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);
+  const browser = brands.includes("Microsoft Edge") ? "Edge" : brands.includes("Google Chrome") ? "Chrome" : brands.includes("Brave") ? "Brave" : "Chromium";
+  let lastConv = "";
+  const reportConversation = () => {
+    const id = conversation();
+    const title = tabTitle();
+    if (!id) return;
+    const key = `${id}|${title}`;
+    if (key === lastConv) return;
+    lastConv = key;
+    tell({ type: "conversation", host, provider: site.provider, conversation_id: id, title, browser });
+  };
+  new MutationObserver(() => setTimeout(reportConversation, 500)).observe(document.querySelector("title") || document.head, { childList: true, subtree: true, characterData: true });
+
   let last = "";
   const report = () => {
+    reportConversation();
     const el = first(sel.model);
     const label = el ? (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80) : null;
     const health = el ? "ok" : "selector_missing";
@@ -49,7 +76,11 @@
     lastSent = now;
     const el = first(sel.model);
     const label = el ? (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80) : null;
-    tell({ type: "message_sent", host, provider: site.provider, model_displayed: label, how });
+    // a new chat gets its address only after the first message: read it a moment later
+    setTimeout(() => {
+      tell({ type: "message_sent", host, provider: site.provider, model_displayed: label, how, conversation_id: conversation(), title: tabTitle(), browser });
+      reportConversation();
+    }, 4000);
   };
   const isComposer = (t) => t && (t.tagName === "TEXTAREA" || t.isContentEditable);
   const hasText = (t) => ((t.tagName === "TEXTAREA" ? t.value : t.textContent) || "").trim().length > 0;

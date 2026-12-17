@@ -39,8 +39,21 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       host: msg.host,
       provider: msg.provider,
       model_displayed: msg.model_displayed,
+      conversation_id: msg.conversation_id || null,
+      title: msg.title || null,
+      browser: msg.browser || null,
       at: new Date().toISOString(),
     }).then((r) => { health[msg.host].native = r?.ok ? "ok" : (r?.error || "error"); });
+    return false;
+  }
+  if (msg?.type === "conversation" && sender.tab) {
+    send({
+      kind: "browser_conversation",
+      host: msg.host,
+      conversation_id: msg.conversation_id,
+      title: msg.title || null,
+      browser: msg.browser || null,
+    });
     return false;
   }
   if (msg?.type === "health") { reply(health); return false; }

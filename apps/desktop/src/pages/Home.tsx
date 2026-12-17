@@ -153,7 +153,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                           <ProviderGlyph p={r.provider ?? ""} />
                           <div>
                             <div className="conv-name" title={r.session_name ?? undefined}>{r.session_name ?? <span className="muted">{r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? t("unknown")}</span>}</div>
-                            <div className="hint ltr" title={r.account_label ?? r.account_id ?? undefined}>{r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : "")}</div>
+                            <div className="hint" title={r.account_label ?? r.account_id ?? undefined}>{[r.agent, r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : null)].filter(Boolean).join(" · ")}</div>
                           </div>
                         </div>
                       </td>

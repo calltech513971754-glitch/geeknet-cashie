@@ -1,6 +1,17 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-17 — ChatGPT / Codex conversation names and source
+### Added
+- Codex (app, CLI, VS Code): rows get the conversation name (the name given in Codex, `session_index.jsonl`, else the start of
+  the first message, the same rule Codex uses for its own titles) and the project (working folder's name). Obeys the
+  conversation-names switch. Fixture-tested.
+- Browser extension 0.2.3: a sent message carries the conversation id from the address and the tab title (= the conversation's
+  name on chatgpt.com / claude.ai / grok.com) and which browser (Chrome / Edge). New `/ingest/conversation` (authenticated).
+- Home activity rows show the source (e.g. "Codex (app)", "chatgpt.com (Chrome)") beside the account.
+- Not possible: the ChatGPT desktop chat app (not Codex) keeps no readable local record; Visual Studio (not VS Code) has no
+  Codex integration that writes session files.
+
 ## [Unreleased] - 2026-12-17 — weekly history, start with Windows, second Claude account, mini panel
 ### Added
 - Weekly history: the charts page has a "שבועי" view (weeks start on Sunday, 4/12/26/52 weeks, chart or table). Unknown stays
