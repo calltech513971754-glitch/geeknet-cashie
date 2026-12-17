@@ -13,6 +13,21 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   Display only: usage and cost rows are untouched. Rows without a session id (e.g. ChatGPT web messages) can now be named
   and merged too, keyed as `req:<request id>`. Tested (cargo + vitest).
 
+## [Unreleased] - 2026-12-17 — all subscriptions, read time / live, monthly + extensions, reset alerts, Gemini back
+### Added
+- "מנויים ומכסות" shows a card for every subscription: Claude, ChatGPT · Codex, Gemini · Antigravity and Grok Bot. One with no
+  quota source yet says "לא ידוע" and why (never 0).
+- Each card shows when the quota was last read and whether it is live ("חי · נקרא בשעה 20:22" = read in the last 15 minutes).
+- Monthly line: this app's own token count since the 1st of the month (no provider publishes a monthly quota), plus the plan price
+  and any extension/upgrade the user enters on the card; extensions count in the month they were bought.
+- Windows toast ~30 minutes before a quota that is at least 20% used resets, and again when it has reset (tauri-plugin-notification).
+- Gemini · Antigravity: quota per model group (% + reset), conversation name, model and tokens from the Antigravity CLI's documented
+  status line (Settings → "Gemini · Antigravity CLI" writes our relay as `statusLine`, with a backup, never replacing the user's own).
+  Fixture-tested only. The Antigravity IDE and Gemini app/site are not measurable (Google allows no third-party access).
+### Changed
+- Gemini is back in the app (owner's request 2026-12-17): reverts the 2026-12-16 removal (tab, Gemini CLI telemetry, site counting
+  in the extension 0.2.4, desktop-app detection).
+
 ## [Unreleased] - 2026-12-17 — weekly history, start with Windows, second Claude account, mini panel
 ### Added
 - Weekly history: the charts page has a "שבועי" view (weeks start on Sunday, 4/12/26/52 weeks, chart or table). Unknown stays

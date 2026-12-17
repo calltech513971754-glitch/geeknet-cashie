@@ -42,11 +42,11 @@ describe("app shell (browser preview backend)", () => {
     const h = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(34 + 44 * 4); // header + 4 rows
     try {
       render(<App />);
-      const pager = await screen.findByRole("group", { name: "1–4 מתוך 6" });
+      const pager = await screen.findByRole("group", { name: "1–4 מתוך 7" });
       expect(screen.getAllByTitle(/^לחץ ל(פרטים|פירוט)/)).toHaveLength(4);
       fireEvent.click(within(pager).getByText("הבא"));
-      expect(await screen.findByRole("group", { name: "5–6 מתוך 6" })).toBeTruthy();
-      expect(screen.getAllByTitle("לחץ לפרטים")).toHaveLength(2);
+      expect(await screen.findByRole("group", { name: "5–7 מתוך 7" })).toBeTruthy();
+      expect(screen.getAllByTitle("לחץ לפרטים")).toHaveLength(3);
     } finally { h.mockRestore(); globalThis.ResizeObserver = real; }
   });
   it("rows of one session fold into one line that opens to its requests, and can be renamed", async () => {
@@ -67,6 +67,7 @@ describe("app shell (browser preview backend)", () => {
     // merge another conversation (a row without a session id) into it, then split again
     const lines = () => screen.getAllByRole("row").length;
     const before = lines();
+    // another Claude conversation (a request without a session id) to merge in
     const gpt = screen.getAllByText("claude-haiku-demo").map((e) => e.closest("tr")!).find((tr) => !tr.className)!;
     fireEvent.click(within(gpt as HTMLElement).getByLabelText("שינוי שם ומיזוג שיחה"));
     fireEvent.change(await screen.findByLabelText(/מיזוג שיחות/), { target: { value: screen.getByText(/צרף אל: שיחה שלי/).getAttribute("value") } });

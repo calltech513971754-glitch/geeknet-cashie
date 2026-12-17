@@ -31,6 +31,7 @@ keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync
 hostname = "0.4"
 tauri-plugin-updater = "2.14"
 tauri-plugin-autostart = "2.7"
+tauri-plugin-notification = "2"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
