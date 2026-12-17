@@ -575,6 +575,13 @@ pub struct RequestRow {
     /// Sign-in e-mail of the account, from Claude Code telemetry (None = not known).
     #[serde(default)]
     pub account_label: Option<String>,
+    /// Name the user gave the project folder (None = show the folder name as detected).
+    #[serde(default)]
+    pub project_label: Option<String>,
+    /// Conversation this request is shown under: its session id ("req:<id>" without one), or the
+    /// conversation the user merged it into.
+    #[serde(default)]
+    pub group_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -807,6 +814,57 @@ impl Store {
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
         Ok(())
+    }
+
+    /// Display name for a project folder, kept apart from the detected folder name so automatic
+    /// detection never overwrites it and folder mappings keep working. Empty clears it.
+    pub fn set_project_alias(&self, folder: &str, name: Option<&str>, actor: &str) -> Result<()> {
+        let folder = folder.trim();
+        if folder.is_empty() || folder.chars().count() > 200 {
+            return Err(StoreError::Invalid("folder must be 1-200 chars".into()));
+        }
+        let key = format!("project_alias:{folder}");
+        let name = name.map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().filter(|c| !c.is_control()).take(120).collect::<String>());
+        match name {
+            Some(n) => self.set_setting(&key, &n)?,
+            None => {
+                self.conn.execute("DELETE FROM settings WHERE key=?1", [&key])?;
+            }
+        }
+        self.audit(actor, "project_alias", folder, "ok", None)
+    }
+
+    /// Show the conversation `from` (a session id, or "req:<request id>") under the conversation `into`
+    /// of the same provider; `None` undoes it. Only the display grouping changes, never usage.
+    pub fn link_conversation(&self, provider: Option<&str>, from: &str, into: Option<&str>, actor: &str) -> Result<()> {
+        let from = from.trim();
+        let ok = |v: &str| !v.is_empty() && v.chars().count() <= 200;
+        if !ok(from) {
+            return Err(StoreError::Invalid("conversation key must be 1-200 chars".into()));
+        }
+        let p = provider.unwrap_or("");
+        let key = |k: &str| format!("session_link:{p}|{k}");
+        match into.map(str::trim) {
+            Some(to) if to != from => {
+                if !ok(to) {
+                    return Err(StoreError::Invalid("conversation key must be 1-200 chars".into()));
+                }
+                // follow one existing link so groups stay flat, and move whatever was merged into `from`
+                let to = self.get_setting(&key(to))?.unwrap_or_else(|| to.to_string());
+                if to == from {
+                    return Err(StoreError::Invalid("cannot merge a conversation into itself".into()));
+                }
+                self.set_setting(&key(from), &to)?;
+                self.conn.execute(
+                    "UPDATE settings SET value=?2 WHERE key LIKE ?3 ESCAPE '\\' AND value=?1",
+                    params![from, to, format!("session\\_link:{}|%", p.replace('%', "\\%").replace('_', "\\_"))],
+                )?;
+            }
+            _ => {
+                self.conn.execute("DELETE FROM settings WHERE key=?1", [key(from)])?;
+            }
+        }
+        self.audit(actor, "conversation_link", from, "ok", into)
     }
 
     pub fn kill_switch(&self) -> Result<bool> {
@@ -1178,9 +1236,12 @@ impl Store {
                     input_total,cache_read,cache_write,output_total,reasoning,cost_amount,cost_currency,cost_state,cost_source,match_certainty,destination_host,
                     first_seen_at,last_seen_at,observation_count,demo,parent_agent,
                     COALESCE((SELECT COALESCE(NULLIF(trim(c.manual_title),''), NULLIF(trim(c.source_title),''), NULLIF(trim(c.first_message_title),''))
-                                FROM conversations c WHERE c.source_session_id = requests.session_id AND c.provider IS requests.provider),
+                                FROM conversations c WHERE c.source_session_id = COALESCE(requests.session_id, 'req:' || requests.id) AND c.provider IS requests.provider),
                              (SELECT NULLIF(trim(session_name),'') FROM session_meta m WHERE m.session_id = requests.session_id)),
-                    (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id)
+                    (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id),
+                    (SELECT NULLIF(trim(value),'') FROM settings st WHERE st.key = 'project_alias:' || requests.project),
+                    COALESCE((SELECT value FROM settings st WHERE st.key = 'session_link:' || COALESCE(requests.provider,'') || '|' || COALESCE(requests.session_id, 'req:' || requests.id)),
+                             COALESCE(requests.session_id, 'req:' || requests.id))
                FROM requests WHERE status IS NOT 'observed'",
         );
         let mut args: Vec<String> = vec![];
@@ -1230,6 +1291,8 @@ impl Store {
                 parent_agent: r.get(28)?,
                 session_name: r.get(29)?,
                 account_label: r.get(30)?,
+                project_label: r.get(31)?,
+                group_key: r.get(32)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

@@ -16,12 +16,15 @@ function row(i: number, provider: string, model: string | null, displayed: strin
 }
 
 const requests: RequestRow[] = [
-  { ...row(1, "anthropic", "claude-sonnet-demo", null, "GeekNet One", "WIN11", "cli", [53200, 2100], "5.20", "run-1"), session_name: "הדגמה: תיקון כפתור ייצוא", account_label: "demo-a@example.com" },
+  { ...row(1, "anthropic", "claude-sonnet-demo", null, "GeekNet One", "WIN11", "cli", [53200, 2100], "5.20", "run-1"), session_id: "demo-sess-1", session_name: "הדגמה: תיקון כפתור ייצוא", account_label: "demo-a@example.com" },
+  { ...row(7, "anthropic", "claude-sonnet-demo", null, "GeekNet One", "WIN11", "cli", [41000, 1800], "4.10", "run-1"), first_seen_at: iso(8), last_seen_at: iso(8), session_id: "demo-sess-1", session_name: "הדגמה: תיקון כפתור ייצוא", account_label: "demo-a@example.com" },
+  { ...row(8, "anthropic", "claude-haiku-demo", null, "GeekNet One", "WIN11", "cli", [1200, 200], "0.10", "run-1"), first_seen_at: iso(9), last_seen_at: iso(9), session_id: "demo-sess-1", session_name: "הדגמה: תיקון כפתור ייצוא", account_label: "demo-a@example.com" },
   row(2, "openai", "gpt-demo", null, "Studio", "Ubuntu (WSL)", "api", [8000, 900], "3.60", "Studio API"),
   row(3, "google", null, "Auto", "מחקר", "Chrome", "browser", null, null, "Gemini web"),
   row(4, "xai", null, null, "שיווק", "Chrome", "browser", null, null, "Grok web"),
   row(5, "google", "gemini-demo", null, "Studio", "WIN11", "api", [4000, 1300], "2.40", "Studio API"),
   row(6, "xai", "grok-demo", null, "Studio", "WIN11", "api", [900, 520], "1.20", "Studio API"),
+  row(9, "anthropic", "claude-haiku-demo", null, "Studio", "WIN11", "api", [4000, 1300], "2.40", "Studio API"),
 ];
 
 const inMins = (m: number) => new Date(now + m * 60000).toISOString();
@@ -42,6 +45,9 @@ const plans: PlanAccountUsage[] = [
       { window: "seven_day", used_percentage: 18, remaining_percentage: 82, resets_at: inMins(5 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(3), tokens_in_window: 301000, requests_in_window: 80, requests_without_tokens: 0 },
     ] },
 ];
+const sessionTitles: Record<string, string> = {};
+const projectAliases: Record<string, string> = {};
+const links: Record<string, string> = {};
 let sessionNames = true;
 
 let runs: ManagedRun[] = [
@@ -97,7 +103,23 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "set_session_names_enabled": sessionNames = Boolean(args.on); return null;
       case "list_requests": {
         const f = (args.filter ?? {}) as { provider?: string };
-        return requests.filter((r) => !f.provider || r.provider === f.provider);
+        return requests.filter((r) => !f.provider || r.provider === f.provider)
+          .map((r) => { const k = r.session_id ?? `req:${r.id}`; return { ...r, session_name: sessionTitles[k] ?? r.session_name, project_label: (r.project && projectAliases[r.project]) ?? null, group_key: links[k] ?? k }; });
+      }
+      case "link_conversation": {
+        const from = String(args.from), into = args.into == null ? null : String(args.into);
+        if (into && into !== from) { const to = links[into] ?? into; links[from] = to; for (const k of Object.keys(links)) if (links[k] === from) links[k] = to; } else delete links[from];
+        return null;
+      }
+      case "rename_session": {
+        const t = String(args.title ?? "").trim();
+        if (t) sessionTitles[String(args.sessionId)] = t; else delete sessionTitles[String(args.sessionId)];
+        return null;
+      }
+      case "set_project_alias": {
+        const n = String(args.name ?? "").trim();
+        if (n) projectAliases[String(args.folder)] = n; else delete projectAliases[String(args.folder)];
+        return null;
       }
       case "list_runs": return runs;
       case "stop_run":
