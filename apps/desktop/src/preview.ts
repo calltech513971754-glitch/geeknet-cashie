@@ -77,10 +77,13 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "claude_usage_state":
       case "claude_usage_refresh": return { state: "never", auto: true };
       case "set_claude_usage_auto": return null;
+      case "set_plan_extra": return null;
+      case "notify_user": return null;
       case "tool_status": return [
         { tool: "claude_code", state: "counted", observations: 12, last_at: new Date().toISOString() },
         { tool: "codex", state: "waiting", observations: 0, last_at: null },
         { tool: "gemini_cli", state: "not_connected", observations: 0, last_at: null },
+        { tool: "antigravity_cli", state: "not_connected", observations: 0, last_at: null },
         { tool: "grok_build", state: "waiting", observations: 0, last_at: null },
         { tool: "gateway", state: "waiting", observations: 0, last_at: null },
         { tool: "browser", state: "not_connected", observations: 0, last_at: null },

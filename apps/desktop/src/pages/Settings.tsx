@@ -48,6 +48,8 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [codex, setCodex] = useState<CodexPlan | null>(null);
   const [gemini, setGemini] = useState<CodexPlan | null>(null);
   const [geminiErr, setGeminiErr] = useState<string | null>(null);
+  const [ag, setAg] = useState<Awaited<ReturnType<typeof api.antigravityPlan>> | null>(null);
+  const [agErr, setAgErr] = useState<string | null>(null);
   const [grok, setGrok] = useState<Awaited<ReturnType<typeof api.grokTelemetryPlan>> | null>(null);
   const [tools, setTools] = useState<ToolStatus[]>([]);
   const status = (tool: ToolStatus["tool"]) => tools.find((x) => x.tool === tool);
@@ -72,6 +74,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       api.codexTelemetryPlan().then(setCodex).catch((e) => setMsg(String(e)));
       api.grokTelemetryPlan().then(setGrok).catch(() => setGrok(null));
       api.geminiTelemetryPlan().then((g) => { setGemini(g); setGeminiErr(null); }).catch((e) => setGeminiErr(String(e)));
+      api.antigravityPlan().then((g) => { setAg(g); setAgErr(null); }).catch((e) => setAgErr(String(e)));
     }
     api.toolStatus().then(setTools).catch(() => setTools([]));
     loadExt();
@@ -186,7 +189,19 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
           </>
         ) : <p className="hint">זמין באפליקציה בלבד</p>}
       </Card>
-      <Card title="Gemini CLI" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("gemini_cli")} /><More iconOnly title="Gemini CLI">{gemini && <p>קובץ ההגדרות: <span className="ltr">{gemini.path}</span></p>}<p>נכתב רק בלוק <span className="ltr">telemetry</span> בקובץ ההגדרות של Gemini CLI, שמפנה את הדיווח הרשמי שלו ל־collector המקומי. נספרים טוקנים לכל בקשה ולכל מודל. תוכן prompts נשאר כבוי, וכתובת הדוא"ל שלך לא נשמרת.</p><p>הפעל מחדש את Gemini CLI לאחר השינוי. האתר והאפליקציה של Gemini לא מדווחים טוקנים. שים לב: לפי Google, מאז 18.6.2026 Gemini CLI עובד רק עם מפתח API בתשלום או רישיון ארגוני; מנויי Pro/Ultra עברו ל־Antigravity, שעדיין לא נתמך כאן. עדיין לא נוסה מול Gemini CLI אמיתי.</p></More></div>}>
+      <Card title="Gemini · Antigravity CLI" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("antigravity_cli")} /><More iconOnly title="Gemini · Antigravity CLI">{ag && <p>קובץ ההגדרות: <span className="ltr">{ag.path}</span></p>}<p>מוסיף ל־Antigravity CLI את שורת הסטטוס שלנו (מתחת לשורה הרגילה שלו). דרכה Antigravity מוסר בעצמו את אחוז המכסה של כל קבוצת מודלים ומועד האיפוס, שם השיחה, המודל והטוקנים של השיחה. הנתונים מופיעים ב"מנויים ומכסות" אחרי ההודעה הבאה ב־CLI.</p><p>Google לא מאפשרת לתוכנות צד שלישי לפנות לשרתי Antigravity, ולכן אפליקציית Antigravity (IDE) והאתר של Gemini לא נמדדים: את המכסה שלהם רואים רק בתוך Antigravity. נבדק מול נתוני דוגמה בלבד, עוד לא מול Antigravity CLI אמיתי.</p></More></div>}>
+        {ag ? (
+          <>
+            {ag.conflict ? <div className="err">ב־Antigravity CLI כבר מוגדרת שורת סטטוס אחרת (<span className="ltr">{ag.conflict}</span>). לא נחליף אותה בשקט.</div>
+              : !ag.changed ? <div className="okmsg">כבר מוגדר</div> : <div>{ag.cli_folder ? "תתווסף שורת סטטוס שמדווחת לאפליקציה" : "Antigravity CLI לא נמצא במחשב הזה (אין תיקייה ~/.gemini/antigravity-cli). אפשר להגדיר מראש."}</div>}
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn primary" disabled={!!ag.conflict || !ag.changed || !ag.token_persisted} onClick={() => run(() => api.antigravityApply(false), (r) => `עודכן. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
+              {ag.conflict && <button className="btn danger" onClick={() => run(() => api.antigravityApply(true), () => "שורת הסטטוס הוחלפה; הקובץ הקודם גובה")}>החלף את הקיימת</button>}
+            </div>
+          </>
+        ) : agErr ? <div className="err">{agErr}</div> : <p className="hint">זמין באפליקציה בלבד</p>}
+      </Card>
+      <Card title="Gemini CLI" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("gemini_cli")} /><More iconOnly title="Gemini CLI">{gemini && <p>קובץ ההגדרות: <span className="ltr">{gemini.path}</span></p>}<p>נכתב רק בלוק <span className="ltr">telemetry</span> בקובץ ההגדרות של Gemini CLI, שמפנה את הדיווח הרשמי שלו ל־collector המקומי. נספרים טוקנים לכל בקשה ולכל מודל. תוכן prompts נשאר כבוי, וכתובת הדוא"ל שלך לא נשמרת.</p><p>הפעל מחדש את Gemini CLI לאחר השינוי. האתר והאפליקציה של Gemini לא מדווחים טוקנים. שים לב: לפי Google, מאז 18.6.2026 Gemini CLI עובד רק עם מפתח API בתשלום או רישיון ארגוני; מנויי Pro/Ultra עברו ל־Antigravity (הכרטיס הקודם). עדיין לא נוסה מול Gemini CLI אמיתי.</p></More></div>}>
         {gemini ? (
           <>
             {gemini.conflict ? <div className="err">ב־Gemini CLI מוגדר יעד טלמטריה אחר (<span className="ltr">{gemini.conflict}</span>). לא נחליף אותו בשקט.</div>

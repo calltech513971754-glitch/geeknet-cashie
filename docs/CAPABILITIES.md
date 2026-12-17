@@ -11,6 +11,7 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 | claude.ai (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 | OpenAI Codex CLI / VS Code / app (local session files `~/.codex/sessions`, read-only; optional OTLP) | F (fixture `token_count` / `codex.sse_event`) | F | U (catalog estimate) | F (plan % + reset from `rate_limits`) | F (last 8 days of session files) | P | U (managed launch only) | N |
 | Gemini CLI (OTLP `gemini_cli.api_response`) | F | F | U (catalog estimate) | N | N (from setup on) | P | U | N |
+| Gemini · Antigravity CLI (documented statusLine payload: `quota` buckets, `conversation_title`, `context_window` totals) | F | F | N | F (quota % + reset per bucket) | N (from setup on) | N | N | N |
 | OpenAI API (via local gateway) | F (Chat stream: only with include_usage) | F | U | N | P | F | P | F |
 | ChatGPT (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U ("Auto" → actual unknown) | N | N | N | N | P | N |
 | Gemini API (via local gateway) | F | F | U | N | P | F | P | F |
@@ -35,7 +36,7 @@ Other:
   windows, conversation name, model id and version are kept. Several subscriptions are told apart by the `user.account_uuid` /
   `user.email` that the same session's telemetry carries. Anthropic does not publish the plan size in tokens, so the app shows
   the reported percent and, separately, the tokens it counted itself inside the window. Codex: plan percent and reset time are read from the
-  `rate_limits` block Codex writes into its own session files (fixture-tested). ChatGPT web/app, Gemini, Grok: no source built yet
+  `rate_limits` block Codex writes into its own session files (fixture-tested). Gemini · Antigravity: Antigravity CLI status line (fixture-tested; Google forbids third-party calls to Antigravity endpoints, so the IDE is not covered). ChatGPT web/app, Gemini app/site, Grok Bot: no permitted source
   for subscription quota → **N**.
 - Claude weekly percent per model (e.g. Fable): Claude Code's own `/usage` command (`claude -p /usage --output-format stream-json`),
   every 10 minutes and on demand. Parser tested against the real output of Claude Code 2.1.345 on a Max plan (owner's PC,

@@ -77,7 +77,15 @@ export interface PlanAccountUsage {
   tokens_7d?: number;
   requests_7d?: number;
   requests_without_tokens_7d?: number;
+  /** Our own count since the 1st of this month (null when the account is unknown). */
+  tokens_month?: number | null;
+  requests_month?: number | null;
+  /** Price and extensions the user entered for this subscription. */
+  extra?: PlanExtra | null;
 }
+
+export interface PlanExtension { at: string; amount: string; note: string | null }
+export interface PlanExtra { monthly_price: string | null; currency: string | null; extensions: PlanExtension[] }
 
 export interface ProviderSummary {
   provider: string;

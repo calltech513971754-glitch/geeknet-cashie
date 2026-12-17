@@ -256,3 +256,8 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 - Two invocations in the log have no token line; no count was invented for them: **passed**.
 - **Not run** (did not occur in this log): two chats calling the model at the same moment; a log that shrinks or rotates.
 - Codex: still no `~/.codex` on the PC → nothing to read (not a bug).
+
+## 2026-12-17 — all subscriptions, read time/live, monthly + extensions, reset alerts, Gemini · Antigravity
+- Cloud: `cargo test --workspace --release` 164 passed; clippy -D warnings clean; tsc clean; vitest 44 passed (new: subscriptions-all).
+- Antigravity CLI status line: fixture-tested only (payload shape from antigravity.google/docs/cli/statusline). Not run against a real Antigravity CLI.
+- Windows toast (tauri-plugin-notification): not run on a real Windows PC. Gemini revert: not run on the PC.

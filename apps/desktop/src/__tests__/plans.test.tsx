@@ -53,8 +53,8 @@ describe("fits without scrolling", () => {
   const list = [acc("a", 3), acc("b", 3), acc("c", 2)];
   it("uses the roomy view when there is space, then compact, then pages; no subscription is lost", () => {
     expect(fitAccounts(list, { w: 700, h: 600 })).toMatchObject({ compact: false, cols: 1 });
-    expect(fitAccounts(list, { w: 500, h: 330 })).toMatchObject({ compact: true });
-    expect(fitAccounts(list, { w: 500, h: 330 }).pages).toHaveLength(1);
+    expect(fitAccounts(list, { w: 500, h: 370 })).toMatchObject({ compact: true });
+    expect(fitAccounts(list, { w: 500, h: 370 }).pages).toHaveLength(1);
     const small = fitAccounts(list, { w: 300, h: 150 });
     expect(small.pages.map((p) => p.map((a) => a.account_id))).toEqual([["a"], ["b"], ["c"]]);
     expect(fitAccounts(list, { w: 1000, h: 250 }).cols).toBe(2);

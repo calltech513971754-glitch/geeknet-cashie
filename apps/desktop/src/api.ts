@@ -1,6 +1,6 @@
 // Thin typed bridge to the Rust host. Outside the desktop app (plain browser preview used for
 // screenshots and UI tests) a clearly-labelled demo backend answers instead.
-import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary, BillingRow, PlanAccountUsage } from "./types";
+import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary, BillingRow, PlanAccountUsage, PlanExtra } from "./types";
 import { previewInvoke } from "./preview";
 import type { LoopHit } from "./components/LoopGuard";
 
@@ -31,7 +31,7 @@ export type BrowserExtStatus = {
   profiles: { browser: string; profile: string; name: string | null; loaded: boolean; disabled: boolean; path: string | null }[];
 };
 
-export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "gemini_app" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected" | "unsupported"; observations: number; last_at: string | null };
+export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "antigravity_cli" | "gemini_app" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected" | "unsupported"; observations: number; last_at: string | null };
 
 /** Result of the Claude Code `/usage` check that brings the weekly percent per model. */
 export type ClaudeUsageState = { state: "never" | "busy" | "ok" | "login_needed" | "not_found" | "no_report" | "charged" | "error"; at?: string; detail?: string; auto?: boolean; windows?: number };
@@ -41,6 +41,10 @@ export const api = {
   setDemoMode: (demo: boolean) => call<void>("set_demo_mode", { demo }),
   summary: (since: string) => call<Summary>("summary", { since }),
   planUsage: () => call<PlanAccountUsage[]>("plan_usage"),
+  setPlanExtra: (provider: string, accountId: string | null, extra: PlanExtra | null) => call<void>("set_plan_extra", { provider, accountId, extra }),
+  notifyUser: (title: string, body: string) => call<void>("notify_user", { title, body }),
+  antigravityPlan: () => call<{ path: string; exists: boolean; cli_folder: boolean; changed: boolean; conflict: string | null; token_persisted: boolean }>("antigravity_plan"),
+  antigravityApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("antigravity_apply", { force }),
   getSessionNames: () => call<boolean>("get_session_names_enabled"),
   setSessionNames: (on: boolean) => call<void>("set_session_names_enabled", { on }),
   listRequests: (filter: Filter) => call<RequestRow[]>("list_requests", { filter }),

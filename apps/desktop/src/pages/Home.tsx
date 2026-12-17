@@ -128,7 +128,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         storageKey="homeSplit"
         defaultRatio={1 / 2.2}
         labels={{ divider: "גרור כדי להרחיב או לצמצם את העמודות (חצים במקלדת, לחיצה כפולה לאיפוס)", swap: "החלף צדדים בין העמודות" }}
-        first={<PlanUsage plans={plans} provider={provider} />}
+        first={<PlanUsage plans={plans} provider={provider} onChanged={() => api.planUsage().then(setPlans).catch(() => {})} />}
         second={<Card
           className="fit-card activity"
           title={<><Activity size={18} color="#7c4dff" /> {t("live_activity")}</>}
