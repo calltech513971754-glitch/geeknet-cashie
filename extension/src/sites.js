@@ -6,6 +6,5 @@ export const SEND_FALLBACK = ["button[aria-label*='Send' i]", "button[aria-label
 export const SITES = {
   "chatgpt.com": { provider: "openai", model: ["[data-testid='model-switcher-dropdown-button']", "button[aria-label*='Model']"], stop: ["[data-testid='stop-button']", "button[aria-label*='Stop']"], send: ["[data-testid='send-button']", "#composer-submit-button"] },
   "claude.ai": { provider: "anthropic", model: ["[data-testid='model-selector-dropdown']", "button[data-testid*='model']"], stop: ["button[aria-label*='Stop']"], send: ["button[aria-label*='Send message' i]"] },
-  "gemini.google.com": { provider: "google", model: ["[data-test-id='bard-mode-menu-button']", "button[aria-label*='mode']"], stop: ["button[aria-label*='Stop']"], send: ["button.send-button", "button[aria-label*='Send message' i]"] },
   "grok.com": { provider: "xai", model: ["button[aria-label*='Model']", "[id*='model-select']"], stop: ["button[aria-label*='Stop']"], send: ["button[aria-label*='Submit' i]", "button[type='submit']"] },
 };

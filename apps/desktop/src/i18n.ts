@@ -59,5 +59,5 @@ export function useT() {
   return tFor(useContext(LangCtx));
 }
 
-export const providerName: Record<string, string> = { anthropic: "Claude", openai: "OpenAI", google: "Gemini", xai: "Grok" };
-export const providerTab: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT / OpenAI", google: "Gemini", xai: "Grok" };
+export const providerName: Record<string, string> = { anthropic: "Claude", openai: "OpenAI", xai: "Grok" };
+export const providerTab: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT / OpenAI", xai: "Grok" };
