@@ -18,9 +18,9 @@ function row(i: number, provider: string, model: string | null, displayed: strin
 const requests: RequestRow[] = [
   { ...row(1, "anthropic", "claude-sonnet-demo", null, "GeekNet One", "WIN11", "cli", [53200, 2100], "5.20", "run-1"), session_name: "הדגמה: תיקון כפתור ייצוא", account_label: "demo-a@example.com" },
   row(2, "openai", "gpt-demo", null, "Studio", "Ubuntu (WSL)", "api", [8000, 900], "3.60", "Studio API"),
-  row(3, "openai", null, "Auto", "מחקר", "Chrome", "browser", null, null, "ChatGPT web"),
+  row(3, "google", null, "Auto", "מחקר", "Chrome", "browser", null, null, "Gemini web"),
   row(4, "xai", null, null, "שיווק", "Chrome", "browser", null, null, "Grok web"),
-  row(5, "anthropic", "claude-haiku-demo", null, "Studio", "WIN11", "api", [4000, 1300], "2.40", "Studio API"),
+  row(5, "google", "gemini-demo", null, "Studio", "WIN11", "api", [4000, 1300], "2.40", "Studio API"),
   row(6, "xai", "grok-demo", null, "Studio", "WIN11", "api", [900, 520], "1.20", "Studio API"),
 ];
 
@@ -56,6 +56,7 @@ const summary = (): Summary => ({
   by_provider: [
     { provider: "anthropic", requests: 1, cost_known: "5.20", requests_without_cost: 0, tokens_known: 55300, requests_without_tokens: 0 },
     { provider: "openai", requests: 1, cost_known: "3.60", requests_without_cost: 0, tokens_known: 8900, requests_without_tokens: 0 },
+    { provider: "google", requests: 2, cost_known: "2.40", requests_without_cost: 1, tokens_known: 5300, requests_without_tokens: 1 },
     { provider: "xai", requests: 2, cost_known: "1.20", requests_without_cost: 1, tokens_known: 1420, requests_without_tokens: 1 },
   ],
 });
@@ -79,6 +80,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "tool_status": return [
         { tool: "claude_code", state: "counted", observations: 12, last_at: new Date().toISOString() },
         { tool: "codex", state: "waiting", observations: 0, last_at: null },
+        { tool: "gemini_cli", state: "not_connected", observations: 0, last_at: null },
         { tool: "grok_build", state: "waiting", observations: 0, last_at: null },
         { tool: "gateway", state: "waiting", observations: 0, last_at: null },
         { tool: "browser", state: "not_connected", observations: 0, last_at: null },
@@ -126,6 +128,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
         ];
       case "probe_environment": return [];
       case "codex_telemetry_plan": return { path: "~/.codex/config.toml", exists: true, changed: true, conflict: null, token_persisted: false };
+      case "gemini_telemetry_plan": return { path: "~/.gemini/settings.json", exists: false, changed: true, conflict: null, token_persisted: false };
       case "grok_telemetry_plan": return { path: "~/.grok/config.toml", exists: false, cli_present: false, desktop_present: true, changed: true, conflict: null, token_persisted: false };
       case "claude_telemetry_plan": return { path: "~/.claude/settings.json", exists: true, changed_keys: ["CLAUDE_CODE_ENABLE_TELEMETRY"], conflicts: [], token_persisted: false };
       case "audit_log": return [];

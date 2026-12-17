@@ -124,7 +124,7 @@ describe("compact quota panel", () => {
     expect(screen.getAllByTestId("mini-account")).toHaveLength(2);
     expect(screen.getByText("47%")).toBeTruthy();
     expect(screen.getByText(/בעוד 30 דק׳|בעוד 29 דק׳/)).toBeTruthy();
-    expect(screen.getAllByText(/^מכסת מנוי: לא ידוע/)).toHaveLength(2); // OpenAI and Grok (Gemini removed by the owner)
+    expect(screen.getAllByText(/^מכסת מנוי: לא ידוע/)).toHaveLength(3);
     expect((screen.getByRole("button", { name: /עצור את כל הפעילות/ }) as HTMLButtonElement).disabled).toBe(true);
     vi.restoreAllMocks();
   });

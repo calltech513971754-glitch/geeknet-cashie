@@ -25,7 +25,7 @@ function ToolBadge({ s }: { s?: ToolStatus }) {
 
 /** Real state of the browser extension route, step by step: files, registration, profiles, contact. */
 function ExtState({ ext }: { ext: BrowserExtStatus | null }) {
-  if (!ext) return <div>Grok, ChatGPT ו־Claude באתר: סופר הודעות (טוקנים: אין מקור).</div>;
+  if (!ext) return <div>Gemini, Grok, ChatGPT ו־Claude באתר: סופר הודעות (טוקנים: אין מקור).</div>;
   const when = (t?: string) => t ? new Date(t).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
   const loaded = ext.profiles.filter((p) => p.loaded && !p.disabled);
   const missing = ext.profiles.filter((p) => !p.loaded && !/^(System Profile|Guest Profile)$/.test(p.profile));
@@ -46,6 +46,8 @@ function ExtState({ ext }: { ext: BrowserExtStatus | null }) {
 export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [codex, setCodex] = useState<CodexPlan | null>(null);
+  const [gemini, setGemini] = useState<CodexPlan | null>(null);
+  const [geminiErr, setGeminiErr] = useState<string | null>(null);
   const [grok, setGrok] = useState<Awaited<ReturnType<typeof api.grokTelemetryPlan>> | null>(null);
   const [tools, setTools] = useState<ToolStatus[]>([]);
   const status = (tool: ToolStatus["tool"]) => tools.find((x) => x.tool === tool);
@@ -69,6 +71,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       api.claudeTelemetryPlan().then((p) => { setPlan(p); setPlanErr(null); }).catch((e) => setPlanErr(String(e)));
       api.codexTelemetryPlan().then(setCodex).catch((e) => setMsg(String(e)));
       api.grokTelemetryPlan().then(setGrok).catch(() => setGrok(null));
+      api.geminiTelemetryPlan().then((g) => { setGemini(g); setGeminiErr(null); }).catch((e) => setGeminiErr(String(e)));
     }
     api.toolStatus().then(setTools).catch(() => setTools([]));
     loadExt();
@@ -114,6 +117,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
         <dl className="kv">
           <dt>Claude / Anthropic</dt><dd className="ltr">ANTHROPIC_BASE_URL=http://127.0.0.1:{info?.gateway?.port ?? 47822}/anthropic</dd>
           <dt>OpenAI</dt><dd className="ltr">OPENAI_BASE_URL=http://127.0.0.1:{info?.gateway?.port ?? 47822}/openai/v1</dd>
+          <dt>Gemini</dt><dd className="ltr">http://127.0.0.1:{info?.gateway?.port ?? 47822}/gemini (GOOGLE_GEMINI_BASE_URL / base_url)</dd>
           <dt>Grok / xAI</dt><dd className="ltr">base_url=http://127.0.0.1:{info?.gateway?.port ?? 47822}/xai/v1</dd>
           <dt>סטטיסטיקה</dt><dd className="ltr">{info?.gateway_stats ? Object.entries(info.gateway_stats).map(([k, v]) => `${k}=${v}`).join(" · ") : "—"}</dd>
         </dl>
@@ -140,10 +144,10 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
         ) : planErr ? <div className="err">לא ניתן לקרוא את הגדרות Claude Code: {planErr}</div> : <p className="hint">{info?.preview ? "זמין באפליקציה בלבד" : "טוען..."}</p>}
       </Card>
       <Card title="אתרי AI בדפדפן" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("browser")} /><More iconOnly title="תוסף דפדפן">
-        <p>באתרים של Grok, ChatGPT ו־Claude (Chrome או Edge) אף ספק לא מדווח כמה טוקנים נוצלו. התוסף סופר כל הודעה שאתה שולח כבקשה אחת, עם שם המודל שמוצג באתר. הטוקנים נשארים "לא ידוע". התוסף לא קורא את תוכן השיחה, עוגיות או סיסמאות.</p>
+        <p>באתרים של Gemini, Grok, ChatGPT ו־Claude (Chrome או Edge) אף ספק לא מדווח כמה טוקנים נוצלו. התוסף סופר כל הודעה שאתה שולח כבקשה אחת, עם שם המודל שמוצג באתר. הטוקנים נשארים "לא ידוע". התוסף לא קורא את תוכן השיחה, עוגיות או סיסמאות.</p>
         <p>Chrome לא מאפשר לאפליקציה להתקין תוסף לבד. אחרי "התקן": פתח <span className="ltr">chrome://extensions</span> (או <span className="ltr">edge://extensions</span>), הפעל "מצב מפתח", לחץ "טען פריט לא ארוז" ובחר את התיקייה שמוצגת כאן.</p>
-        <p><strong>חשוב:</strong> התוסף נטען לכל פרופיל של Chrome בנפרד. אם יש לך כמה פרופילים, טען אותו בפרופיל שבו אתה גולש ב־Grok, ChatGPT או Claude. אחרי הטעינה רענן (F5) לשוניות של האתרים שכבר היו פתוחות.</p>
-        <p>לא נספרים: אפליקציות שולחן העבודה והטלפון. נבדק בבדיקות אוטומטיות, עדיין לא מול האתרים עצמם.</p>
+        <p><strong>חשוב:</strong> התוסף נטען לכל פרופיל של Chrome בנפרד. אם יש לך כמה פרופילים, טען אותו בפרופיל שבו אתה גולש ב־Grok וב־Gemini. אחרי הטעינה רענן (F5) לשוניות של האתרים שכבר היו פתוחות.</p>
+        <p>לא נספרים: Gemini שבתוך Chrome (חלונית הצד), אפליקציות שולחן העבודה והטלפון. נבדק בבדיקות אוטומטיות, עדיין לא מול האתרים עצמם.</p>
       </More></div>}>
         <ExtState ext={ext} />
         {extFolder && (
@@ -181,6 +185,18 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
             </div>
           </>
         ) : <p className="hint">זמין באפליקציה בלבד</p>}
+      </Card>
+      <Card title="Gemini CLI" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("gemini_cli")} /><More iconOnly title="Gemini CLI">{gemini && <p>קובץ ההגדרות: <span className="ltr">{gemini.path}</span></p>}<p>נכתב רק בלוק <span className="ltr">telemetry</span> בקובץ ההגדרות של Gemini CLI, שמפנה את הדיווח הרשמי שלו ל־collector המקומי. נספרים טוקנים לכל בקשה ולכל מודל. תוכן prompts נשאר כבוי, וכתובת הדוא"ל שלך לא נשמרת.</p><p>הפעל מחדש את Gemini CLI לאחר השינוי. האתר והאפליקציה של Gemini לא מדווחים טוקנים. שים לב: לפי Google, מאז 18.6.2026 Gemini CLI עובד רק עם מפתח API בתשלום או רישיון ארגוני; מנויי Pro/Ultra עברו ל־Antigravity, שעדיין לא נתמך כאן. עדיין לא נוסה מול Gemini CLI אמיתי.</p></More></div>}>
+        {gemini ? (
+          <>
+            {gemini.conflict ? <div className="err">ב־Gemini CLI מוגדר יעד טלמטריה אחר (<span className="ltr">{gemini.conflict}</span>). לא נחליף אותו בשקט.</div>
+              : !gemini.changed ? <div className="okmsg">כבר מוגדר</div> : <div>יתווסף דיווח ל־collector המקומי</div>}
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn primary" disabled={!!gemini.conflict || !gemini.changed || !gemini.token_persisted} onClick={() => run(() => api.geminiTelemetryApply(false), (r) => `עודכן, הפעל מחדש את הכלי. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
+              {gemini.conflict && <button className="btn danger" onClick={() => run(() => api.geminiTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים</button>}
+            </div>
+          </>
+        ) : geminiErr ? <div className="err">{geminiErr}</div> : <p className="hint">זמין באפליקציה בלבד</p>}
       </Card>
       <Card title="Grok Build" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><ToolBadge s={status("grok_build")} /><More iconOnly title="Grok Build">
         <p><strong>התוכנה (Grok Build לשולחן העבודה):</strong> נספרת לבד, בלי הגדרה. התוכנה שומרת במחשב רשומה לכל הודעה, ו־GeekNet_Cashier קורא משם, לקריאה בלבד, רק את שעת ההודעה ושם המודל. תוכן השיחה ופרטי ההתחברות לא נקראים. כל הודעה ששלחת נספרת כבקשה אחת. התוכנה עצמה רושמת 0 במונה הטוקנים, ולכן הטוקנים מוצגים "לא ידוע" ולא 0. המבנה לא מתועד ונבדק על שיחה אחת בלבד.</p>

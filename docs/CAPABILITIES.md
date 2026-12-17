@@ -10,10 +10,6 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 | Anthropic API (via local gateway) | F (mock upstream, JSON + SSE) | F | U (dated catalog estimate) | N | P | F (fixed host allowlist) | P (kill switch blocks new requests) | F |
 | claude.ai (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 | OpenAI Codex CLI / VS Code / app (local session files `~/.codex/sessions`, read-only; optional OTLP) | F (fixture `token_count` / `codex.sse_event`) | F | U (catalog estimate) | F (plan % + reset from `rate_limits`) | F (last 8 days of session files) | P | U (managed launch only) | N |
-> **2026-12-16: Gemini removed from the app at the owner's request.** Nothing from Google is recorded or shown (store drops
-> provider `google`; the extension no longer runs on gemini.google.com). The Gemini rows below describe dormant code only.
-> The native Gemini desktop app (Electron, checked on the owner's PC) was never measurable: no local usage record, no telemetry.
-
 | Gemini CLI (OTLP `gemini_cli.api_response`) | F | F | U (catalog estimate) | N | N (from setup on) | P | U | N |
 | OpenAI API (via local gateway) | F (Chat stream: only with include_usage) | F | U | N | P | F | P | F |
 | ChatGPT (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U ("Auto" → actual unknown) | N | N | N | N | P | N |

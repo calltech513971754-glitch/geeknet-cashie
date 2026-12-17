@@ -10,6 +10,7 @@ pub mod claude_settings;
 pub mod claude_transcripts;
 pub mod codex_logs;
 pub mod codex_settings;
+pub mod gemini_desktop;
 pub mod gemini_settings;
 pub mod grok_daemon_log;
 pub mod grok_desktop;
@@ -433,7 +434,7 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                     continue;
                 }
                 match store.ingest(&o) {
-                    Ok(geeknet_core::store::IngestOutcome::Duplicate | geeknet_core::store::IngestOutcome::Ignored) => {
+                    Ok(geeknet_core::store::IngestOutcome::Duplicate) => {
                         stats.duplicates.fetch_add(1, Ordering::Relaxed);
                     }
                     Ok(_) => {

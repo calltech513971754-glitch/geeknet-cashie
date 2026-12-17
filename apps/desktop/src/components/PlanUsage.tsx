@@ -11,7 +11,7 @@ const WINDOW_LABEL: Record<string, string> = {
   spend_limit: "מגבלת הוצאה",
 };
 
-const TOOL: Record<string, string> = { anthropic: "Claude Code", openai: "Codex" };
+const TOOL: Record<string, string> = { anthropic: "Claude Code", openai: "Codex", google: "Gemini CLI" };
 
 /** Window name → label. A separate quota (e.g. per model) arrives as `window:name`. */
 export function windowLabel(w: string, short = false): string {
@@ -196,14 +196,14 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
           <p>האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
           <p>האחוז לפי מודל (למשל Fable) נבדק כל 10 דקות דרך הפקודה <span className="ltr">/usage</span> של Claude Code, בלי לשלוח שאלה למודל ובלי לצרוך טוקנים.</p>
           {inTauri && <UsageAuto />}
-          <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. ל־Grok עדיין אין מקור למכסת מנוי, ולכן היא לא מוצגת.</p>
+          <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. ל־Gemini ול־Grok עדיין אין מקור למכסת מנוי, ולכן היא לא מוצגת.</p>
         </More>
       </div>}>
       <div className="fit" ref={box}>
         {list.length === 0 ? (
           <Empty>
-            {provider === "xai"
-              ? "ל־Grok אין מקור רשמי למכסת מנוי, ולכן אי אפשר להציג כמה נשאר."
+            {provider === "google" || provider === "xai"
+              ? `ל־${provider === "google" ? "Gemini" : "Grok"} אין מקור רשמי למכסת מנוי (לא באתר, לא באפליקציה למחשב), ולכן אי אפשר להציג כמה נשאר.`
               : "עדיין לא התקבל נתון מכסה. ב־Claude הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code, וב־Codex אחרי הבקשה הראשונה."}
           </Empty>
         ) : (
