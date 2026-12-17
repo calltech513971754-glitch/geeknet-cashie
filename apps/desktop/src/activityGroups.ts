@@ -1,6 +1,7 @@
 // Folds the activity rows of one session (same provider + session id) into one group, so a
 // conversation with several requests shows as one line that opens to its requests.
-// Rows without a session id are never merged (no guessing by name, time or account).
+// Rows without a session id are never merged automatically (no guessing by name, time or account);
+// the user can merge conversations by hand (group_key from the backend).
 import type { RequestRow } from "./types";
 
 export interface ActivityGroup {
@@ -8,11 +9,14 @@ export interface ActivityGroup {
   rows: RequestRow[]; // newest first, as the backend sends them
 }
 
+/** The row's own conversation key, as the backend names it: session id, else "req:<request id>". */
+export const convKey = (r: RequestRow) => r.session_id ?? `req:${r.id}`;
+
 export function groupBySession(rows: RequestRow[]): ActivityGroup[] {
   const out: ActivityGroup[] = [];
   const at = new Map<string, ActivityGroup>();
   for (const r of rows) {
-    const key = r.session_id ? `${r.provider ?? ""}|${r.session_id}` : `req|${r.id}`;
+    const key = `${r.provider ?? ""}|${r.group_key ?? convKey(r)}`;
     const g = at.get(key);
     if (g) g.rows.push(r);
     else {
@@ -22,6 +26,12 @@ export function groupBySession(rows: RequestRow[]): ActivityGroup[] {
     }
   }
   return out;
+}
+
+/** The row that names the group: the conversation others were merged into, else the newest. */
+export function headRow(g: ActivityGroup): RequestRow {
+  const target = g.rows[0].group_key;
+  return g.rows.find((r) => convKey(r) === target) ?? g.rows[0];
 }
 
 /** Input + output of one row; null when either side is unknown. */

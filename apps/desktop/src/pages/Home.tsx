@@ -8,7 +8,7 @@ import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, Req
 import { PlanUsage } from "../components/PlanUsage";
 import { SplitPane } from "../components/SplitPane";
 import { RequestDetails } from "./RequestDetails";
-import { groupBySession, groupModels, groupTokens, rowTokens, type ActivityGroup } from "../activityGroups";
+import { convKey, groupBySession, groupModels, groupTokens, headRow, rowTokens, type ActivityGroup } from "../activityGroups";
 
 const PROVIDERS = ["anthropic", "openai", "xai"] as const;
 // Heights in px; they must match .activity in styles.css.
@@ -43,7 +43,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [box, size] = useSize<HTMLDivElement>();
   const [selected, setSelected] = useState<RequestRow | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [renaming, setRenaming] = useState<RequestRow | null>(null);
+  const [renaming, setRenaming] = useState<ActivityGroup | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
   const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
@@ -87,7 +87,6 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const activeRuns = runs.filter((r) => r.state === "running" && (!provider || r.provider === provider));
   const monthly = budgets.find((b) => b.budget.period === "month");
   // as many rows as fit the window; the rest is on the next pages (no scrollbar)
-  const perPage = size ? Math.max(1, Math.floor((size.h - HEAD_H) / ROW_H)) : Math.max(1, rows.length);
   // one line per session; an opened session lists its requests under it
   const groups = groupBySession(rows);
   const lines: { g: ActivityGroup; r?: RequestRow }[] = [];
@@ -95,6 +94,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
     lines.push({ g });
     if (g.rows.length > 1 && open.has(g.key)) for (const r of g.rows) lines.push({ g, r });
   }
+  const perPage = size ? Math.max(1, Math.floor((size.h - HEAD_H) / ROW_H)) : Math.max(1, lines.length);
   const pages = Math.max(1, Math.ceil(lines.length / perPage));
   const at = Math.min(page, pages - 1);
   const shown = lines.slice(at * perPage, (at + 1) * perPage);
@@ -158,7 +158,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                 )}
                 {shown.map(({ g, r: child }) => {
                   const single = g.rows.length === 1;
-                  const r = child ?? g.rows[0];
+                  const r = child ?? headRow(g);
                   const many = !child && !single;
                   const expanded = open.has(g.key);
                   const runOf = (x: RequestRow) => (x.parent_agent ? runs.find((y) => y.id === x.parent_agent) : undefined);
@@ -187,12 +187,11 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                               <div className="conv-name" title={r.session_name ?? undefined}>
                                 {many && <span className="badge nodot count">{g.rows.length}</span>}
                                 {r.session_name ?? <span className="muted">{r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? t("unknown")}</span>}
+                                {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}
                               </div>
                               <div className="hint ltr" title={r.account_label ?? r.account_id ?? undefined}>{r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : "")}</div>
                             </div>
-                            {r.session_id || r.project ? (
-                              <button className="btn icon-only rename" aria-label="שינוי שם לשיחה ולפרויקט" title="שינוי שם לשיחה ולפרויקט" onClick={(e) => { e.stopPropagation(); setRenaming(r); }}><Pencil size={13} /></button>
-                            ) : null}
+                            <button className="btn icon-only rename" aria-label="שינוי שם ומיזוג שיחה" title="שינוי שם לשיחה ולפרויקט, מיזוג עם שיחה אחרת" onClick={(e) => { e.stopPropagation(); setRenaming(g); }}><Pencil size={13} /></button>
                           </div>
                         )}
                       </td>
@@ -244,33 +243,52 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       </div>
 
       {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} />}
-      {renaming && <RenameDialog r={renaming} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
+      {renaming && <RenameDialog g={renaming} groups={groups} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
     </div>
   );
 }
 
 /** Rename the conversation and/or the project of an activity line. Stored as a manual name,
  * so names detected later never overwrite it; the detected folder stays for mappings. */
-function RenameDialog({ r, onClose, onSaved }: { r: RequestRow; onClose: () => void; onSaved: (m: string) => void }) {
+function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; groups: ActivityGroup[]; onClose: () => void; onSaved: (m: string) => void }) {
+  const r = headRow(g);
+  const key = convKey(r);
   const [conv, setConv] = useState(r.session_name ?? "");
   const [proj, setProj] = useState(r.project_label ?? "");
+  const [into, setInto] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  // other conversations of the same provider on screen, to merge this one into
+  const others = groups.filter((x) => x !== g && x.rows[0].provider === r.provider);
+  const merged = [...new Set(g.rows.map(convKey))].filter((k) => k !== key);
+  const nameOf = (x: ActivityGroup) => { const h = headRow(x); return `${h.session_name ?? (h.session_id ? fallbackTitle(h) : "ללא שם")} · ${time(h.first_seen_at)}`; };
   const save = async () => {
     try {
-      if (r.session_id && conv.trim() !== (r.session_name ?? "")) await api.renameSession(r.provider, r.session_id, conv.trim() || null);
+      if (conv.trim() !== (r.session_name ?? "")) await api.renameSession(r.provider, key, conv.trim() || null);
       if (r.project && proj.trim() !== (r.project_label ?? "")) await api.setProjectAlias(r.project, proj.trim() || null);
-      onSaved("השם נשמר. שם שנתת לא יוחלף בשם שמזוהה אוטומטית");
+      if (into === "split") for (const k of merged) await api.linkConversation(r.provider, k, null);
+      else if (into) {
+        const target = groups.find((x) => x.key === into);
+        if (target) for (const k of [key, ...merged]) await api.linkConversation(r.provider, k, target.rows[0].group_key ?? convKey(headRow(target)));
+      }
+      onSaved(into === "split" ? "השיחות הופרדו" : into ? "השיחות מוזגו לשורה אחת" : "השם נשמר. שם שנתת לא יוחלף בשם שמזוהה אוטומטית");
     } catch (e) { setErr(String(e)); }
   };
   return (
     <div className="drawer-bg" onClick={onClose} role="dialog" aria-modal="true" aria-label="שינוי שם">
       <div onClick={(e) => e.stopPropagation()} className="drawer" style={{ maxWidth: 440 }}>
-        <Card title="שינוי שם" extra={<button className="btn" onClick={onClose}>סגור</button>}>
+        <Card title="שינוי שם ומיזוג" extra={<button className="btn" onClick={onClose}>סגור</button>}>
           <form className="rename-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
-            {r.session_id && <label>שם השיחה<input autoFocus value={conv} maxLength={120} onChange={(e) => setConv(e.target.value)} placeholder={fallbackTitle(r)} /></label>}
-            {r.project && <label>שם הפרויקט<input autoFocus={!r.session_id} value={proj} maxLength={120} onChange={(e) => setProj(e.target.value)} placeholder={r.project} />
+            <label>שם השיחה<input autoFocus value={conv} maxLength={120} onChange={(e) => setConv(e.target.value)} placeholder={r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? "שיחה"} /></label>
+            {r.project && <label>שם הפרויקט<input value={proj} maxLength={120} onChange={(e) => setProj(e.target.value)} placeholder={r.project} />
               <span className="hint">התיקייה שזוהתה: <bdi>{r.project}</bdi></span></label>}
-            <p className="hint">שדה ריק מחזיר את השם שזוהה אוטומטית.</p>
+            {(others.length > 0 || merged.length > 0) && <label>מיזוג שיחות
+              <select value={into} onChange={(e) => setInto(e.target.value)}>
+                <option value="">ללא שינוי</option>
+                {merged.length > 0 && <option value="split">הפרד את {merged.length + 1} השיחות שמוזגו</option>}
+                {others.map((x) => <option key={x.key} value={x.key}>צרף אל: {nameOf(x)}</option>)}
+              </select>
+              <span className="hint">מיזוג משנה רק את התצוגה. השימוש והעלות לא משתנים.</span></label>}
+            <p className="hint">שדה שם ריק מחזיר את השם שזוהה אוטומטית.</p>
             {err && <div className="banner demo" role="alert">{err}</div>}
             <div className="row" style={{ gap: 8 }}><button className="btn primary" type="submit">שמור</button><button className="btn" type="button" onClick={onClose}>ביטול</button></div>
           </form>

@@ -40,6 +40,8 @@ export interface RequestRow {
   account_label?: string | null;
   /** Name the user gave the project folder; null = show the detected folder name. */
   project_label?: string | null;
+  /** Conversation this row is shown under (session id, "req:<id>", or the one it was merged into). */
+  group_key?: string | null;
 }
 
 export interface PlanWindow {

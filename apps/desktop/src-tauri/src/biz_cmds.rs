@@ -109,6 +109,11 @@ pub fn rename_session(state: State<AppState>, provider: Option<String>, session_
 }
 
 #[tauri::command]
+pub fn link_conversation(state: State<AppState>, provider: Option<String>, from: String, into: Option<String>) -> CmdResult<()> {
+    state.store(|s| s.link_conversation(provider.as_deref(), &from, into.as_deref(), ACTOR))
+}
+
+#[tauri::command]
 pub fn set_project_alias(state: State<AppState>, folder: String, name: Option<String>) -> CmdResult<()> {
     state.store(|s| s.set_project_alias(&folder, name.as_deref(), ACTOR))
 }

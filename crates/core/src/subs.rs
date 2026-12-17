@@ -1055,6 +1055,39 @@ mod tests {
     }
 
     #[test]
+    fn conversations_merge_by_hand_and_rows_without_session_can_be_named() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.ingest(&obs("a1", "sess-a", "acc", 10)).unwrap();
+        s.ingest(&obs("b1", "sess-b", "acc", 10)).unwrap();
+        s.ingest(&obs("c1", "sess-c", "acc", 10)).unwrap();
+        let key = |s: &Store, sid: &str| {
+            let rows = s.list_requests(&crate::store::Filter::default()).unwrap();
+            rows.into_iter().find(|r| r.session_id.as_deref() == Some(sid)).unwrap().group_key.unwrap()
+        };
+        assert_eq!(key(&s, "sess-b"), "sess-b");
+        s.link_conversation(Some("anthropic"), "sess-b", Some("sess-a"), "user").unwrap();
+        assert_eq!(key(&s, "sess-b"), "sess-a");
+        // merging the group into a third one moves its members along (flat groups)
+        s.link_conversation(Some("anthropic"), "sess-a", Some("sess-c"), "user").unwrap();
+        assert_eq!(key(&s, "sess-a"), "sess-c");
+        assert_eq!(key(&s, "sess-b"), "sess-c");
+        assert!(s.link_conversation(Some("anthropic"), "sess-c", Some("sess-b"), "user").is_err(), "no loop");
+        s.link_conversation(Some("anthropic"), "sess-b", None, "user").unwrap();
+        assert_eq!(key(&s, "sess-b"), "sess-b");
+        // a request without a session id (e.g. a web chat message) gets a name by its own key
+        let mut o = obs("w1", "x", "acc", 10);
+        o.session_id = None;
+        s.ingest(&o).unwrap();
+        let id = s.list_requests(&crate::store::Filter::default()).unwrap().into_iter().find(|r| r.session_id.is_none()).unwrap().id;
+        let wkey = format!("req:{id}");
+        s.rename_session(Some("anthropic"), &wkey, Some("ChatGPT plan"), "user").unwrap();
+        let rows = s.list_requests(&crate::store::Filter::default()).unwrap();
+        let w = rows.iter().find(|r| r.id == id).unwrap();
+        assert_eq!(w.session_name.as_deref(), Some("ChatGPT plan"));
+        assert_eq!(w.group_key.as_deref(), Some(wkey.as_str()));
+    }
+
+    #[test]
     fn transcript_title_names_the_conversation_and_project_fills_only_when_unknown() {
         let mut s = Store::open_in_memory().unwrap();
         s.ingest(&obs("t1", "sess-old", "acc", 100)).unwrap();

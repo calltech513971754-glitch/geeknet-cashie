@@ -46,6 +46,7 @@ const plans: PlanAccountUsage[] = [
 ];
 const sessionTitles: Record<string, string> = {};
 const projectAliases: Record<string, string> = {};
+const links: Record<string, string> = {};
 let sessionNames = true;
 
 let runs: ManagedRun[] = [
@@ -97,7 +98,12 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "list_requests": {
         const f = (args.filter ?? {}) as { provider?: string };
         return requests.filter((r) => !f.provider || r.provider === f.provider)
-          .map((r) => ({ ...r, session_name: (r.session_id && sessionTitles[r.session_id]) ?? r.session_name, project_label: (r.project && projectAliases[r.project]) ?? null }));
+          .map((r) => { const k = r.session_id ?? `req:${r.id}`; return { ...r, session_name: sessionTitles[k] ?? r.session_name, project_label: (r.project && projectAliases[r.project]) ?? null, group_key: links[k] ?? k }; });
+      }
+      case "link_conversation": {
+        const from = String(args.from), into = args.into == null ? null : String(args.into);
+        if (into && into !== from) { const to = links[into] ?? into; links[from] = to; for (const k of Object.keys(links)) if (links[k] === from) links[k] = to; } else delete links[from];
+        return null;
       }
       case "rename_session": {
         const t = String(args.title ?? "").trim();

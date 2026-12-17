@@ -58,12 +58,22 @@ describe("app shell (browser preview backend)", () => {
     fireEvent.click(group);
     expect(await screen.findByTitle("לחץ לסגירת הפירוט")).toBeTruthy();
     expect(screen.getAllByText(/↳ בקשה/)).toHaveLength(3);
-    fireEvent.click(within(group).getByLabelText("שינוי שם לשיחה ולפרויקט"));
+    fireEvent.click(within(group).getByLabelText("שינוי שם ומיזוג שיחה"));
     fireEvent.change(await screen.findByLabelText("שם השיחה"), { target: { value: "שיחה שלי" } });
     fireEvent.change(screen.getByLabelText(/שם הפרויקט/), { target: { value: "פרויקט שלי" } });
     fireEvent.click(screen.getByText("שמור"));
     expect(await screen.findByText("שיחה שלי")).toBeTruthy();
     expect(screen.getAllByText("פרויקט שלי").length).toBeGreaterThan(0);
+    // merge another conversation (a row without a session id) into it, then split again
+    const lines = () => screen.getAllByRole("row").length;
+    const before = lines();
+    const gpt = screen.getAllByText("claude-haiku-demo").map((e) => e.closest("tr")!).find((tr) => !tr.className)!;
+    fireEvent.click(within(gpt as HTMLElement).getByLabelText("שינוי שם ומיזוג שיחה"));
+    fireEvent.change(await screen.findByLabelText(/מיזוג שיחות/), { target: { value: screen.getByText(/צרף אל: שיחה שלי/).getAttribute("value") } });
+    fireEvent.click(screen.getByText("שמור"));
+    expect(await screen.findByText("השיחות מוזגו לשורה אחת")).toBeTruthy();
+    await waitFor(() => expect(lines()).toBe(before)); // one line less, one more request inside the open group
+    expect(screen.getByText("· מוזג")).toBeTruthy();
   });
   it("switching to English flips direction to LTR", async () => {
     render(<App />);

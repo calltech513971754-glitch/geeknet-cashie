@@ -9,6 +9,9 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 - Rename from the activity line (pencil on hover): conversation name is stored as the manual title (wins over names detected
   later, empty restores the detected one); project name is a display alias for the detected folder, so folder mappings keep
   working. Tested (cargo + vitest); unverified on the owner's PC.
+- Merge conversations by hand from the same dialog ("צרף אל" another conversation of the same provider, or split again).
+  Display only: usage and cost rows are untouched. Rows without a session id (e.g. ChatGPT web messages) can now be named
+  and merged too, keyed as `req:<request id>`. Tested (cargo + vitest).
 
 ## [Unreleased] - 2026-12-17 — weekly history, start with Windows, second Claude account, mini panel
 ### Added

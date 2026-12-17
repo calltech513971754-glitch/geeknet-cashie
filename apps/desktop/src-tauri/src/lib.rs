@@ -1399,6 +1399,7 @@ pub fn run() {
             biz_cmds::rename_conversation,
             biz_cmds::rename_session,
             biz_cmds::set_project_alias,
+            biz_cmds::link_conversation,
             biz_cmds::assign_conversation,
             biz_cmds::open_safe_url,
             biz_cmds::get_titles_from_content,

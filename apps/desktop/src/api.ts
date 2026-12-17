@@ -45,6 +45,7 @@ export const api = {
   setSessionNames: (on: boolean) => call<void>("set_session_names_enabled", { on }),
   listRequests: (filter: Filter) => call<RequestRow[]>("list_requests", { filter }),
   renameSession: (provider: string | null, sessionId: string, title: string | null) => call<void>("rename_session", { provider, sessionId, title }),
+  linkConversation: (provider: string | null, from: string, into: string | null) => call<void>("link_conversation", { provider, from, into }),
   setProjectAlias: (folder: string, name: string | null) => call<void>("set_project_alias", { folder, name }),
   exportCsv: (filter: Filter) => call<string>("export_csv", { filter }),
   backupNow: () => call<string>("backup_now"),
