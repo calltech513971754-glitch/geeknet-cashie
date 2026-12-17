@@ -399,3 +399,17 @@ dl.kv dd { margin: 0; }
 .fable-watch .fable-meta { display: grid; gap: 2px; }
 .session-ctl.compact { border: 0; padding: 0; margin: 4px 0 0; }
 .fable-watch.compact .btn { padding: 3px 8px; font-size: 12px; }
+/* subscriptions: read time / live, month, price; cards for subscriptions without a quota source */
+.plan-foot { display: flex; align-items: center; gap: 10px; height: 18px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+.plan-foot > * { flex: none; }
+.plan-foot .plan-month { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.plan-live { color: #15803d; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.plan-stale { color: var(--ink-2); }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34,197,94,.2); }
+.plan-foot .btn.plan-money { height: 18px; padding: 0 8px; font-size: 11px; margin-inline-start: auto; }
+.plan-account.missing { background: rgba(245,243,255,.5); border-style: dashed; }
+.plan-missing { white-space: normal; height: auto; min-height: 42px; font-size: 12px; line-height: 16px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.plan-ext-list { margin: 0 0 8px; padding-inline-start: 18px; font-size: 13px; }
+.plan-ext-list .btn { height: 22px; padding: 0 8px; font-size: 11px; }
+[data-theme="dark"] .plan-account.missing { background: #211d3d; }
+[data-theme="dark"] .plan-live { color: #4ade80; }

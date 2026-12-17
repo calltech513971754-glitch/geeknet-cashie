@@ -6,10 +6,12 @@
 //! * Bounded queue to a single writer thread: when full we answer 503 so OTLP exporters retry
 //!   (backpressure) instead of growing memory without bound.
 
+pub mod antigravity_cli;
 pub mod claude_settings;
 pub mod claude_transcripts;
 pub mod codex_logs;
 pub mod codex_settings;
+pub mod gemini_desktop;
 pub mod gemini_settings;
 pub mod grok_daemon_log;
 pub mod grok_desktop;
@@ -50,6 +52,8 @@ pub enum WriterMsg {
     Status(Box<geeknet_core::plan::StatusReport>),
     /// Plan windows of another provider's tool, read from that tool's own local files.
     ProviderStatus { report: Box<geeknet_core::plan::StatusReport>, provider: &'static str, source: &'static str },
+    /// Antigravity CLI status line: quota buckets, conversation name and running token totals.
+    Antigravity { report: Box<antigravity_cli::AgReport>, machine: String },
     /// From Claude Code telemetry: sign-in e-mail / organization of an account uuid.
     AccountLabel { account_id: String, email: Option<String>, organization_id: Option<String> },
     /// Claude Code gate hook: is this session's subscription switched OFF? Answered in queue order,
@@ -302,6 +306,16 @@ async fn claude_statusline(State(st): State<AppState>, h: HeaderMap, body: Bytes
     Ok(text)
 }
 
+/// Antigravity CLI status line (same relay script as Claude Code, its own route).
+async fn antigravity_statusline(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<String, StatusCode> {
+    authorized(&st, &h)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let r = antigravity_cli::parse(&v, true, chrono::Utc::now()).ok_or(StatusCode::BAD_REQUEST)?;
+    let text = geeknet_core::plan::status_line_text(&r.status);
+    enqueue_msgs(&st, [WriterMsg::Antigravity { report: Box::new(r), machine: st.machine.to_string() }])?;
+    Ok(text)
+}
+
 async fn health(State(st): State<AppState>, h: HeaderMap) -> Result<Json<Value>, StatusCode> {
     authorized(&st, &h)?;
     let s = &st.stats;
@@ -331,12 +345,38 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .route("/hooks/claude", post(claude_hook))
         .route("/hooks/claude/statusline", post(claude_statusline))
         .route("/hooks/claude/gate", post(claude_gate))
+        .route("/hooks/antigravity/statusline", post(antigravity_statusline))
         .route("/health", get(health))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(st)
 }
 
 /// Spawn the writer thread that owns the SQLite connection.
+/// Store one Antigravity status line report: account label, quota windows, and the tokens added
+/// since the last report of the same conversation (running totals kept in settings).
+pub fn record_antigravity(store: &mut Store, r: &antigravity_cli::AgReport, machine: &str) -> geeknet_core::store::Result<bool> {
+    let mut changed = false;
+    if let Some(e) = &r.email {
+        changed |= store.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
+        store.set_session_email(&r.status.session_id, e)?;
+    }
+    changed |= store.record_status(&r.status, antigravity_cli::PROVIDER, antigravity_cli::SOURCE)?;
+    if let Some((i, o)) = r.totals {
+        let key = format!("antigravity_totals:{}", r.status.session_id);
+        let prev = store.get_setting(&key)?.and_then(|v| {
+            let (a, b) = v.split_once(',')?;
+            Some((a.parse().ok()?, b.parse().ok()?))
+        });
+        if let Some(obs) = antigravity_cli::delta_observation(r, prev, machine, chrono::Utc::now()) {
+            if matches!(store.ingest(&obs)?, geeknet_core::store::IngestOutcome::New(_) | geeknet_core::store::IngestOutcome::Merged(_)) {
+                changed = true;
+            }
+        }
+        store.set_setting(&key, &format!("{i},{o}"))?;
+    }
+    Ok(changed)
+}
+
 pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn() + Send>>) -> SyncSender<WriterMsg> {
     let (tx, rx) = sync_channel::<WriterMsg>(QUEUE_CAPACITY);
     std::thread::Builder::new()
@@ -382,6 +422,24 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                             Err(e) => {
                                 stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
                                 tracing::warn!("provider status failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
+                        continue;
+                    }
+                    WriterMsg::Antigravity { mut report, machine } => {
+                        if store.get_setting(SETTING_SESSION_NAMES).ok().flatten().as_deref() == Some("0") {
+                            report.status.session_name = None;
+                        }
+                        match record_antigravity(&mut store, &report, &machine) {
+                            Ok(true) => {
+                                if let Some(cb) = &on_ingest {
+                                    cb();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("antigravity status failed: {}", geeknet_core::redact::redact(&e.to_string()));
                             }
                         }
                         continue;
@@ -457,7 +515,7 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                     continue;
                 }
                 match store.ingest(&o) {
-                    Ok(geeknet_core::store::IngestOutcome::Duplicate | geeknet_core::store::IngestOutcome::Ignored) => {
+                    Ok(geeknet_core::store::IngestOutcome::Duplicate) => {
                         stats.duplicates.fetch_add(1, Ordering::Relaxed);
                     }
                     Ok(_) => {

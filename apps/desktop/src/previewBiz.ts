@@ -98,7 +98,7 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
     case "provider_diagnostics": {
       const web = (p: boolean, m: boolean) => ({ extension_installed: true, pages: p ? { total: 12, day: 3, last_at: iso(30) } : null, messages: m ? { total: 9, day: 2, last_at: iso(31) } : null });
       return ok({ collector_running: true, anthropic: { web: web(true, true), otel: { total: 120, day: 40, last_at: iso(2) } }, openai: { web: web(false, false), codex_files: null, otel: null },
-        xai: { web: web(false, false), desktop_present: true, desktop: { total: 2, day: 0, last_at: iso(3000) }, cli_configured: false, otel: null } });
+        google: { web: web(true, false), cli_configured: false, otel: null }, xai: { web: web(false, false), desktop_present: true, desktop: { total: 2, day: 0, last_at: iso(3000) }, cli_configured: false, otel: null } });
     }
     case "get_guard_config": return ok(guard);
     case "set_guard_config": guard = (args.config as GuardConfig) ?? guard; return ok();

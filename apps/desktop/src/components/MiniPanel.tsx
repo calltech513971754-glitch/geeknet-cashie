@@ -11,7 +11,7 @@ import { FableWatch } from "./FableWatch";
 import { accountTitle, untilText, windowLabel } from "./PlanUsage";
 import { startOfTodayIso } from "../format";
 
-const OTHERS = ["openai", "xai"] as const;
+const OTHERS = ["openai", "google", "xai"] as const;
 
 function resetAt(iso: string): string {
   const d = new Date(iso);
