@@ -28,8 +28,10 @@ export function loadSplit(key: string, fallback: SplitLayout): SplitLayout {
  * one wider and the other narrower, and a button on the divider that swaps their sides.
  * Double-click on the divider restores the default split. The layout is kept in localStorage.
  */
-export function SplitPane({ storageKey, defaultRatio, first, second, className, labels }: {
+export function SplitPane({ storageKey, defaultRatio, first, second, className, labels, minPx = 380 }: {
   storageKey: string;
+  /** Narrowest a column may get, in px (each column's content is laid out for at least this). */
+  minPx?: number;
   defaultRatio: number;
   first: ReactNode;
   second: ReactNode;
@@ -60,7 +62,9 @@ export function SplitPane({ storageKey, defaultRatio, first, second, className, 
     const rtl = getComputedStyle(root.current).direction === "rtl";
     // The first column sits on the start side: the right in RTL, the left in LTR.
     const startW = rtl ? rect.right - e.clientX : e.clientX - rect.left;
-    setRatio(startW / rect.width);
+    // Keep both columns at least minPx wide (or as close as the window allows).
+    const lo = Math.min(0.5, minPx / rect.width);
+    setRatio(Math.min(1 - lo, Math.max(lo, startW / rect.width)));
   };
   const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
@@ -88,7 +92,7 @@ export function SplitPane({ storageKey, defaultRatio, first, second, className, 
     <div
       ref={root}
       className={`split ${dragging ? "dragging" : ""} ${className ?? ""}`}
-      style={{ gridTemplateColumns: `minmax(0, ${layout.ratio}fr) 12px minmax(0, ${1 - layout.ratio}fr)` }}
+      style={{ gridTemplateColumns: `minmax(min(${minPx}px, 45%), ${layout.ratio * 100}fr) 16px minmax(min(${minPx}px, 45%), ${(1 - layout.ratio) * 100}fr)` }}
     >
       {a}
       <div
@@ -113,7 +117,7 @@ export function SplitPane({ storageKey, defaultRatio, first, second, className, 
         <span className="split-grip" aria-hidden />
         <button type="button" className="split-swap" title={labels.swap} aria-label={labels.swap}
           onClick={() => setLayout((l) => ({ ...l, swapped: !l.swapped, ratio: clampRatio(1 - l.ratio) }))}>
-          <ArrowLeftRight size={13} />
+          <ArrowLeftRight size={11} />
         </button>
       </div>
       {b}
