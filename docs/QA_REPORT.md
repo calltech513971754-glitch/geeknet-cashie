@@ -244,3 +244,15 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
   placeholder "Local session (from a project)" and 1 whose first-prompt title was a machine envelope → fixed in the next build.
 - Browser extension: still no contact from the browser (`native-host-status.json` absent) — **not working yet**; the
   extension is loaded only in Chrome profile "Default". Needs the owner to load it in the profile he browses in.
+
+### 0.1.23 on the owner's PC (2026-12-17 12:37 local, read-only) — Grok Build tokens
+- Before release: parser fixture-tested only (line shapes copied from the real log). It was **not run** on the real log:
+  no Rust toolchain on the PC and its permission check did not allow exporting the log lines. Released on the owner's word.
+- Auto-update 0.1.21 → 0.1.23 by itself (12:34 local): **passed**.
+- Grok Build agent log (`~/.grok/agent-host-daemon/daemon.log`) vs. the app's database (copy), source `grok_daemon_log`,
+  cutoff 2026-12-17T08:40:08Z: **passed**, exact match with an independent count of the log.
+  2 chats, 29 calls: 11 calls 266,635 in / 3,047 out / 149,632 cache read; 18 calls 1,230,467 in / 35,198 out /
+  1,085,056 cache read. Model grok-4.7, timestamps equal, titles stored, cost estimate $0.3271 + $1.0445, 29 distinct ids.
+- Two invocations in the log have no token line; no count was invented for them: **passed**.
+- **Not run** (did not occur in this log): two chats calling the model at the same moment; a log that shrinks or rotates.
+- Codex: still no `~/.codex` on the PC → nothing to read (not a bug).
