@@ -38,9 +38,7 @@ describe("subscriptions and quotas", () => {
   });
 
   it("shows a card for every subscription, unknown ones with the reason", () => {
-    // "live" depends on the clock: pin it to the fixture's time (the test failed after 20:3x UTC)
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
+    vi.spyOn(Date, "now").mockReturnValue(now); // the fixture was read at 20:22; "live" must not depend on the wall clock
     render(<PlanUsage plans={[acc()]} provider={null} />);
     expect(screen.getAllByTestId("plan-account")).toHaveLength(1);
     const missing = screen.getAllByTestId("plan-missing").map((e) => e.textContent ?? "");
@@ -48,6 +46,6 @@ describe("subscriptions and quotas", () => {
     expect(missing.join(" ")).toMatch(/Grok Bot/);
     expect(missing.join(" ")).toMatch(/לא ידוע/);
     expect(screen.getByTestId("plan-read").textContent).toMatch(/^חי · נקרא בשעה/);
-    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 });

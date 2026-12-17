@@ -102,11 +102,11 @@ export function FableWatch({ compact }: { compact?: boolean }) {
       {list.map((s) => (
         <div key={s.session_id} className="fable-session">
           <div className="fable-meta">
-            <div><span className="muted">מנוי:</span> <strong className="ltr">{s.account ?? "לא ידוע"}</strong></div>
-            <div><span className="muted">שיחה:</span> <strong>{s.title ?? `#${s.session_id.slice(0, 8)}`}</strong></div>
-            <div className="hint">פעילות אחרונה {time(s.last)} · {tokens(s.tokens)} טוקנים ב־10 הדקות האחרונות</div>
+            <span><span className="muted">מנוי:</span> <strong className="ltr">{s.account ?? "לא ידוע"}</strong></span>
+            <span><span className="muted">שיחה:</span> <strong>{s.title ?? `#${s.session_id.slice(0, 8)}`}</strong></span>
+            <span className="hint">אחרונה {time(s.last)} · {tokens(s.tokens)} טוקנים ב־10 דק'</span>
           </div>
-          <SessionControl r={s.row} compact />
+          <SessionControl r={s.row} compact onChange={() => { load().catch(() => {}); }} />
         </div>
       ))}
     </div>
