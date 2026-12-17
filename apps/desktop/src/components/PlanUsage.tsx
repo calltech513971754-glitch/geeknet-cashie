@@ -215,7 +215,8 @@ export function PlanUsage({ plans, provider }: { plans: PlanAccountUsage[]; prov
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
                   <span className="hint plan-conv" title={a.last_session_name ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{a.last_session_name ? <> · אחרונה: <strong>{a.last_session_name}</strong></> : null}</span>
                 </div>
-                {a.windows.length === 0 ? <div className="plan-window hint">עוד לא התקבל אחוז למנוי הזה</div> : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
+                {a.windows.length === 0 ? <div className="plan-window hint" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: לא ידוע לחשבון הזה (Claude Code שמחובר אליו עוד לא דיווח)</div> : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
+                {a.requests_7d ? <div className="hint plan-week" data-testid="plan-week">7 ימים אחרונים (ספירה כאן): {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
               </div>
             ))}
           </div>
