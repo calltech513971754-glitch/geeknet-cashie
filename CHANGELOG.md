@@ -1,6 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-17 — Grok Build tokens
+### Added
+- Grok Build desktop app: real tokens per model call (input, output, cache), model, chat name and cost, read-only from the
+  app's own agent log (`~/.grok/agent-host-daemon/daemon.log`, title from `sessions/<id>/meta.json`). No setup needed.
+  Undocumented DEBUG line, seen in one app version; classifier calls carry no counts, so totals can be slightly low.
+- Conversation names read from local files apply to any provider, not only Claude.
+
 ## [Unreleased] - 2026-12-16 — Gemini removed (owner's request)
 ### Removed
 - Everything Gemini in the app: the provider tab, Home card, mini panel row, Settings (Gemini CLI card, gateway line), connection
