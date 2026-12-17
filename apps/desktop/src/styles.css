@@ -393,3 +393,9 @@ dl.kv dd { margin: 0; }
 .ext-steps li.ok { color: var(--ok, #059669); }
 .ext-steps li.bad { color: var(--bad, #dc2626); }
 .session-ctl { border: 1px solid var(--line, #e5e7eb); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+.fable-watch { border: 1px solid #fecdd3; background: #fff1f2; border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; }
+.fable-watch .fable-head { display: flex; align-items: center; gap: 6px; color: #be123c; }
+.fable-watch .fable-session { border-top: 1px solid #fecdd3; margin-top: 8px; padding-top: 8px; }
+.fable-watch .fable-meta { display: grid; gap: 2px; }
+.session-ctl.compact { border: 0; padding: 0; margin: 4px 0 0; }
+.fable-watch.compact .btn { padding: 3px 8px; font-size: 12px; }

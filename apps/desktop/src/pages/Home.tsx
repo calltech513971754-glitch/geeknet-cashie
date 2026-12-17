@@ -8,6 +8,7 @@ import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, Req
 import { PlanUsage } from "../components/PlanUsage";
 import { SplitPane } from "../components/SplitPane";
 import { RequestDetails } from "./RequestDetails";
+import { FableWatch } from "../components/FableWatch";
 import { CTL_LABEL, controllable } from "../components/SessionControl";
 
 const PROVIDERS = ["anthropic", "openai", "xai"] as const;
@@ -120,6 +121,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         </div>
       )}
       {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
+      {(!provider || provider === "anthropic") && <FableWatch />}
       <div className="kpis">
         <Kpi label={t("kpi_cost")} value={money(cost)} note={`${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
         <Kpi label={t("kpi_tokens")} value={tokens(tok)} note={sum && reqToday === 0 ? "לא נספרו בקשות היום" : t("kpi_tokens_note")} icon={<Layers color="#7c4dff" />} tint="#efe8ff" onClick={() => go("reports")} />

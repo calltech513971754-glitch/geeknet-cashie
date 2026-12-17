@@ -26,12 +26,13 @@ pub fn session_controls(state: State<AppState>) -> CmdResult<Value> {
     Ok(json!({ "gate_installed": gate_installed(), "sessions": rows }))
 }
 
-/// action: stop | pause | resume
+/// action: stop | pause | close (clear the old session for good) | resume
 #[tauri::command]
 pub fn session_control(state: State<AppState>, session_id: String, action: String) -> CmdResult<()> {
     let ctl = match action.as_str() {
         "stop" => Some(SessionCtl::Stop),
         "pause" => Some(SessionCtl::Pause),
+        "close" => Some(SessionCtl::HandedOff),
         "resume" => None,
         _ => return Err("unknown action".into()),
     };
@@ -48,7 +49,7 @@ fn cmd_safe(s: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn launch_claude(exe: &std::path::Path, cwd: Option<&str>, prompt: &str) -> Result<(), String> {
+fn launch_agent(exe: &std::path::Path, extra: &[&str], cwd: Option<&str>, prompt: &str) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     let exe_s = exe.to_string_lossy();
     if !cmd_safe(&exe_s) || !cmd_safe(prompt) || cwd.is_some_and(|c| !cmd_safe(c)) {
@@ -59,20 +60,34 @@ fn launch_claude(exe: &std::path::Path, cwd: Option<&str>, prompt: &str) -> Resu
     if let Some(d) = cwd.filter(|d| std::path::Path::new(d).is_dir()) {
         c.raw_arg(format!("/D \"{d}\""));
     }
-    c.raw_arg(format!("\"{exe_s}\" \"{prompt}\""));
+    c.raw_arg(format!("\"{exe_s}\""));
+    for a in extra {
+        c.raw_arg(a);
+    }
+    c.raw_arg(format!("\"{prompt}\""));
     c.creation_flags(0x0800_0000).spawn().map(|_| ()).map_err(err)
 }
 
 #[cfg(not(windows))]
-fn launch_claude(_exe: &std::path::Path, _cwd: Option<&str>, _prompt: &str) -> Result<(), String> {
+fn launch_agent(_exe: &std::path::Path, _extra: &[&str], _cwd: Option<&str>, _prompt: &str) -> Result<(), String> {
     Err("פתיחת חלון חדש נתמכת ב־Windows בלבד".into())
+}
+
+fn find_on_path(names: &[&str]) -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
 }
 
 /// Hand off: write a note from the old session's file (no model, no tokens), close the old session
 /// for good (the gate blocks it), and, if asked, open a new Claude Code window in the same folder
 /// that starts by reading the note. The prompt is returned so the UI can copy it to the clipboard.
 #[tauri::command]
-pub fn session_handoff(state: State<AppState>, session_id: String, launch: bool) -> CmdResult<Value> {
+/// target: "claude" (same agent, default), "sonnet" / "opus" (Claude Code on another model), "codex".
+pub fn session_handoff(state: State<AppState>, session_id: String, launch: bool, target: Option<String>) -> CmdResult<Value> {
+    let target = target.unwrap_or_else(|| "claude".into());
+    if !matches!(target.as_str(), "claude" | "sonnet" | "opus" | "codex") {
+        return Err("unknown target".into());
+    }
     if !gate_installed() {
         return Err("שער Claude Code לא מותקן ב־settings.json, ולכן אין דרך לסגור את השיחה הישנה. הפעל קודם \"ניטור בזמן אמת\"".into());
     }
@@ -91,13 +106,24 @@ pub fn session_handoff(state: State<AppState>, session_id: String, launch: bool)
     let mut launched = false;
     let mut launch_error: Option<String> = None;
     if launch {
-        let configured = state.store(|s| s.get_setting(crate::claude_usage::SETTING_EXE))?;
-        match crate::claude_usage::find_claude(configured.as_deref()) {
-            Some(exe) => match launch_claude(&exe, h.cwd.as_deref(), &prompt) {
+        let (exe, extra, missing): (Option<std::path::PathBuf>, &[&str], &str) = match target.as_str() {
+            "codex" => (find_on_path(&["codex.exe", "codex.cmd", "codex"]), &[], "Codex CLI (codex) לא נמצא במחשב"),
+            t => {
+                let configured = state.store(|s| s.get_setting(crate::claude_usage::SETTING_EXE))?;
+                let extra: &[&str] = match t {
+                    "sonnet" => &["--model", "sonnet"],
+                    "opus" => &["--model", "opus"],
+                    _ => &[],
+                };
+                (crate::claude_usage::find_claude(configured.as_deref()), extra, "Claude Code (claude.exe) לא נמצא במחשב")
+            }
+        };
+        match exe {
+            Some(exe) => match launch_agent(&exe, extra, h.cwd.as_deref(), &prompt) {
                 Ok(()) => launched = true,
                 Err(e) => launch_error = Some(e),
             },
-            None => launch_error = Some("Claude Code (claude.exe) לא נמצא במחשב".into()),
+            None => launch_error = Some(missing.into()),
         }
     }
     Ok(json!({
@@ -107,6 +133,7 @@ pub fn session_handoff(state: State<AppState>, session_id: String, launch: bool)
         "title": h.title,
         "requests": h.requests.len(),
         "files": h.files.len(),
+        "target": target,
         "launched": launched,
         "launch_error": launch_error,
     }))

@@ -107,7 +107,7 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "session_controls": return { gate_installed: true, sessions: Object.entries(sessionCtl).map(([session_id, state]) => ({ session_id, state, since: iso(0) })) };
       case "session_control":
         if (args.action === "resume") delete sessionCtl[String(args.sessionId)];
-        else sessionCtl[String(args.sessionId)] = String(args.action);
+        else sessionCtl[String(args.sessionId)] = args.action === "close" ? "handed_off" : String(args.action);
         return null;
       case "session_handoff":
         sessionCtl[String(args.sessionId)] = "handed_off";
