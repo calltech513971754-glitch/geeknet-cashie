@@ -8,7 +8,7 @@ type Section = { title: string; steps: string[] };
 const he: Section[] = [
   { title: "1. מה רואים בקופה הראשית", steps: [
     "המסך הראשי מציג עלות משוערת וטוקנים של היום, סוכנים פעילים והתראות.",
-    "הלשוניות למעלה מסננות לפי ספק: הכל, Claude, ChatGPT/OpenAI, Grok.",
+    "הלשוניות למעלה מסננות לפי ספק: הכל, Claude, ChatGPT/OpenAI, Gemini, Grok.",
     "ערך שלא ידוע מוצג כ\"לא ידוע\" או \"—\", אף פעם לא כאפס.",
   ] },
   { title: "2. ספירת טוקנים של Claude Code", steps: [
@@ -16,8 +16,9 @@ const he: Section[] = [
     "הגדרות ← \"Claude Code — טלמטריה רשמית\" ← \"הגדר (עם גיבוי)\".",
     "פתח מחדש את Claude Code. מעכשיו כל בקשה נספרת בזמן אמת.",
   ] },
-  { title: "3. ספירת טוקנים של GPT (Codex)", steps: [
+  { title: "3. ספירת טוקנים של GPT (Codex) ושל Gemini CLI", steps: [
     "Codex (טרמינל, VS Code, אפליקציה): אין צורך בהגדרה. האפליקציה קוראת את קובצי השיחות ש־Codex שומר במחשב, ומציגה טוקנים, אחוז ניצול מהמנוי ומועד איפוס.",
+    "Gemini CLI: הגדרות ← \"חיבור כלים\" ← Gemini CLI ← \"הגדר (עם גיבוי)\", ואז פתח מחדש את Gemini CLI.",
     "ליד כל כלי מופיע מצב אמיתי: \"נספר\", \"מחכה לנתונים\" או \"לא מחובר\".",
     "אחוז שבועי לפי מודל של Claude (למשל Fable): מופיע בכרטיס \"מנויים ומכסות\". התוכנה מריצה כל 10 דקות את הפקודה /usage של Claude Code, שלא צורכת טוקנים. אם כתוב שצריך להתחבר, הרץ בטרמינל claude auth login.",
     "שימוש באתר או באפליקציה של ChatGPT לא מדווח טוקנים. אפשר לראות בו רק את שם המודל דרך התוסף לדפדפן.",
@@ -58,7 +59,7 @@ const he: Section[] = [
 const en: Section[] = [
   { title: "1. The Main Cashier screen", steps: [
     "Shows today's estimated cost and tokens, active agents and alerts.",
-    "Tabs at the top filter by provider: All, Claude, ChatGPT/OpenAI, Grok.",
+    "Tabs at the top filter by provider: All, Claude, ChatGPT/OpenAI, Gemini, Grok.",
     "Unknown values are shown as \"Unknown\" or \"—\", never as zero.",
   ] },
   { title: "2. Counting Claude Code tokens", steps: [
@@ -66,8 +67,9 @@ const en: Section[] = [
     "Settings → \"Claude Code — official telemetry\" → \"Set up (with backup)\".",
     "Restart Claude Code. Every request is now counted in real time.",
   ] },
-  { title: "3. Counting GPT (Codex) tokens", steps: [
+  { title: "3. Counting GPT (Codex) and Gemini CLI tokens", steps: [
     "Codex (terminal, VS Code, app): no setup needed. The app reads the session files Codex keeps on this computer and shows tokens, plan usage percent and reset time.",
+    "Gemini CLI: Settings → \"Connect tools\" → Gemini CLI → \"Set up (with backup)\", then restart Gemini CLI.",
     "Each tool shows its real state: \"counted\", \"waiting for data\" or \"not connected\".",
     "Claude weekly percent per model (for example Fable): shown on the \"Subscriptions & quotas\" card. Every 10 minutes the app runs Claude Code's /usage command, which uses no tokens. If it says a login is needed, run claude auth login in a terminal.",
     "The ChatGPT website and app do not report tokens; the browser extension can only show the model name.",

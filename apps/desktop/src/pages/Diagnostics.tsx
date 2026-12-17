@@ -9,6 +9,7 @@ export type Diag = {
   collector_running: boolean;
   anthropic: { web: Web; otel: Act };
   openai: { web: Web; codex_files: Act; otel: Act };
+  google: { web: Web; cli_configured: boolean; otel: Act };
   xai: { web: Web; desktop_present: boolean; desktop: Act; desktop_log?: Act; cli_configured: boolean; otel: Act };
 };
 
@@ -49,6 +50,12 @@ export function Diagnostics() {
             { ok: d.xai.desktop_present ? (d.xai.desktop_log || d.xai.desktop ? true : false) : null, text: d.xai.desktop_present ? (d.xai.desktop_log ? `תוכנת Grok Build: נספרו ${d.xai.desktop_log.total} קריאות עם טוקנים` : d.xai.desktop ? `תוכנת Grok Build: נספרו ${d.xai.desktop.total} הודעות (בלי טוקנים)` : "תוכנת Grok Build נמצאה, אבל עוד לא נספרה הודעה") : "תוכנת Grok Build לא נמצאה במחשב", fix: "שלח הודעה בתוכנה; הספירה נבדקת כל חצי דקה" },
             { ok: d.xai.otel ? true : d.xai.cli_configured ? false : null, text: d.xai.otel ? `Grok Build CLI: ${d.xai.otel.total} דיווחים` : d.xai.cli_configured ? "Grok Build CLI מוגדר, עוד לא דיווח" : "Grok Build CLI לא מוגדר (רשות)" },
             { ok: null, text: "Grok Bot: לא נתמך (רץ בענן, אין מקור רשמי לשימוש)" },
+          ]} />
+        </Card>
+        <Card title={<><ProviderGlyph p="google" size={18} /> Gemini</>} extra={<More iconOnly title="Gemini: מה אפשר למדוד"><p><strong>gemini.google.com (גם בחינם):</strong> התוסף סופר הודעות ששלחת. טוקנים: אין מקור באתר.</p><p>לא נספרים: חלונית Gemini בצד של Chrome, האפליקציה בטלפון, ו־Gemini בתוך Gmail/Docs.</p><p><strong>Gemini CLI:</strong> דיווח רשמי עם טוקנים. לפי Google, מאז יוני 2026 הוא עובד רק עם מפתח API בתשלום או רישיון ארגוני.</p></More>}>
+          <Steps steps={[
+            ...webSteps("gemini.google.com", d.google.web),
+            { ok: d.google.otel ? true : d.google.cli_configured ? false : null, text: d.google.otel ? `Gemini CLI: ${d.google.otel.total} דיווחים` : d.google.cli_configured ? "Gemini CLI מוגדר, עוד לא דיווח" : "Gemini CLI לא מוגדר (דורש מפתח בתשלום)" },
           ]} />
         </Card>
         <Card title={<><ProviderGlyph p="anthropic" size={18} /> Claude</>}>
