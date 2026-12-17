@@ -6,6 +6,7 @@ import { money, modelLabel, startOfTodayIso, time, tokens } from "../format";
 import { providerName, useT } from "../i18n";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
 import { PlanUsage } from "../components/PlanUsage";
+import { SplitPane } from "../components/SplitPane";
 import { RequestDetails } from "./RequestDetails";
 
 const PROVIDERS = ["anthropic", "openai", "xai"] as const;
@@ -122,9 +123,13 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         <Kpi label={t("kpi_alerts")} value={String(alerts.length)} note={alerts[0] ? `${alerts[0].title} · ${alerts[0].evidence}` : "אין התראות פתוחות"} icon={<Bell color="#e11d48" />} tint="#ffe4e6" alert={alerts.length > 0} onClick={() => go("alerts")} />
       </div>
 
-      <div className="home-main">
-        <PlanUsage plans={plans} provider={provider} />
-        <Card
+      <SplitPane
+        className="home-main"
+        storageKey="homeSplit"
+        defaultRatio={1 / 2.2}
+        labels={{ divider: "גרור כדי להרחיב או לצמצם את העמודות (חצים במקלדת, לחיצה כפולה לאיפוס)", swap: "החלף צדדים בין העמודות" }}
+        first={<PlanUsage plans={plans} provider={provider} />}
+        second={<Card
           className="fit-card activity"
           title={<><Activity size={18} color="#7c4dff" /> {t("live_activity")}</>}
           extra={activeRuns.length > 0 ? <button className="btn danger" onClick={stopAll}><Square size={15} /> {t("stop_managed")}</button> : undefined}
@@ -175,8 +180,8 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
             </table>
           </div>
           <Pager page={at} pages={pages} label={`${at * perPage + 1}–${Math.min(rows.length, (at + 1) * perPage)} מתוך ${rows.length}`} onPage={setPage} />
-        </Card>
-      </div>
+        </Card>}
+      />
 
       <div className="providers">
         {PROVIDERS.map((p) => {
