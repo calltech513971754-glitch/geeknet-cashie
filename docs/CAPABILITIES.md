@@ -21,6 +21,7 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 | Gemini (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 | xAI API (via local gateway) | F | F | U | N | P | F | P | F |
 | Grok Build desktop app (local state file, read-only) | U (sent messages = requests; tokens unknown because the app stores 0; format undocumented, seen on one conversation) | U | N | N | U (last 8 days on first read) | N | N | N |
+| Grok Build desktop app, new chats (`~/.grok/agent-host-daemon/daemon.log` DEBUG "Setting token details" lines, read-only; title from `sessions/<id>/meta.json`) | T on owner's PC (per-call input/output/cache tokens, model; undocumented log line, one app version; classifier calls carry no counts) | T | N | N | U (whole log on first read) | N | N | N |
 | Grok Build CLI (OTLP protobuf `grok_code.api_request`) | F | F | N | N | N (from setup on) | N | U | N |
 | Grok (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 

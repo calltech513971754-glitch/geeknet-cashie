@@ -669,7 +669,7 @@ impl Store {
                 changed = true;
             }
             changed |= self.conn.execute(
-                "UPDATE conversations SET source_title=?2 WHERE source_session_id=?1 AND provider='anthropic' AND source_title IS NOT ?2",
+                "UPDATE conversations SET source_title=?2 WHERE source_session_id=?1 AND source_title IS NOT ?2",
                 params![sid, t],
             )? > 0;
         }

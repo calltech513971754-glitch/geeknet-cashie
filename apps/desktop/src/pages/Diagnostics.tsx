@@ -9,7 +9,7 @@ export type Diag = {
   collector_running: boolean;
   anthropic: { web: Web; otel: Act };
   openai: { web: Web; codex_files: Act; otel: Act };
-  xai: { web: Web; desktop_present: boolean; desktop: Act; cli_configured: boolean; otel: Act };
+  xai: { web: Web; desktop_present: boolean; desktop: Act; desktop_log?: Act; cli_configured: boolean; otel: Act };
 };
 
 const when = (a: Act) => (a?.last_at ? new Date(a.last_at).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
@@ -46,7 +46,7 @@ export function Diagnostics() {
         <Card title={<><ProviderGlyph p="xai" size={18} /> Grok</>} extra={<More iconOnly title="Grok: מה אפשר למדוד"><p><strong>grok.com באתר (גם בחינם):</strong> התוסף סופר כל הודעה ששלחת ואת המודל שמוצג. Grok לא מציג טוקנים באתר, ולכן הם "לא ידוע".</p><p><strong>Grok Build (תוכנה):</strong> נקרא מהקבצים המקומיים שלה, לקריאה בלבד.</p><p><strong>Grok Build CLI:</strong> דיווח רשמי (OpenTelemetry) עם טוקנים.</p><p><strong>Grok Bot:</strong> סוכנים שרצים במחשב ענן של xAI, ולא כלולים בתוכנית Free או Plus. השימוש שלהם מוצג רק בהגדרות של Grok Bot וב־grok.com/dashboard, ואין מקור רשמי לקריאה מבחוץ. לכן אין ספירה ואין שליטה (ON/OFF) על Grok Bot.</p><p>מכסת מנוי של Grok: אין מקור רשמי לקריאה, ולכן לא מוצגת.</p></More>}>
           <Steps steps={[
             ...webSteps("grok.com", d.xai.web),
-            { ok: d.xai.desktop_present ? (d.xai.desktop ? true : false) : null, text: d.xai.desktop_present ? (d.xai.desktop ? `תוכנת Grok Build: נספרו ${d.xai.desktop.total} הודעות` : "תוכנת Grok Build נמצאה, אבל עוד לא נספרה הודעה") : "תוכנת Grok Build לא נמצאה במחשב", fix: "שלח הודעה בתוכנה; הספירה נבדקת כל דקה" },
+            { ok: d.xai.desktop_present ? (d.xai.desktop_log || d.xai.desktop ? true : false) : null, text: d.xai.desktop_present ? (d.xai.desktop_log ? `תוכנת Grok Build: נספרו ${d.xai.desktop_log.total} קריאות עם טוקנים` : d.xai.desktop ? `תוכנת Grok Build: נספרו ${d.xai.desktop.total} הודעות (בלי טוקנים)` : "תוכנת Grok Build נמצאה, אבל עוד לא נספרה הודעה") : "תוכנת Grok Build לא נמצאה במחשב", fix: "שלח הודעה בתוכנה; הספירה נבדקת כל חצי דקה" },
             { ok: d.xai.otel ? true : d.xai.cli_configured ? false : null, text: d.xai.otel ? `Grok Build CLI: ${d.xai.otel.total} דיווחים` : d.xai.cli_configured ? "Grok Build CLI מוגדר, עוד לא דיווח" : "Grok Build CLI לא מוגדר (רשות)" },
             { ok: null, text: "Grok Bot: לא נתמך (רץ בענן, אין מקור רשמי לשימוש)" },
           ]} />

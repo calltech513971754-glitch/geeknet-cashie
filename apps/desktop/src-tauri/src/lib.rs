@@ -13,7 +13,7 @@ mod demo;
 mod env_probe;
 mod providers;
 
-use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings, grok_desktop, grok_settings};
+use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings, grok_daemon_log, grok_desktop, grok_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -847,7 +847,7 @@ fn grok_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
         "path": path.to_string_lossy(),
         "exists": path.exists(),
         "cli_present": grok_settings::present(),
-        "desktop_present": grok_desktop::present(),
+        "desktop_present": grok_desktop::present() || grok_daemon_log::present(),
         "changed": plan.changed,
         "conflict": plan.conflict,
         "token_persisted": c.token_persisted,
@@ -996,9 +996,10 @@ fn tool_status(state: State<AppState>) -> CmdResult<Value> {
     let codex_ok = codex_logs::sessions_dir().is_some_and(|d| d.is_dir())
         || codex_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| codex_settings::points_here(&t, c.port, &token));
     let grok_ok = grok_desktop::present()
+        || grok_daemon_log::present()
         || grok_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| grok_settings::points_here(&t, c.port, &token));
     Ok(json!([
-        entry("grok_build", grok_ok, &[grok_desktop::SOURCE, "grok_build_otel"]),
+        entry("grok_build", grok_ok, &[grok_daemon_log::SOURCE, grok_desktop::SOURCE, "grok_build_otel"]),
         entry("claude_code", claude_ok, &["claude_code_otel"]),
         entry("codex", codex_ok, &[codex_logs::SOURCE, "codex_otel"]),
         entry("gateway", state.gateway.lock().map_err(err)?.running, &["gateway"]),
@@ -1022,7 +1023,7 @@ fn provider_diagnostics(state: State<AppState>) -> CmdResult<Value> {
         "collector_running": c.running,
         "anthropic": { "web": web("anthropic"), "otel": get("anthropic", "claude_code_otel") },
         "openai": { "web": web("openai"), "codex_files": get("openai", codex_logs::SOURCE), "otel": get("openai", "codex_otel") },
-                "xai": { "web": web("xai"), "desktop_present": grok_desktop::present(), "desktop": get("xai", grok_desktop::SOURCE), "cli_configured": grok_cli_cfg, "otel": get("xai", "grok_build_otel") },
+        "xai": { "web": web("xai"), "desktop_present": grok_desktop::present() || grok_daemon_log::present(), "desktop": get("xai", grok_desktop::SOURCE), "desktop_log": get("xai", grok_daemon_log::SOURCE), "cli_configured": grok_cli_cfg, "otel": get("xai", "grok_build_otel") },
     }))
 }
 
@@ -1212,6 +1213,8 @@ pub fn run() {
                         geeknet_collector::claude_transcripts::spawn_scanner(h.tx.clone());
                         // Grok Build desktop app: sent messages from its own local state, read-only
                         grok_desktop::spawn_scanner(h.tx.clone(), machine_name());
+                        // Grok Build's agent log (~/.grok): real token counts per model call, read-only
+                        grok_daemon_log::spawn_scanner(h.tx.clone(), machine_name());
                         // API gateway shares the collector's writer queue
                         let gw = tauri::async_runtime::block_on(geeknet_collector::gateway::start_gateway(
                             live.clone(),
