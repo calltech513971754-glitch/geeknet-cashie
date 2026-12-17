@@ -272,3 +272,9 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 - Browser preview at 1960×924 (Playwright): merge a request without a session id into a session → one line with 4 requests, split →
   back to separate lines. Screens checked by eye.
 - Round B: CI on the PR head (Windows + Ubuntu tests, Windows installer). Round C (owner's PC after self-update): **not run yet**.
+- PC check 2026-12-18 00:27 local (DESKTOP-3ADK3D0, computer use, app 0.1.28 self-updated): quota panel shows the Claude card
+  (5h 4%, weekly 25%, Fable 31%, "חי · נקרא בשעה 00:26"), month line = 7-day line (209.36M / 1358) — correct, data on this PC
+  starts 11.12 (charts page); ChatGPT · Codex, Gemini · Antigravity, Grok Bot cards show "לא ידוע" + reason. Price/extension
+  dialog: price 20 + extension 80 → "$100 החודש"; deleting both cleared the card (test values removed). Settings: Gemini CLI and
+  Gemini · Antigravity CLI cards present ("not found on this PC"). Gemini tab back. Not run: reset toast (no ≥20% window resets
+  soon; weekly 25% resets Sat 19.12 12:00, toast expected 11:30), Antigravity CLI with real data (not installed here).
