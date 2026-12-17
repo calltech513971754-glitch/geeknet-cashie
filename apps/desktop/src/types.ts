@@ -73,6 +73,10 @@ export interface PlanAccountUsage {
   last_session_name: string | null;
   windows: PlanWindow[];
   source: string;
+  /** Counted by this app in the last 7 days (our own count, not a quota). */
+  tokens_7d?: number;
+  requests_7d?: number;
+  requests_without_tokens_7d?: number;
 }
 
 export interface ProviderSummary {

@@ -411,9 +411,54 @@ fn loop_decision(state: State<AppState>, run_id: String, decision: String) -> Cm
     state.store(|s| s.audit("user", "loop_alert", &run_id, &d, None))
 }
 
-/// Bring the main window to the front (loop alert popup).
+const AUTOSTART_ARG: &str = "--autostart";
+/// Set once the app has turned autostart on by itself; after that only the user's switch decides.
+const SETTING_AUTOSTART_INIT: &str = "autostart_initialized";
+
+/// Installed builds start with Windows by default (the owner asked for it). Done once, so a user
+/// who switches it off in Settings stays off. Dev builds never touch the Run key.
+fn autostart_first_run(app: &AppHandle) {
+    use tauri_plugin_autostart::ManagerExt;
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let st = app.state::<AppState>();
+    let Ok(store) = st.live_store() else { return };
+    if store.get_setting(SETTING_AUTOSTART_INIT).ok().flatten().is_some() {
+        return;
+    }
+    match app.autolaunch().enable() {
+        Ok(()) => {
+            let _ = store.set_setting(SETTING_AUTOSTART_INIT, "1");
+            let _ = store.audit("system", "autostart", "windows_run_key", "enabled_by_default", None);
+        }
+        Err(e) => tracing::warn!("autostart enable failed: {e}"),
+    }
+}
+
+/// Whether the app starts with Windows (read from the Run key itself, not from a cached flag).
 #[tauri::command]
-fn open_mini_window(app: tauri::AppHandle) -> CmdResult<()> {
+fn autostart_status(app: tauri::AppHandle) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(err)
+}
+
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, state: State<AppState>, on: bool) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    let m = app.autolaunch();
+    if on { m.enable() } else { m.disable() }.map_err(err)?;
+    state.store(|s| {
+        s.set_setting(SETTING_AUTOSTART_INIT, "1")?;
+        s.audit("user", "autostart", "windows_run_key", if on { "on" } else { "off" }, None)
+    })?;
+    m.is_enabled().map_err(err)
+}
+
+/// Open the compact quota panel. Must be `async`: on Windows, building a webview window inside a
+/// synchronous command deadlocks WebView2 and leaves an empty black/white window (tauri-apps/wry#583).
+#[tauri::command]
+async fn open_mini_window(app: tauri::AppHandle) -> CmdResult<()> {
     show_mini(&app).map_err(err)
 }
 
@@ -1144,6 +1189,8 @@ pub fn run() {
     if updater_on {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
+    // Start with Windows (current user's Run key; no admin rights, no service).
+    builder = builder.plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])));
     builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -1274,6 +1321,7 @@ pub fn run() {
             // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
             biz_cmds::spawn_background(handle.clone());
             build_tray(app)?;
+            autostart_first_run(app.handle());
             Ok(())
         })
         .on_window_event(|w, e| {
@@ -1322,6 +1370,8 @@ pub fn run() {
             loop_decision,
             focus_main_window,
             open_mini_window,
+            autostart_status,
+            set_autostart,
             browser_extension_setup,
             browser_extension_status,
             set_kill_switch,

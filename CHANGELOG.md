@@ -1,6 +1,18 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-17 — weekly history, start with Windows, second Claude account, mini panel
+### Added
+- Weekly history: the charts page has a "שבועי" view (weeks start on Sunday, 4/12/26/52 weeks, chart or table). Unknown stays
+  "לא ידוע"; partial weeks are marked. Fixture-tested (vitest).
+- Start with Windows: installed builds register themselves once in the user's Run key (tauri-plugin-autostart, no admin rights);
+  Settings → General has the switch, and switching it off stays off. Unverified until checked on the owner's PC.
+- Every Claude account that sent requests in the last 30 days gets its own card under "מנויים ומכסות", even when no quota
+  percentage was reported for it (shown as unknown, never 0), with this app's own 7-day token count. Fixture-tested.
+### Fixed
+- "חלון קטן" opened an empty black/white window on Windows: the window was built inside a synchronous command, which deadlocks
+  WebView2. The command is async now.
+
 ## [Unreleased] - 2026-12-17 — Grok Build tokens
 ### Added
 - Grok Build desktop app: real tokens per model call (input, output, cache), model, chat name and cost, read-only from the
