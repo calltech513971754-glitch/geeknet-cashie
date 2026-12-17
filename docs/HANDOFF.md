@@ -1,3 +1,15 @@
+# Handoff — 2026-12-17 (v0.1.23, Grok Build tokens)
+
+Grok Build desktop app is counted with real tokens, model, chat name and cost: `crates/collector/src/grok_daemon_log.rs`
+reads `~/.grok/agent-host-daemon/daemon.log` (DEBUG "Setting token details" lines, tied to the chat by the turn and
+`RunInference invocation=` lines before them; title from `sessions/<id>/meta.json`). PR 15 merged, v0.1.23 released and
+verified on the owner's PC (exact match, see `docs/QA_REPORT.md`). `cargo run -p geeknet-collector --example grok_log_check`
+prints totals per chat from a log for a manual comparison.
+
+Open: undocumented log line, one app version seen (Cursor 3.34.14); classifier calls carry no counts; parallel chats and
+log rotation never observed. Old chats in the Cursor state file stay without tokens. Codex is read when the owner first
+uses it (no `~/.codex` yet). ChatGPT web: messages only, no local token source.
+
 # Handoff — 2026-12-14 (business layer, schema v7)
 
 Branch `claude/project-thread-zvtotw` (from `main` 5c046b1 = 0.1.16). Owner gave standing approval for merges/releases.
