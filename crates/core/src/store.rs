@@ -581,6 +581,9 @@ pub struct RequestRow {
     /// Sign-in e-mail of the account, from Claude Code telemetry (None = not known).
     #[serde(default)]
     pub account_label: Option<String>,
+    /// Name the user gave the project folder (None = show the folder name as detected).
+    #[serde(default)]
+    pub project_label: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -813,6 +816,24 @@ impl Store {
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
         Ok(())
+    }
+
+    /// Display name for a project folder, kept apart from the detected folder name so automatic
+    /// detection never overwrites it and folder mappings keep working. Empty clears it.
+    pub fn set_project_alias(&self, folder: &str, name: Option<&str>, actor: &str) -> Result<()> {
+        let folder = folder.trim();
+        if folder.is_empty() || folder.chars().count() > 200 {
+            return Err(StoreError::Invalid("folder must be 1-200 chars".into()));
+        }
+        let key = format!("project_alias:{folder}");
+        let name = name.map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().filter(|c| !c.is_control()).take(120).collect::<String>());
+        match name {
+            Some(n) => self.set_setting(&key, &n)?,
+            None => {
+                self.conn.execute("DELETE FROM settings WHERE key=?1", [&key])?;
+            }
+        }
+        self.audit(actor, "project_alias", folder, "ok", None)
     }
 
     pub fn kill_switch(&self) -> Result<bool> {
@@ -1189,7 +1210,8 @@ impl Store {
                     COALESCE((SELECT COALESCE(NULLIF(trim(c.manual_title),''), NULLIF(trim(c.source_title),''), NULLIF(trim(c.first_message_title),''))
                                 FROM conversations c WHERE c.source_session_id = requests.session_id AND c.provider IS requests.provider),
                              (SELECT NULLIF(trim(session_name),'') FROM session_meta m WHERE m.session_id = requests.session_id)),
-                    (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id)
+                    (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id),
+                    (SELECT NULLIF(trim(value),'') FROM settings st WHERE st.key = 'project_alias:' || requests.project)
                FROM requests WHERE status IS NOT 'observed' AND provider IS NOT 'google'",
         );
         let mut args: Vec<String> = vec![];
@@ -1239,6 +1261,7 @@ impl Store {
                 parent_agent: r.get(28)?,
                 session_name: r.get(29)?,
                 account_label: r.get(30)?,
+                project_label: r.get(31)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

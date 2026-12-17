@@ -1,4 +1,4 @@
-import { Activity, Bell, Coins, Layers, PieChart, Square, Users } from "lucide-react";
+import { Activity, Bell, ChevronDown, ChevronLeft, Coins, Layers, Pencil, PieChart, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type ToolStatus } from "../api";
 import { Card, Empty, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
@@ -7,6 +7,7 @@ import { providerName, useT } from "../i18n";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
 import { PlanUsage } from "../components/PlanUsage";
 import { RequestDetails } from "./RequestDetails";
+import { groupBySession, groupModels, groupTokens, rowTokens, type ActivityGroup } from "../activityGroups";
 
 const PROVIDERS = ["anthropic", "openai", "xai"] as const;
 // Heights in px; they must match .activity in styles.css.
@@ -40,6 +41,8 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [tools, setTools] = useState<ToolStatus[]>([]);
   const [box, size] = useSize<HTMLDivElement>();
   const [selected, setSelected] = useState<RequestRow | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [renaming, setRenaming] = useState<RequestRow | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
   const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
@@ -84,9 +87,17 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const monthly = budgets.find((b) => b.budget.period === "month");
   // as many rows as fit the window; the rest is on the next pages (no scrollbar)
   const perPage = size ? Math.max(1, Math.floor((size.h - HEAD_H) / ROW_H)) : Math.max(1, rows.length);
-  const pages = Math.max(1, Math.ceil(rows.length / perPage));
+  // one line per session; an opened session lists its requests under it
+  const groups = groupBySession(rows);
+  const lines: { g: ActivityGroup; r?: RequestRow }[] = [];
+  for (const g of groups) {
+    lines.push({ g });
+    if (g.rows.length > 1 && open.has(g.key)) for (const r of g.rows) lines.push({ g, r });
+  }
+  const pages = Math.max(1, Math.ceil(lines.length / perPage));
   const at = Math.min(page, pages - 1);
-  const shown = rows.slice(at * perPage, (at + 1) * perPage);
+  const shown = lines.slice(at * perPage, (at + 1) * perPage);
+  const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   const stopRun = async (id: string) => {
     try { setMsg(`עצירה: ${await api.stopRunNow(id)} — נעצר מייד מקומית; אין אישור מהספק שהחיוב נעצר`); } catch (e) { setMsg(String(e)); }
@@ -140,30 +151,53 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                 {rows.length === 0 && (
                   <tr><td colSpan={7}><Empty>{t("empty_activity")}</Empty></td></tr>
                 )}
-                {shown.map((r) => {
-                  const run = r.parent_agent ? runs.find((x) => x.id === r.parent_agent) : undefined;
-                  const managed = run && run.state === "running";
-                  const partial = r.usage.input_total == null && r.cost_amount == null;
-                  const model = modelLabel(r, t("model_auto_unknown"), t("unknown"));
+                {shown.map(({ g, r: child }) => {
+                  const single = g.rows.length === 1;
+                  const r = child ?? g.rows[0];
+                  const many = !child && !single;
+                  const expanded = open.has(g.key);
+                  const runOf = (x: RequestRow) => (x.parent_agent ? runs.find((y) => y.id === x.parent_agent) : undefined);
+                  const managedRow = (x: RequestRow) => runOf(x)?.state === "running";
+                  const run = many ? g.rows.map(runOf).find((x) => x?.state === "running") : runOf(r);
+                  const managed = run?.state === "running" || (many && g.rows.some(managedRow));
+                  const partial = many ? g.rows.some((x) => x.usage.input_total == null && x.cost_amount == null) : r.usage.input_total == null && r.cost_amount == null;
+                  const label = (x: RequestRow) => modelLabel(x, t("model_auto_unknown"), t("unknown"));
+                  const model = many ? groupModels(g, label) : label(r);
+                  const tk = many ? groupTokens(g) : { total: rowTokens(r), partial: false };
+                  const first = g.rows[g.rows.length - 1];
+                  const onRow = () => (many ? toggle(g.key) : setSelected(r));
                   return (
-                    <tr key={r.id} onClick={() => setSelected(r)} tabIndex={0} title="לחץ לפרטים" onKeyDown={(e) => e.key === "Enter" && setSelected(r)}>
-                      <td className="ltr muted">{time(r.first_seen_at)}</td>
+                    <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={onRow} tabIndex={0}
+                      title={many ? (expanded ? "לחץ לסגירת הפירוט" : `לחץ לפירוט ${g.rows.length} הבקשות`) : "לחץ לפרטים"}
+                      aria-expanded={many ? expanded : undefined} onKeyDown={(e) => e.key === "Enter" && onRow()}>
+                      <td className="ltr muted" title={many ? `${time(first.first_seen_at)}–${time(r.first_seen_at)}` : undefined}>{time(r.first_seen_at)}</td>
                       <td>
-                        <div className="conv">
-                          <ProviderGlyph p={r.provider ?? ""} />
-                          <div>
-                            <div className="conv-name" title={r.session_name ?? undefined}>{r.session_name ?? <span className="muted">{r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? t("unknown")}</span>}</div>
-                            <div className="hint ltr" title={r.account_label ?? r.account_id ?? undefined}>{r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : "")}</div>
+                        {child ? (
+                          <div className="conv sub"><span className="muted">↳ בקשה {g.rows.indexOf(r) < 0 ? "" : g.rows.length - g.rows.indexOf(r)}</span></div>
+                        ) : (
+                          <div className="conv">
+                            {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
+                            <ProviderGlyph p={r.provider ?? ""} />
+                            <div>
+                              <div className="conv-name" title={r.session_name ?? undefined}>
+                                {many && <span className="badge nodot count">{g.rows.length}</span>}
+                                {r.session_name ?? <span className="muted">{r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? t("unknown")}</span>}
+                              </div>
+                              <div className="hint ltr" title={r.account_label ?? r.account_id ?? undefined}>{r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : "")}</div>
+                            </div>
+                            {r.session_id || r.project ? (
+                              <button className="btn icon-only rename" aria-label="שינוי שם לשיחה ולפרויקט" title="שינוי שם לשיחה ולפרויקט" onClick={(e) => { e.stopPropagation(); setRenaming(r); }}><Pencil size={13} /></button>
+                            ) : null}
                           </div>
-                        </div>
+                        )}
                       </td>
-                      <td title={model}><span className={r.model_reported ? "ltr" : ""}>{model}</span></td>
-                      <td className="ltr"><strong>{tokens(r.usage.input_total != null && r.usage.output_total != null ? r.usage.input_total + r.usage.output_total : null)}</strong></td>
-                      <td className="c-proj" title={`${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{r.project ?? <span className="muted">{t("unknown")}</span>}</td>
+                      <td title={model}><span className={r.model_reported ? "ltr" : ""}>{many ? groupModels(g, label, true) : model}</span></td>
+                      <td className="ltr" title={tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.partial ? "+" : ""}</td>
+                      <td className="c-proj" title={`${r.project_label ? `${t("col_project")}: ${r.project} · ` : ""}${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{child ? "" : r.project_label ?? r.project ?? <span className="muted">{t("unknown")}</span>}</td>
                       <td className="c-state">{managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
                       {activeRuns.length > 0 && <td onClick={(e) => e.stopPropagation()}>
-                        {managed ? (
-                          <button className="btn danger" onClick={() => stopRun(run!.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop")}</button>
+                        {managed && run ? (
+                          <button className="btn danger" onClick={() => stopRun(run.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop")}</button>
                         ) : (
                           <button className="btn ghost-muted" disabled title={t("no_control_reason")}>{t("no_control")}</button>
                         )}
@@ -174,7 +208,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
               </tbody>
             </table>
           </div>
-          <Pager page={at} pages={pages} label={`${at * perPage + 1}–${Math.min(rows.length, (at + 1) * perPage)} מתוך ${rows.length}`} onPage={setPage} />
+          <Pager page={at} pages={pages} label={`${at * perPage + 1}–${Math.min(lines.length, (at + 1) * perPage)} מתוך ${lines.length}`} onPage={setPage} />
         </Card>
       </div>
 
@@ -205,6 +239,38 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       </div>
 
       {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} />}
+      {renaming && <RenameDialog r={renaming} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
+    </div>
+  );
+}
+
+/** Rename the conversation and/or the project of an activity line. Stored as a manual name,
+ * so names detected later never overwrite it; the detected folder stays for mappings. */
+function RenameDialog({ r, onClose, onSaved }: { r: RequestRow; onClose: () => void; onSaved: (m: string) => void }) {
+  const [conv, setConv] = useState(r.session_name ?? "");
+  const [proj, setProj] = useState(r.project_label ?? "");
+  const [err, setErr] = useState<string | null>(null);
+  const save = async () => {
+    try {
+      if (r.session_id && conv.trim() !== (r.session_name ?? "")) await api.renameSession(r.provider, r.session_id, conv.trim() || null);
+      if (r.project && proj.trim() !== (r.project_label ?? "")) await api.setProjectAlias(r.project, proj.trim() || null);
+      onSaved("השם נשמר. שם שנתת לא יוחלף בשם שמזוהה אוטומטית");
+    } catch (e) { setErr(String(e)); }
+  };
+  return (
+    <div className="drawer-bg" onClick={onClose} role="dialog" aria-modal="true" aria-label="שינוי שם">
+      <div onClick={(e) => e.stopPropagation()} className="drawer" style={{ maxWidth: 440 }}>
+        <Card title="שינוי שם" extra={<button className="btn" onClick={onClose}>סגור</button>}>
+          <form className="rename-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
+            {r.session_id && <label>שם השיחה<input autoFocus value={conv} maxLength={120} onChange={(e) => setConv(e.target.value)} placeholder={fallbackTitle(r)} /></label>}
+            {r.project && <label>שם הפרויקט<input autoFocus={!r.session_id} value={proj} maxLength={120} onChange={(e) => setProj(e.target.value)} placeholder={r.project} />
+              <span className="hint">התיקייה שזוהתה: <bdi>{r.project}</bdi></span></label>}
+            <p className="hint">שדה ריק מחזיר את השם שזוהה אוטומטית.</p>
+            {err && <div className="banner demo" role="alert">{err}</div>}
+            <div className="row" style={{ gap: 8 }}><button className="btn primary" type="submit">שמור</button><button className="btn" type="button" onClick={onClose}>ביטול</button></div>
+          </form>
+        </Card>
+      </div>
     </div>
   );
 }

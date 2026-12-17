@@ -38,6 +38,8 @@ export interface RequestRow {
   session_name?: string | null;
   /** Sign-in e-mail of the subscription, from telemetry; null = not known. */
   account_label?: string | null;
+  /** Name the user gave the project folder; null = show the detected folder name. */
+  project_label?: string | null;
 }
 
 export interface PlanWindow {

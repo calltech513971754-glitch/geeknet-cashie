@@ -43,11 +43,27 @@ describe("app shell (browser preview backend)", () => {
     try {
       render(<App />);
       const pager = await screen.findByRole("group", { name: "1–4 מתוך 6" });
-      expect(screen.getAllByTitle("לחץ לפרטים")).toHaveLength(4);
+      expect(screen.getAllByTitle(/^לחץ ל(פרטים|פירוט)/)).toHaveLength(4);
       fireEvent.click(within(pager).getByText("הבא"));
       expect(await screen.findByRole("group", { name: "5–6 מתוך 6" })).toBeTruthy();
       expect(screen.getAllByTitle("לחץ לפרטים")).toHaveLength(2);
     } finally { h.mockRestore(); globalThis.ResizeObserver = real; }
+  });
+  it("rows of one session fold into one line that opens to its requests, and can be renamed", async () => {
+    render(<App />);
+    const group = await screen.findByTitle("לחץ לפירוט 3 הבקשות");
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    expect(within(group).getByText("claude-sonnet-demo ×2 +1")).toBeTruthy();
+    expect(within(group).getByTitle("claude-sonnet-demo ×2, claude-haiku-demo")).toBeTruthy();
+    fireEvent.click(group);
+    expect(await screen.findByTitle("לחץ לסגירת הפירוט")).toBeTruthy();
+    expect(screen.getAllByText(/↳ בקשה/)).toHaveLength(3);
+    fireEvent.click(within(group).getByLabelText("שינוי שם לשיחה ולפרויקט"));
+    fireEvent.change(await screen.findByLabelText("שם השיחה"), { target: { value: "שיחה שלי" } });
+    fireEvent.change(screen.getByLabelText(/שם הפרויקט/), { target: { value: "פרויקט שלי" } });
+    fireEvent.click(screen.getByText("שמור"));
+    expect(await screen.findByText("שיחה שלי")).toBeTruthy();
+    expect(screen.getAllByText("פרויקט שלי").length).toBeGreaterThan(0);
   });
   it("switching to English flips direction to LTR", async () => {
     render(<App />);

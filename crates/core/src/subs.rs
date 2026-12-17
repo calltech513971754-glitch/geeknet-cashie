@@ -692,6 +692,22 @@ impl Store {
         self.audit(actor, "conversation_rename", id, "ok", None)
     }
 
+    /// Rename the conversation of a session from the activity table. Creates the conversation row
+    /// when none exists yet; the manual title wins over any name detected later.
+    pub fn rename_session(&self, provider: Option<&str>, session_id: &str, title: Option<&str>, actor: &str) -> Result<()> {
+        let sid = session_id.trim();
+        if sid.is_empty() || sid.chars().count() > 200 {
+            return Err(StoreError::Invalid("session_id must be 1-200 chars".into()));
+        }
+        let t = now();
+        self.conn.execute(
+            "INSERT OR IGNORE INTO conversations(id,provider,source_session_id,created_at,updated_at) VALUES('conv-' || lower(hex(randomblob(8))),?1,?2,?3,?3)",
+            params![provider, sid, t],
+        )?;
+        let id: String = self.conn.query_row("SELECT id FROM conversations WHERE source_session_id=?1 AND provider IS ?2", params![sid, provider], |r| r.get(0))?;
+        self.rename_conversation(&id, title, actor)
+    }
+
     /// A conversation row for a session seen before any usage arrived (e.g. its first prompt hook).
     pub fn ensure_conversation(&self, provider: &str, session_id: &str, tool: &str) -> Result<()> {
         let t = now();
@@ -1013,6 +1029,29 @@ mod tests {
         assert_eq!(title_from_first_message("<relay from=\"coordinator\" session=\"session_01S8936Y3uKbLXez1"), None, "cut-off envelope");
         assert_eq!(title_from_first_message("please fix <b>the login</b> today").as_deref(), Some("please fix the login today"));
         assert_eq!(title_from_first_message("is 3 < 5 and 7 > 2?").as_deref(), Some("is 3 < 5 and 7 > 2?"), "plain comparison kept");
+    }
+
+    #[test]
+    fn rename_from_activity_survives_detected_names_and_project_alias_keeps_folder() {
+        let mut s = Store::open_in_memory().unwrap();
+        s.ingest(&obs("r1", "sess-ren", "acc", 100)).unwrap();
+        // no conversation row yet: renaming creates it
+        s.rename_session(Some("anthropic"), "sess-ren", Some("  My chat "), "user").unwrap();
+        s.sync_conversations().unwrap();
+        assert!(s.set_transcript_meta("sess-ren", Some("Detected later"), Some("folder-x")).unwrap());
+        s.sync_conversations().unwrap();
+        let rows = s.list_requests(&crate::store::Filter::default()).unwrap();
+        assert_eq!(rows[0].session_name.as_deref(), Some("My chat"), "manual name not overwritten");
+        let (list, _) = s.list_conversations(&ConversationQuery::default()).unwrap();
+        assert_eq!(list.len(), 1, "no duplicate conversation");
+        s.set_project_alias("folder-x", Some("Invoices"), "user").unwrap();
+        let rows = s.list_requests(&crate::store::Filter::default()).unwrap();
+        assert_eq!(rows[0].project.as_deref(), Some("folder-x"), "detected folder kept for mappings");
+        assert_eq!(rows[0].project_label.as_deref(), Some("Invoices"));
+        s.set_project_alias("folder-x", Some("  "), "user").unwrap();
+        assert_eq!(s.list_requests(&crate::store::Filter::default()).unwrap()[0].project_label, None);
+        s.rename_session(Some("anthropic"), "sess-ren", None, "user").unwrap();
+        assert_eq!(s.list_requests(&crate::store::Filter::default()).unwrap()[0].session_name.as_deref(), Some("Detected later"));
     }
 
     #[test]

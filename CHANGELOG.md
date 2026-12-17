@@ -1,6 +1,15 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-17 — one line per session, rename conversation and project
+### Added
+- Live activity: requests of the same session (same provider + session id) fold into one line with summed tokens, the most
+  used model (+N others, full list on hover) and a count badge; a click opens the requests under it. Rows without a session
+  id are never merged. Fixture-tested (vitest).
+- Rename from the activity line (pencil on hover): conversation name is stored as the manual title (wins over names detected
+  later, empty restores the detected one); project name is a display alias for the detected folder, so folder mappings keep
+  working. Tested (cargo + vitest); unverified on the owner's PC.
+
 ## [Unreleased] - 2026-12-17 — weekly history, start with Windows, second Claude account, mini panel
 ### Added
 - Weekly history: the charts page has a "שבועי" view (weeks start on Sunday, 4/12/26/52 weeks, chart or table). Unknown stays

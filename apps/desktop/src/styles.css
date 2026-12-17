@@ -118,6 +118,17 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .activity .conv-name, .activity .conv .hint { overflow: hidden; text-overflow: ellipsis; }
 .activity .conv-name { font-weight: 600; }
 .activity .conv .hint { font-size: 12px; }
+.activity .conv > div { flex: 1; }
+.activity .conv .chev { flex: none; color: #7c4dff; }
+.activity .conv .count { margin-inline-end: 6px; padding: 0 6px; font-size: 11px; background: #efe8ff; color: #5b34d6; }
+.activity .conv .rename { flex: none; opacity: 0; padding: 3px !important; }
+.activity tr:hover .conv .rename, .activity .conv .rename:focus-visible { opacity: 1; }
+.activity tr.group-row { cursor: pointer; }
+.activity tr.sub-row td { background: rgba(124, 77, 255, 0.04); font-size: 13px; }
+.activity .conv.sub { padding-inline-start: 26px; }
+.rename-form { display: flex; flex-direction: column; gap: 10px; }
+.rename-form label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.rename-form input { font-weight: 400; }
 [dir="rtl"] .activity td.ltr, [dir="rtl"] .activity .conv .hint { text-align: right; }
 .c-time { width: 64px; } .c-tok { width: 72px; } .c-model { width: 24%; } .c-proj { width: 15%; } .c-state { width: 92px; } .c-act { width: 98px; }
 @container (max-width: 640px) { .c-proj, .c-state { display: none; } }
