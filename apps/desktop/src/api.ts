@@ -31,6 +31,9 @@ export type BrowserExtStatus = {
   profiles: { browser: string; profile: string; name: string | null; loaded: boolean; disabled: boolean; path: string | null }[];
 };
 
+export type SessionCtlState = "stop" | "pause" | "handed_off";
+export type SessionControls = { gate_installed: boolean; sessions: { session_id: string; state: SessionCtlState; since: string }[] };
+export type HandoffResult = { path: string; prompt: string; cwd: string | null; title: string | null; requests: number; files: number; launched: boolean; launch_error: string | null };
 export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected"; observations: number; last_at: string | null };
 
 /** Result of the Claude Code `/usage` check that brings the weekly percent per model. */
@@ -75,6 +78,9 @@ export const api = {
   autostartStatus: () => call<boolean>("autostart_status"),
   setAutostart: (on: boolean) => call<boolean>("set_autostart", { on }),
   stopAllManaged: () => call<number>("stop_all_managed"),
+  sessionControls: () => call<SessionControls>("session_controls"),
+  sessionControl: (sessionId: string, action: "stop" | "pause" | "resume") => call<void>("session_control", { sessionId, action }),
+  sessionHandoff: (sessionId: string, launch: boolean) => call<HandoffResult>("session_handoff", { sessionId, launch }),
   setKillSwitch: (on: boolean) => call<number>("set_kill_switch", { on }),
   claudeTelemetryPlan: () => call<{ path: string; exists: boolean; statusline_conflict?: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),
   claudeTelemetryApply: (force: boolean) => call<{ backup: string | null; changed_keys: string[]; statusline_conflict?: boolean }>("claude_telemetry_apply", { force }),

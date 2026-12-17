@@ -383,3 +383,4 @@ dl.kv dd { margin: 0; }
 .ext-steps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ext-steps li.ok { color: var(--ok, #059669); }
 .ext-steps li.bad { color: var(--bad, #dc2626); }
+.session-ctl { border: 1px solid var(--line, #e5e7eb); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }

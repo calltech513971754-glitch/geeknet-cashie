@@ -54,7 +54,16 @@ pub enum WriterMsg {
     AccountLabel { account_id: String, email: Option<String>, organization_id: Option<String> },
     /// Claude Code gate hook: is this session's subscription switched OFF? Answered in queue order,
     /// so telemetry that arrived earlier is already stored when the question is answered.
-    Gate { session_id: String, first_prompt: Option<String>, reply: SyncSender<Option<String>> },
+    Gate { session_id: String, event: String, first_prompt: Option<String>, reply: SyncSender<Option<GateVerdict>> },
+}
+
+/// Why the gate hook blocks a Claude Code session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateVerdict {
+    /// The session's subscription is switched OFF (subscription id).
+    SubscriptionOff(String),
+    /// The user stopped, paused or handed off this conversation in the app.
+    Session(geeknet_core::session_ctl::SessionCtl),
 }
 
 /// Setting key: keep conversation names reported by Claude Code (default on; "0" turns it off).
@@ -250,23 +259,35 @@ async fn claude_gate(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> R
     let first_prompt = (event == "UserPromptSubmit")
         .then(|| v.get("prompt").and_then(|x| x.as_str()).map(|p| p.chars().take(400).collect::<String>()))
         .flatten();
-    let (rtx, rrx) = sync_channel::<Option<String>>(1);
-    enqueue_msgs(&st, [WriterMsg::Gate { session_id: sid, first_prompt, reply: rtx }])?;
+    let (rtx, rrx) = sync_channel::<Option<GateVerdict>>(1);
+    enqueue_msgs(&st, [WriterMsg::Gate { session_id: sid, event: event.clone(), first_prompt, reply: rtx }])?;
     let blocked = tokio::task::spawn_blocking(move || rrx.recv_timeout(std::time::Duration::from_secs(3)).ok().flatten())
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(gate_answer(&event, blocked.is_some())))
+    Ok(Json(gate_answer(&event, blocked.as_ref())))
 }
 
-pub fn gate_answer(event: &str, blocked: bool) -> Value {
-    if !blocked {
-        return json!({});
-    }
-    let reason = "GeekNet_Cashier: this subscription is switched OFF. Turn it ON in the app to continue.";
-    match event {
+/// The hook's answer. A subscription OFF denies the step; a stop / pause / hand-off also ends the
+/// turn (`continue: false`, documented at code.claude.com/docs/en/hooks), so Claude stops spending
+/// tokens at that step instead of trying again.
+pub fn gate_answer(event: &str, verdict: Option<&GateVerdict>) -> Value {
+    use geeknet_core::session_ctl::SessionCtl;
+    let Some(v) = verdict else { return json!({}) };
+    let (reason, end_turn) = match v {
+        GateVerdict::SubscriptionOff(_) => ("GeekNet_Cashier: this subscription is switched OFF. Turn it ON in the app to continue.", false),
+        GateVerdict::Session(SessionCtl::Stop) => ("GeekNet_Cashier: stopped by the user from the app. Type a new prompt to go on.", true),
+        GateVerdict::Session(SessionCtl::Pause) => ("GeekNet_Cashier: this conversation is paused. Press Resume in the app to continue.", true),
+        GateVerdict::Session(SessionCtl::HandedOff) => ("GeekNet_Cashier: this conversation was handed off to a new session. Continue in the new session.", true),
+    };
+    let mut out = match event {
         "PreToolUse" => json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } }),
         _ => json!({ "decision": "block", "reason": reason }),
+    };
+    if end_turn && event == "PreToolUse" {
+        out["continue"] = json!(false);
+        out["stopReason"] = json!(reason);
     }
+    out
 }
 
 /// Claude Code status line command (our small script posts its stdin JSON here). Only the plan
@@ -380,13 +401,16 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         }
                         continue;
                     }
-                    WriterMsg::Gate { session_id, first_prompt, reply } => {
-                        let blocked = store.claude_session_gate(&session_id).ok().flatten();
+                    WriterMsg::Gate { session_id, event, first_prompt, reply } => {
+                        let blocked = match store.session_gate(&session_id, &event).ok().flatten() {
+                            Some(c) => Some(GateVerdict::Session(c)),
+                            None => store.claude_session_gate(&session_id).ok().flatten().map(GateVerdict::SubscriptionOff),
+                        };
                         if let Some(p) = first_prompt.filter(|_| blocked.is_none()) {
                             let _ = store.ensure_conversation("anthropic", &session_id, "Claude Code");
                             let _ = store.set_conversation_first_message("anthropic", &session_id, &p);
                         }
-                        if let Some(sub) = &blocked {
+                        if let Some(GateVerdict::SubscriptionOff(sub)) = &blocked {
                             let _ = store.record_power_result(sub, "claude_code_hooks", &session_id, "blocked_new", None);
                         }
                         let _ = reply.try_send(blocked);

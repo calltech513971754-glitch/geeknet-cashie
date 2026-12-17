@@ -12,6 +12,7 @@ mod claude_usage;
 mod demo;
 mod env_probe;
 mod providers;
+mod session_cmds;
 
 use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings, grok_daemon_log, grok_desktop, grok_settings};
 use geeknet_core::model::RunState;
@@ -1389,6 +1390,9 @@ pub fn run() {
             set_claude_usage_auto,
             probe_environment,
             provider_diagnostics,
+            session_cmds::session_controls,
+            session_cmds::session_control,
+            session_cmds::session_handoff,
             biz_cmds::subscriptions_overview,
             biz_cmds::add_subscription,
             biz_cmds::update_subscription,

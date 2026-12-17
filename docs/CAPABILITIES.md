@@ -73,6 +73,9 @@ Other:
 | ON/OFF: local API gateway (key hash) | fixture-tested | gateway test against a mock provider |
 | ON/OFF: Claude Code hook | fixture-tested | against our collector only; if the app is closed Claude Code continues |
 | ON/OFF: claude.ai, ChatGPT, Gemini, Grok web; desktop chat apps; IDE extensions | unsupported (monitor only) | no official control |
+| Per-conversation stop now / pause / resume (Claude Code CLI and the desktop app's Code tab) | fixture-tested (2026-12-17) | gate hook answers `continue:false` + deny (documented at code.claude.com/docs/en/hooks); `session_ctl.rs`, `server.rs` gate test. Takes effect at Claude's next tool call or prompt, not mid-text. Needs the app running and the gate hook installed |
+| Hand-off to a new session | fixture-tested (2026-12-17); Windows window launch unverified | note built from the session file locally (no model, redacted), old session blocked by the gate, new `claude` window opened in the same folder via `cmd start`; prompt also copied to the clipboard |
+| Per-conversation stop for claude.ai / desktop chat window, Codex, ChatGPT, Grok | unsupported | no official outside control; the UI says "אין שליטה" with the reason |
 | Conversation names (manual / tool / first prompt / fallback) | fixture-tested | first prompt only from Claude Code hook |
 | Clients, projects, work items, 15 statuses, timeline | fixture-tested | `biz.rs`, `timeline.rs` |
 | Hours, timer, hour bank, overage, waiver, corrections | fixture-tested | 10 h bank / 13 h worked case |

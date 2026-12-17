@@ -361,6 +361,34 @@ async fn claude_gate_hook_blocks_prompts_of_an_off_subscription_only() {
     assert_eq!(body, "{}", "unknown session is not guessed while another Claude subscription is ON");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_gate_hook_stops_pauses_and_closes_one_conversation() {
+    use geeknet_core::session_ctl::SessionCtl;
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("c.sqlite");
+    let stats = Arc::new(Stats::default());
+    let tx = spawn_writer(db.clone(), stats.clone(), None);
+    let app = router("tok".into(), tx, stats, "BOX".into());
+    let ask = |sid: &str, ev: &str| format!(r#"{{"session_id":"{sid}","hook_event_name":"{ev}"}}"#);
+    // the app writes the control through its own connection to the same file
+    let s = Store::open(&db).unwrap();
+    s.set_session_ctl("s-pause", Some(SessionCtl::Pause), "user").unwrap();
+    s.set_session_ctl("s-stop", Some(SessionCtl::Stop), "user").unwrap();
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-pause", "UserPromptSubmit")).await;
+    assert!(body.contains("\"decision\":\"block\"") && body.contains("paused"), "{body}");
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-pause", "PreToolUse")).await;
+    assert!(body.contains("\"continue\":false") && body.contains("\"permissionDecision\":\"deny\""), "{body}");
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-stop", "UserPromptSubmit")).await;
+    assert_eq!(body, "{}", "stop now never blocks a new prompt");
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-stop", "PreToolUse")).await;
+    assert!(body.contains("\"continue\":false"), "{body}");
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-stop", "PreToolUse")).await;
+    assert_eq!(body, "{}", "stop now ends one turn only");
+    s.set_session_ctl("s-pause", None, "user").unwrap();
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-pause", "PreToolUse")).await;
+    assert_eq!(body, "{}", "resumed");
+}
+
 #[tokio::test]
 async fn first_prompt_names_an_unnamed_conversation_redacted_and_only_once() {
     let d = tempfile::tempdir().unwrap();

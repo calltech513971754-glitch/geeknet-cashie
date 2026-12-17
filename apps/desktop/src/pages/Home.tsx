@@ -1,4 +1,4 @@
-import { Activity, Bell, Coins, Layers, PieChart, Square, Users } from "lucide-react";
+import { Activity, Bell, Coins, Layers, Pause, PieChart, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type ToolStatus } from "../api";
 import { Card, Empty, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
@@ -7,6 +7,7 @@ import { providerName, useT } from "../i18n";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
 import { PlanUsage } from "../components/PlanUsage";
 import { RequestDetails } from "./RequestDetails";
+import { CTL_LABEL, controllable } from "../components/SessionControl";
 
 const PROVIDERS = ["anthropic", "openai", "xai"] as const;
 // Heights in px; they must match .activity in styles.css.
@@ -41,6 +42,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [box, size] = useSize<HTMLDivElement>();
   const [selected, setSelected] = useState<RequestRow | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [ctl, setCtl] = useState<Record<string, string>>({});
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
   const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
 
@@ -59,6 +61,10 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   }, [provider]);
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
+  const loadCtl = useCallback(() => {
+    api.sessionControls().then((c) => setCtl(Object.fromEntries(c.sessions.map((s) => [s.session_id, s.state])))).catch(() => setCtl({}));
+  }, []);
+  useEffect(loadCtl, [loadCtl, refreshKey]);
   useEffect(() => setPage(0), [provider]);
   useEffect(() => { api.toolStatus().then(setTools).catch(() => setTools([])); }, [refreshKey]);
   useEffect(() => {
@@ -87,6 +93,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
   const at = Math.min(page, pages - 1);
   const shown = rows.slice(at * perPage, (at + 1) * perPage);
+  const actionCol = activeRuns.length > 0 || shown.some(controllable);
 
   const stopRun = async (id: string) => {
     try { setMsg(`עצירה: ${await api.stopRunNow(id)} — נעצר מייד מקומית; אין אישור מהספק שהחיוב נעצר`); } catch (e) { setMsg(String(e)); }
@@ -133,7 +140,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
             <table>
               <thead>
                 <tr>
-                  <th className="c-time">שעה</th><th>שיחה / מנוי</th><th className="c-model">{t("col_model")}</th><th className="c-tok">טוקנים</th><th className="c-proj">{t("col_project")}</th><th className="c-state">{t("col_state")}</th>{activeRuns.length > 0 && <th className="c-act">{t("col_action")}</th>}
+                  <th className="c-time">שעה</th><th>שיחה / מנוי</th><th className="c-model">{t("col_model")}</th><th className="c-tok">טוקנים</th><th className="c-proj">{t("col_project")}</th><th className="c-state">{t("col_state")}</th>{actionCol && <th className="c-act">{t("col_action")}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -160,10 +167,12 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                       <td title={model}><span className={r.model_reported ? "ltr" : ""}>{model}</span></td>
                       <td className="ltr"><strong>{tokens(r.usage.input_total != null && r.usage.output_total != null ? r.usage.input_total + r.usage.output_total : null)}</strong></td>
                       <td className="c-proj" title={`${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{r.project ?? <span className="muted">{t("unknown")}</span>}</td>
-                      <td className="c-state">{managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
-                      {activeRuns.length > 0 && <td onClick={(e) => e.stopPropagation()}>
+                      <td className="c-state">{r.session_id && ctl[r.session_id] && ctl[r.session_id] !== "stop" ? <span className="badge" title="לחץ על השורה לשליטה בשיחה">{CTL_LABEL[ctl[r.session_id]]}</span> : managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
+                      {actionCol && <td onClick={(e) => e.stopPropagation()}>
                         {managed ? (
                           <button className="btn danger" onClick={() => stopRun(run!.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop")}</button>
+                        ) : controllable(r) ? (
+                          <button className="btn" onClick={() => setSelected(r)} title="עצור, השהה או העבר את השיחה לסשן חדש"><Pause size={13} /> שליטה</button>
                         ) : (
                           <button className="btn ghost-muted" disabled title={t("no_control_reason")}>{t("no_control")}</button>
                         )}
@@ -204,7 +213,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         })}
       </div>
 
-      {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} />}
+      {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} onChange={loadCtl} />}
     </div>
   );
 }
