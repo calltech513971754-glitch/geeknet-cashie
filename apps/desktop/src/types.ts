@@ -34,7 +34,62 @@ export interface RequestRow {
   last_seen_at: string;
   observation_count: number;
   demo: boolean;
+  /** Conversation name from Claude Code's status line; null = not known. */
+  session_name?: string | null;
+  /** Sign-in e-mail of the subscription, from telemetry; null = not known. */
+  account_label?: string | null;
+  /** Name the user gave the project folder; null = show the detected folder name. */
+  project_label?: string | null;
+  /** Conversation this row is shown under (session id, "req:<id>", or the one it was merged into). */
+  group_key?: string | null;
 }
+
+export interface PlanWindow {
+  window: "five_hour" | "seven_day" | "spend_limit" | string;
+  used_percentage: number | null;
+  remaining_percentage: number | null;
+  resets_at: string | null;
+  reset_since_report: boolean;
+  used_usd: string | null;
+  limit_usd: string | null;
+  observed_at: string;
+  tokens_in_window: number | null;
+  requests_in_window: number | null;
+  requests_without_tokens: number | null;
+  /** Tokens counted here inside the window, per model (not a per-model quota). */
+  by_model?: ModelUsage[];
+}
+
+export interface ModelUsage {
+  model: string | null;
+  tokens: number;
+  requests: number;
+  requests_without_tokens: number;
+  share_percentage: number | null;
+}
+
+export interface PlanAccountUsage {
+  provider: string;
+  account_id: string | null;
+  account_label: string | null;
+  organization_id: string | null;
+  sessions: number;
+  last_session_name: string | null;
+  windows: PlanWindow[];
+  source: string;
+  /** Counted by this app in the last 7 days (our own count, not a quota). */
+  tokens_7d?: number;
+  requests_7d?: number;
+  requests_without_tokens_7d?: number;
+  /** Our own count since the 1st of this month (null when the account is unknown). */
+  tokens_month?: number | null;
+  requests_month?: number | null;
+  /** Price and extensions the user entered for this subscription. */
+  extra?: PlanExtra | null;
+}
+
+export interface PlanExtension { at: string; amount: string; note: string | null }
+export interface PlanExtra { monthly_price: string | null; currency: string | null; extensions: PlanExtension[] }
 
 export interface ProviderSummary {
   provider: string;

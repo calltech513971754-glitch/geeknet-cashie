@@ -1,8 +1,9 @@
-import { BarChart3, Bell, BookOpen, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, User, Users } from "lucide-react";
+import { BarChart3, Bell, Briefcase, LineChart, MessagesSquare, BookOpen, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, User, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
 import { ProviderGlyph } from "./components/common";
 import { LoopGuard } from "./components/LoopGuard";
+import { ResetAlerts } from "./components/ResetAlerts";
 import { AutoUpdater } from "./components/AutoUpdater";
 import { dirOf, LangCtx, providerTab, tFor, type Key, type Lang } from "./i18n";
 import { Accounts } from "./pages/Accounts";
@@ -10,6 +11,9 @@ import { Agents } from "./pages/Agents";
 import { Alerts } from "./pages/Alerts";
 import { Budgets } from "./pages/Budgets";
 import { Guide } from "./pages/Guide";
+import { Charts } from "./pages/Charts";
+import { Clients } from "./pages/Clients";
+import { Conversations } from "./pages/Conversations";
 import { Home } from "./pages/Home";
 import { Computers, Projects } from "./pages/Inventory";
 import { Reports } from "./pages/Reports";
@@ -18,11 +22,11 @@ import { Updates } from "./pages/Updates";
 import type { AppInfo } from "./types";
 import logoUrl from "./assets/geeknet-logo.png";
 
-type Page = "home" | "accounts" | "agents" | "computers" | "projects" | "budgets" | "alerts" | "reports" | "updates" | "settings" | "guide";
+type Page = "home" | "accounts" | "conversations" | "clients" | "charts" | "agents" | "computers" | "projects" | "budgets" | "alerts" | "reports" | "updates" | "settings" | "guide";
 
 const nav: [Page, Key, typeof HomeIcon][] = [
-  ["home", "nav_overview", HomeIcon], ["accounts", "nav_accounts", Database], ["agents", "nav_agents", Users], ["computers", "nav_computers", Monitor],
-  ["projects", "nav_projects", FolderKanban], ["budgets", "nav_budgets", PieChart], ["alerts", "nav_alerts", ShieldAlert], ["reports", "nav_reports", BarChart3],
+  ["home", "nav_overview", HomeIcon], ["accounts", "nav_accounts", Database], ["conversations", "nav_conversations", MessagesSquare], ["clients", "nav_clients", Briefcase],
+  ["charts", "nav_charts", LineChart], ["agents", "nav_agents", Users], ["computers", "nav_computers", Monitor], ["projects", "nav_projects", FolderKanban], ["budgets", "nav_budgets", PieChart], ["alerts", "nav_alerts", ShieldAlert], ["reports", "nav_reports", BarChart3],
   ["updates", "nav_updates", RefreshCw], ["settings", "nav_settings", SettingsIcon], ["guide", "nav_guide", BookOpen],
 ];
 
@@ -105,6 +109,9 @@ export default function App() {
           )}
           {page === "home" && <Home provider={provider} refreshKey={refreshKey} go={go} />}
           {page === "accounts" && <Accounts provider={provider} />}
+          {page === "conversations" && <Conversations />}
+          {page === "clients" && <Clients />}
+          {page === "charts" && <Charts />}
           {page === "agents" && <Agents refreshKey={refreshKey} />}
           {page === "computers" && <Computers />}
           {page === "projects" && <Projects />}
@@ -117,6 +124,7 @@ export default function App() {
         </main>
 
         <LoopGuard />
+        <ResetAlerts />
         <footer className="footer">
           <nav className="bottombar" aria-label="ניווט מהיר">
             <button onClick={() => setPage("reports")}><BarChart3 size={20} />{T("bottom_reports")}</button>

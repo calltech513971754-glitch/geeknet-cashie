@@ -1,11 +1,21 @@
 //! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
 
 mod billing;
+mod biz_cmds;
+mod pdf;
+mod browser_ext;
+
+pub fn native_host_main(origin: &str) -> i32 {
+    browser_ext::native_host_main(origin)
+}
+mod antigravity_local;
+mod claude_usage;
 mod demo;
 mod env_probe;
 mod providers;
+mod session_cmds;
 
-use geeknet_collector::{claude_settings, codex_settings};
+use geeknet_collector::{antigravity_cli, claude_settings, codex_logs, codex_settings, gemini_desktop, gemini_settings, grok_daemon_log, grok_desktop, grok_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -58,6 +68,9 @@ pub struct AppState {
     gateway_stats: Mutex<Option<Arc<geeknet_collector::gateway::GatewayStats>>>,
     run_runtimes: Mutex<HashMap<String, Runtime>>,
     runs: Arc<Mutex<HashMap<String, ManagedProcess>>>,
+    /// Last result of the Claude `/usage` check (state, time, detail), for the UI.
+    claude_usage: Mutex<Value>,
+    claude_usage_busy: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
@@ -82,7 +95,7 @@ fn machine_name() -> String {
 // ------------------------------------------------------------------ info / mode
 
 #[tauri::command]
-fn app_info(state: State<AppState>) -> CmdResult<Value> {
+fn app_info(app: tauri::AppHandle, state: State<AppState>) -> CmdResult<Value> {
     let g = state.inner.lock().map_err(err)?;
     let c = state.collector.lock().map_err(err)?.clone();
     let stats = state.collector_stats.lock().map_err(err)?.clone();
@@ -93,7 +106,9 @@ fn app_info(state: State<AppState>) -> CmdResult<Value> {
                "queued": s.queued.load(Relaxed)})
     });
     Ok(json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        // The release workflow stamps the version into tauri.conf.json (what the updater compares);
+        // the Cargo package version is not bumped, so show the app's real version.
+        "version": app.package_info().version.to_string(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "machine": machine_name(),
@@ -141,7 +156,7 @@ fn list_requests(state: State<AppState>, filter: Filter) -> CmdResult<Vec<geekne
 #[tauri::command]
 fn export_csv(app: AppHandle, state: State<AppState>, filter: Filter) -> CmdResult<String> {
     let rows = state.store(|s| s.list_requests(&Filter { limit: Some(1000), ..filter }))?;
-    let headers = ["time", "provider", "channel", "machine", "project", "agent", "model_requested", "model_reported", "model_displayed", "input_total", "cache_read", "cache_write", "output_total", "reasoning", "cost", "currency", "cost_state", "cost_source", "status", "demo"];
+    let headers = ["time", "provider", "channel", "machine", "project", "conversation", "account", "agent", "model_requested", "model_reported", "model_displayed", "input_total", "cache_read", "cache_write", "output_total", "reasoning", "cost", "currency", "cost_state", "cost_source", "status", "demo"];
     let o = |v: &Option<String>| v.clone().unwrap_or_default();
     let n = |v: Option<u64>| v.map(|x| x.to_string()).unwrap_or_default();
     let data: Vec<Vec<String>> = rows
@@ -153,6 +168,8 @@ fn export_csv(app: AppHandle, state: State<AppState>, filter: Filter) -> CmdResu
                 o(&r.channel),
                 o(&r.machine),
                 o(&r.project),
+                o(&r.session_name),
+                r.account_label.clone().or_else(|| r.account_id.clone()).unwrap_or_default(),
                 o(&r.agent),
                 o(&r.model_requested),
                 o(&r.model_reported),
@@ -225,6 +242,7 @@ fn set_account_key(state: State<AppState>, id: String, key: String) -> CmdResult
     keyring_entry(&user)?.set_password(&key).map_err(|e| format!("שמירה במאגר האישורים של מערכת ההפעלה נכשלה: {}", err(e)))?;
     let fp = geeknet_core::redact::key_fingerprint(&key);
     state.store(|s| s.set_account_key_ref(&id, Some(&user), Some(&fp)))?;
+    state.store(|s| s.set_account_key_hash(&id, Some(&key)))?;
     state.store(|s| s.audit("user", "account_key_set", &id, "ok", None))?;
     Ok(fp)
 }
@@ -395,9 +413,108 @@ fn loop_decision(state: State<AppState>, run_id: String, decision: String) -> Cm
     state.store(|s| s.audit("user", "loop_alert", &run_id, &d, None))
 }
 
-/// Bring the main window to the front (loop alert popup).
+const AUTOSTART_ARG: &str = "--autostart";
+/// Set once the app has turned autostart on by itself; after that only the user's switch decides.
+const SETTING_AUTOSTART_INIT: &str = "autostart_initialized";
+
+/// Installed builds start with Windows by default (the owner asked for it). Done once, so a user
+/// who switches it off in Settings stays off. Dev builds never touch the Run key.
+fn autostart_first_run(app: &AppHandle) {
+    use tauri_plugin_autostart::ManagerExt;
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let st = app.state::<AppState>();
+    let Ok(store) = st.live_store() else { return };
+    if store.get_setting(SETTING_AUTOSTART_INIT).ok().flatten().is_some() {
+        return;
+    }
+    match app.autolaunch().enable() {
+        Ok(()) => {
+            let _ = store.set_setting(SETTING_AUTOSTART_INIT, "1");
+            let _ = store.audit("system", "autostart", "windows_run_key", "enabled_by_default", None);
+        }
+        Err(e) => tracing::warn!("autostart enable failed: {e}"),
+    }
+}
+
+/// Whether the app starts with Windows (read from the Run key itself, not from a cached flag).
+#[tauri::command]
+fn autostart_status(app: tauri::AppHandle) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(err)
+}
+
+#[tauri::command]
+fn set_autostart(app: tauri::AppHandle, state: State<AppState>, on: bool) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    let m = app.autolaunch();
+    if on { m.enable() } else { m.disable() }.map_err(err)?;
+    state.store(|s| {
+        s.set_setting(SETTING_AUTOSTART_INIT, "1")?;
+        s.audit("user", "autostart", "windows_run_key", if on { "on" } else { "off" }, None)
+    })?;
+    m.is_enabled().map_err(err)
+}
+
+/// Open the compact quota panel. Must be `async`: on Windows, building a webview window inside a
+/// synchronous command deadlocks WebView2 and leaves an empty black/white window (tauri-apps/wry#583).
+#[tauri::command]
+async fn open_mini_window(app: tauri::AppHandle) -> CmdResult<()> {
+    show_mini(&app).map_err(err)
+}
+
+/// Compact always-on-top quota panel (same UI bundle, `#mini` route). Re-focuses it if already open.
+fn show_mini(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window("mini") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
+        .title("GeekNet_Cashier — מכסות")
+        .inner_size(380.0, 560.0)
+        .min_inner_size(320.0, 300.0)
+        .always_on_top(true)
+        .resizable(true)
+        .build()?;
+    Ok(())
+}
+
+/// Small always-on-top pop-up for conversation timers (`#timers` route), bottom corner of the main
+/// screen. It does not take the keyboard focus, so typing in the AI tool is not interrupted.
+pub(crate) fn show_timers(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window("timers") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        return Ok(());
+    }
+    let (w, h) = (420.0, 520.0);
+    let mut b = tauri::WebviewWindowBuilder::new(app, "timers", tauri::WebviewUrl::App("index.html#timers".into()))
+        .title("GeekNet_Cashier — טיימרים")
+        .inner_size(w, h)
+        .min_inner_size(340.0, 260.0)
+        .always_on_top(true)
+        .focused(false)
+        .resizable(true);
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let sf = m.scale_factor();
+        let size = m.size().to_logical::<f64>(sf);
+        let pos = m.position().to_logical::<f64>(sf);
+        // bottom-left (RTL app), above the taskbar
+        b = b.position(pos.x + 16.0, pos.y + (size.height - h - 72.0).max(0.0));
+    }
+    b.build()?;
+    Ok(())
+}
+
 #[tauri::command]
 fn focus_main_window(app: tauri::AppHandle) -> CmdResult<()> {
+    show_main(&app)
+}
+
+pub(crate) fn show_main(app: &AppHandle) -> CmdResult<()> {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -428,6 +545,7 @@ fn list_runs(state: State<AppState>) -> CmdResult<Vec<geeknet_core::store::Manag
 /// Start a tool under management. For Claude Code we inject telemetry env vars pointing at the
 /// local collector and tag the run's project, so its usage is attributed without editing settings.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn launch_managed(
     state: State<AppState>,
     label: String,
@@ -439,9 +557,16 @@ fn launch_managed(
     via_gateway: Option<bool>,
     runtime: Option<String>,
     target: Option<String>,
+    subscription_id: Option<String>,
 ) -> CmdResult<String> {
     if state.store(|s| s.kill_switch())? {
         return Err("מתג העצירה הכללי פעיל. כבה אותו כדי להפעיל כלים".into());
+    }
+    if let Some(sub) = subscription_id.as_deref().filter(|s| !s.is_empty()) {
+        if state.store(|s| s.subscription_power(sub))? == "off" {
+            state.store(|s| s.record_power_result(sub, "managed_runs", "launch", "blocked_new", None))?;
+            return Err("המנוי כבוי (OFF). הפעל אותו כדי להריץ עבודה חדשה במסגרתו".into());
+        }
     }
     let id = uuid::Uuid::new_v4().to_string();
     // Docker / WSL: the program and its args run inside the container / distro.
@@ -524,6 +649,7 @@ fn launch_managed(
     let pid = p.pid();
     let cmdline = format!("{program} {}", args.join(" "));
     state.store(|s| s.create_run(&id, &label, provider.as_deref(), project.as_deref(), &cmdline, Some(pid)))?;
+    state.store(|s| s.set_run_subscription(&id, subscription_id.as_deref().filter(|s| !s.is_empty()), Some(&chrono::Utc::now().to_rfc3339())))?;
     state.runs.lock().map_err(err)?.insert(id.clone(), p);
     if rt != Runtime::Host {
         state.run_runtimes.lock().map_err(err)?.insert(id.clone(), rt);
@@ -618,10 +744,16 @@ fn claude_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
         Ok(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
         Err(_) => Value::Null,
     };
-    let plan = claude_settings::plan(&existing, c.port, &token, false)?;
+    let (script, cmd, content) = statusline_parts(&path, c.port, &token);
+    let mut plan = claude_settings::plan(&existing, c.port, &token, false, Some(&cmd))?;
+    // our script holds the collector token: a stale copy needs rewriting even if settings.json is current
+    if !plan.statusline_conflict && std::fs::read_to_string(&script).ok().as_deref() != Some(content.as_str()) {
+        plan.changed_keys.push("statusLine.script".into());
+    }
     Ok(json!({
         "path": path.to_string_lossy(),
         "exists": path.exists(),
+        "statusline_conflict": plan.statusline_conflict,
         "changed_keys": plan.changed_keys,
         "conflicts": plan.conflicts.iter().map(|c| json!({"key": c.key, "existing": c.existing, "wanted": c.wanted})).collect::<Vec<_>>(),
         "token_persisted": c.token_persisted,
@@ -640,13 +772,89 @@ fn claude_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
         Ok(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
         Err(_) => Value::Null,
     };
-    let plan = claude_settings::plan(&existing, c.port, &token, force)?;
+    let (script, cmd, content) = statusline_parts(&path, c.port, &token);
+    let plan = claude_settings::plan(&existing, c.port, &token, force, Some(&cmd))?;
     if !plan.conflicts.is_empty() {
         return Err("קיים יעד טלמטריה אחר. לא בוצע שינוי".into());
     }
+    if !plan.statusline_conflict {
+        claude_settings::write_statusline_script(&script, &content).map_err(err)?;
+    }
     let backup = claude_settings::apply(&path, &plan).map_err(err)?;
     state.store(|s| s.audit("user", "claude_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
-    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys}))
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys, "statusline_conflict": plan.statusline_conflict}))
+}
+
+/// After an app update: when Claude Code already reports to this app (the owner opted in before),
+/// add hooks that the new version needs (gate, project, names) without asking again. Only our own
+/// entries are added or refreshed, always with a backup; a foreign destination is never touched.
+fn refresh_claude_settings(state: &AppState) {
+    let Some(path) = claude_settings::default_settings_path() else { return };
+    let Ok(c) = state.collector.lock().map(|c| c.clone()) else { return };
+    if !c.token_persisted || !c.running {
+        return;
+    }
+    let Ok(token) = state.collector_token.lock().map(|t| t.clone()) else { return };
+    let Some(existing) = std::fs::read_to_string(&path).ok().and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { return };
+    let ours = existing.pointer("/env/OTEL_EXPORTER_OTLP_ENDPOINT").and_then(|v| v.as_str()) == Some(format!("http://127.0.0.1:{}", c.port).as_str());
+    if !ours {
+        return;
+    }
+    let (script, cmd, content) = statusline_parts(&path, c.port, &token);
+    let Ok(plan) = claude_settings::plan(&existing, c.port, &token, false, Some(&cmd)) else { return };
+    if !plan.statusline_conflict {
+        let _ = claude_settings::write_statusline_script(&script, &content);
+    }
+    if !plan.conflicts.is_empty() || plan.changed_keys.is_empty() {
+        return;
+    }
+    if let Ok(backup) = claude_settings::apply(&path, &plan) {
+        let detail = format!("{} · backup {}", plan.changed_keys.join(","), backup.map(|b| b.to_string_lossy().into_owned()).unwrap_or_default());
+        let _ = state.store(|s| s.audit("system", "claude_settings_refresh", &path.to_string_lossy(), "ok", Some(&detail)));
+    }
+}
+
+/// Script path, `statusLine.command` and script content for this OS.
+fn statusline_parts(settings: &std::path::Path, port: u16, token: &str) -> (std::path::PathBuf, String, String) {
+    let win = cfg!(windows);
+    let script = claude_settings::statusline_script_path(settings, win);
+    let cmd = claude_settings::statusline_command(&script, win);
+    (script.clone(), cmd, claude_settings::statusline_script(port, token, win))
+}
+
+// ------------------------------------------------------------------ subscription plans
+
+/// Windows toast for an in-app alert (quota reset). Text is built by the app, never by a page.
+#[tauri::command]
+fn notify_user(app: tauri::AppHandle, title: String, body: String) -> CmdResult<()> {
+    use tauri_plugin_notification::NotificationExt;
+    let t: String = title.chars().take(80).collect();
+    let b: String = body.chars().take(300).collect();
+    app.notification().builder().title(t).body(b).show().map_err(err)
+}
+
+/// Price and extensions the user entered for one subscription card (None clears them).
+#[tauri::command]
+fn set_plan_extra(state: State<AppState>, provider: String, account_id: Option<String>, extra: Option<geeknet_core::plan::PlanExtra>) -> CmdResult<()> {
+    state.store(|s| s.set_plan_extra(&provider, account_id.as_deref(), extra.as_ref()))
+}
+
+#[tauri::command]
+fn plan_usage(state: State<AppState>) -> CmdResult<Vec<geeknet_core::plan::PlanAccountUsage>> {
+    state.store(|s| s.plan_usage(chrono::Utc::now()))
+}
+
+#[tauri::command]
+fn get_session_names_enabled(state: State<AppState>) -> CmdResult<bool> {
+    state.store(|s| Ok(s.get_setting(geeknet_collector::SETTING_SESSION_NAMES)?.as_deref() != Some("0")))
+}
+
+#[tauri::command]
+fn set_session_names_enabled(state: State<AppState>, on: bool) -> CmdResult<()> {
+    state.store(|s| {
+        s.set_setting(geeknet_collector::SETTING_SESSION_NAMES, if on { "1" } else { "0" })?;
+        s.audit("user", "session_names", if on { "on" } else { "off" }, "ok", None)
+    })
 }
 
 /// OpenAI Codex CLI: same idea as Claude Code, in `~/.codex/config.toml` `[otel]`.
@@ -684,6 +892,375 @@ fn codex_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
 }
 
+/// Gemini CLI: `telemetry` block of `~/.gemini/settings.json`.
+#[tauri::command]
+fn gemini_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
+    let path = gemini_settings::default_settings_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let plan = gemini_settings::plan(&gemini_settings::read(&path)?, c.port, &token, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn gemini_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let path = gemini_settings::default_settings_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let plan = gemini_settings::plan(&gemini_settings::read(&path)?, c.port, &token, force)?;
+    if plan.conflict.is_some() {
+        return Err("קיים יעד טלמטריה אחר ב־Gemini CLI. לא בוצע שינוי".into());
+    }
+    let backup = if plan.changed { gemini_settings::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "gemini_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
+}
+
+/// Antigravity CLI: our relay script as its `statusLine` (quota, conversation name, tokens).
+fn antigravity_parts(port: u16, token: &str) -> CmdResult<(std::path::PathBuf, std::path::PathBuf, String, String)> {
+    let path = antigravity_cli::default_settings_path().ok_or("home directory not found")?;
+    let win = cfg!(windows);
+    let script = claude_settings::statusline_script_path(&path, win);
+    let cmd = claude_settings::statusline_command(&script, win);
+    let content = claude_settings::statusline_script_to(&antigravity_cli::statusline_url(port), token, win);
+    Ok((path, script, cmd, content))
+}
+
+#[tauri::command]
+fn antigravity_plan(state: State<AppState>) -> CmdResult<Value> {
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let (path, _, cmd, _) = antigravity_parts(c.port, &token)?;
+    let plan = antigravity_cli::plan(&antigravity_cli::read(&path)?, &cmd, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "cli_folder": antigravity_cli::present(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn antigravity_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let (path, script, cmd, content) = antigravity_parts(c.port, &token)?;
+    let plan = antigravity_cli::plan(&antigravity_cli::read(&path)?, &cmd, force)?;
+    if plan.conflict.is_some() {
+        return Err("ב־Antigravity CLI כבר מוגדרת שורת סטטוס אחרת. לא בוצע שינוי".into());
+    }
+    if let Some(d) = script.parent() {
+        std::fs::create_dir_all(d).map_err(err)?;
+    }
+    claude_settings::write_statusline_script(&script, &content).map_err(err)?;
+    let backup = if plan.changed { antigravity_cli::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "antigravity_statusline_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
+}
+
+/// Keep our Antigravity relay script current (new port/token) once the user has set it up.
+fn refresh_antigravity_script(state: &AppState) {
+    let Ok(c) = state.collector.lock().map(|c| c.clone()) else { return };
+    if !c.token_persisted || !c.running {
+        return;
+    }
+    let Ok(token) = state.collector_token.lock().map(|t| t.clone()) else { return };
+    let Ok((path, script, cmd, content)) = antigravity_parts(c.port, &token) else { return };
+    let ours = antigravity_cli::read(&path).ok().and_then(|v| v.pointer("/statusLine/command").and_then(|x| x.as_str()).map(|x| x == cmd)).unwrap_or(false);
+    if ours {
+        let _ = claude_settings::write_statusline_script(&script, &content);
+    }
+}
+
+/// Grok Build: `[telemetry]` table of `~/.grok/config.toml` (CLI). The desktop app needs no setup.
+#[tauri::command]
+fn grok_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
+    let path = grok_settings::default_config_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let plan = grok_settings::plan(&std::fs::read_to_string(&path).unwrap_or_default(), c.port, &token, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "cli_present": grok_settings::present(),
+        "desktop_present": grok_desktop::present() || grok_daemon_log::present(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn grok_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let path = grok_settings::default_config_path().ok_or("home directory not found")?;
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let existing = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let plan = grok_settings::plan(&existing, c.port, &token, force)?;
+    if plan.conflict.is_some() {
+        return Err("קיים יעד טלמטריה אחר ב־Grok Build. לא בוצע שינוי".into());
+    }
+    let backup = if plan.changed { grok_settings::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "grok_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
+}
+
+/// Run Claude Code's `/usage` once and store the plan windows (incl. per model). `manual` = the
+/// user asked: clears a previous "charged" stop. Returns the new state.
+fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
+    use std::sync::atomic::Ordering;
+    if state.claude_usage_busy.swap(true, Ordering::SeqCst) {
+        return state.claude_usage.lock().map(|v| v.clone()).unwrap_or(json!({"state": "busy"}));
+    }
+    let result = (|| -> Result<Value, String> {
+        let store = state.live_store()?;
+        if manual {
+            store.set_setting(claude_usage::SETTING_BLOCKED, "0").map_err(err)?;
+        } else if store.get_setting(claude_usage::SETTING_BLOCKED).map_err(err)?.as_deref() == Some("1") {
+            return Ok(json!({"state": "charged"}));
+        }
+        let exe = store.get_setting(claude_usage::SETTING_EXE).map_err(err)?;
+        let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
+        Ok(match claude_usage::check(exe.as_deref(), &cwd) {
+            claude_usage::Outcome::Report { windows, email } => {
+                let sid = geeknet_core::plan::usage_session_id(email.as_deref());
+                if let Some(e) = &email {
+                    store.set_session_email(&sid, e).map_err(err)?;
+                }
+                let n = windows.len();
+                let report = geeknet_core::plan::StatusReport { session_id: sid, session_name: None, model: None, client_version: None, windows, observed_at: None };
+                if store.record_status(&report, "anthropic", claude_usage::SOURCE).map_err(err)? {
+                    let _ = app.emit("data-changed", ());
+                }
+                json!({"state": "ok", "windows": n})
+            }
+            claude_usage::Outcome::LoginNeeded => json!({"state": "login_needed"}),
+            claude_usage::Outcome::NotFound => json!({"state": "not_found"}),
+            claude_usage::Outcome::NoReport => json!({"state": "no_report"}),
+            claude_usage::Outcome::Charged => {
+                store.set_setting(claude_usage::SETTING_BLOCKED, "1").map_err(err)?;
+                store.audit("system", "claude_usage_check", "/usage", "stopped: the command reached a model", None).map_err(err)?;
+                json!({"state": "charged"})
+            }
+            claude_usage::Outcome::Failed(e) => json!({"state": "error", "detail": err(e)}),
+        })
+    })();
+    let mut v = result.unwrap_or_else(|e| json!({"state": "error", "detail": e}));
+    v["at"] = json!(chrono::Utc::now().to_rfc3339());
+    if let Ok(mut g) = state.claude_usage.lock() {
+        *g = v.clone();
+    }
+    state.claude_usage_busy.store(false, Ordering::SeqCst);
+    v
+}
+
+/// One read of Antigravity's own quota (only when the owner switched it on). Returns the state shown in Settings.
+async fn antigravity_local_run(app: &AppHandle) -> Value {
+    let out = antigravity_local::check().await;
+    let st = app.state::<AppState>();
+    let v = match out {
+        antigravity_local::Outcome::Report { windows, email } => {
+            let n = windows.len();
+            let r = antigravity_local::report(email.as_deref(), windows);
+            let saved = st.store(|s| {
+                let mut changed = false;
+                if let Some(e) = &email {
+                    changed |= s.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
+                    s.set_session_email(&r.session_id, e)?;
+                }
+                changed |= s.record_status(&r, antigravity_cli::PROVIDER, antigravity_local::SOURCE)?;
+                Ok(changed)
+            });
+            if saved.as_ref().is_ok_and(|c| *c) {
+                let _ = app.emit("data-changed", ());
+            }
+            match saved {
+                Ok(_) => json!({"state": if n > 0 { "ok" } else { "no_quota" }, "quotas": n}),
+                Err(e) => json!({"state": "error", "detail": e}),
+            }
+        }
+        antigravity_local::Outcome::NotRunning => json!({"state": "not_running"}),
+        antigravity_local::Outcome::NoAnswer => json!({"state": "no_answer"}),
+    };
+    let mut v = v;
+    v["at"] = json!(chrono::Utc::now().to_rfc3339());
+    let _ = st.store(|s| s.set_setting("antigravity_local_last", &v.to_string()));
+    v
+}
+
+fn antigravity_local_on(state: &AppState) -> bool {
+    state.live_store().ok().and_then(|s| s.get_setting(antigravity_local::SETTING_ON).ok()).flatten().as_deref() == Some("1")
+}
+
+#[tauri::command]
+fn antigravity_local_state(state: State<AppState>) -> CmdResult<Value> {
+    let s = state.live_store()?;
+    let mut v: Value = s.get_setting("antigravity_local_last").map_err(err)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({"state": "never"}));
+    v["on"] = json!(s.get_setting(antigravity_local::SETTING_ON).map_err(err)?.as_deref() == Some("1"));
+    Ok(v)
+}
+
+#[tauri::command]
+async fn set_antigravity_local(app: AppHandle, on: bool) -> CmdResult<Value> {
+    {
+        let st = app.state::<AppState>();
+        let s = st.live_store()?;
+        s.set_setting(antigravity_local::SETTING_ON, if on { "1" } else { "0" }).map_err(err)?;
+        s.audit("user", "antigravity_local", if on { "on" } else { "off" }, "ok", None).map_err(err)?;
+    }
+    Ok(if on { antigravity_local_run(&app).await } else { json!({"state": "off", "on": false}) })
+}
+
+#[tauri::command]
+async fn antigravity_local_refresh(app: AppHandle) -> CmdResult<Value> {
+    if !antigravity_local_on(&app.state::<AppState>()) {
+        return Err("הקריאה מ־Antigravity כבויה".into());
+    }
+    Ok(antigravity_local_run(&app).await)
+}
+
+#[tauri::command]
+fn claude_usage_state(state: State<AppState>) -> CmdResult<Value> {
+    let mut v = state.claude_usage.lock().map_err(err)?.clone();
+    let store = state.live_store()?;
+    v["auto"] = json!(store.get_setting(claude_usage::SETTING_POLL).map_err(err)?.as_deref() != Some("0"));
+    Ok(v)
+}
+
+#[tauri::command]
+async fn claude_usage_refresh(app: AppHandle) -> CmdResult<Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let st = app.state::<AppState>();
+        claude_usage_run(&st, &app, true)
+    })
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+fn set_claude_usage_auto(state: State<AppState>, on: bool) -> CmdResult<()> {
+    let store = state.live_store()?;
+    store.set_setting(claude_usage::SETTING_POLL, if on { "1" } else { "0" }).map_err(err)?;
+    store.audit("user", "claude_usage_auto", if on { "on" } else { "off" }, "ok", None).map_err(err)
+}
+
+/// Per tool: is it connected, and did data really arrive? `state` is one of
+/// `counted` (data arrived), `waiting` (connected, nothing arrived yet), `not_connected`.
+/// Nothing is assumed: "counted" only when observations from that tool are stored.
+#[tauri::command]
+fn browser_extension_status() -> Value {
+    browser_ext::status()
+}
+
+#[tauri::command]
+fn browser_extension_setup(state: State<AppState>) -> CmdResult<Value> {
+    let r = browser_ext::setup()?;
+    state.store(|s| s.audit("user", "browser_extension_setup", r["folder"].as_str().unwrap_or(""), "ok", Some(&r["registered"].to_string())))?;
+    Ok(r)
+}
+
+#[tauri::command]
+fn tool_status(state: State<AppState>) -> CmdResult<Value> {
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let activity = state.store(|s| s.source_activity())?;
+    let seen = |sources: &[&str]| -> (i64, Option<String>) {
+        let mut n = 0;
+        let mut last: Option<String> = None;
+        for (src, count, at) in &activity {
+            if sources.contains(&src.as_str()) {
+                n += count;
+                if at > &last {
+                    last = at.clone();
+                }
+            }
+        }
+        (n, last)
+    };
+    let entry = |id: &str, connected: bool, sources: &[&str]| {
+        let (n, last) = seen(sources);
+        let st = if n > 0 { "counted" } else if connected { "waiting" } else { "not_connected" };
+        json!({"tool": id, "state": st, "observations": n, "last_at": last})
+    };
+    let claude_ok = claude_settings::default_settings_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| claude_settings::plan(&v, c.port, &token, false, None).ok())
+        .is_some_and(|p| p.conflicts.is_empty() && p.changed_keys.is_empty());
+    let codex_ok = codex_logs::sessions_dir().is_some_and(|d| d.is_dir())
+        || codex_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| codex_settings::points_here(&t, c.port, &token));
+    let gemini_ok = gemini_settings::default_settings_path()
+        .and_then(|p| gemini_settings::read(&p).ok())
+        .filter(|v| !v.is_null())
+        .and_then(|v| gemini_settings::plan(&v, c.port, &token, false).ok())
+        .is_some_and(|p| p.conflict.is_none() && !p.changed);
+    let antigravity_ok = antigravity_parts(c.port, &token)
+        .ok()
+        .and_then(|(p, _, cmd, _)| antigravity_cli::read(&p).ok().and_then(|v| v.pointer("/statusLine/command").and_then(|x| x.as_str()).map(|x| x == cmd)))
+        .unwrap_or(false);
+    let grok_ok = grok_desktop::present()
+        || grok_daemon_log::present()
+        || grok_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| grok_settings::points_here(&t, c.port, &token));
+    Ok(json!([
+        entry("grok_build", grok_ok, &[grok_daemon_log::SOURCE, grok_desktop::SOURCE, "grok_build_otel"]),
+        entry("claude_code", claude_ok, &["claude_code_otel"]),
+        entry("codex", codex_ok, &[codex_logs::SOURCE, "codex_otel"]),
+        entry("gemini_cli", gemini_ok, &["gemini_cli_otel"]),
+        entry("antigravity_cli", antigravity_ok, &[antigravity_cli::SOURCE]),
+        // installed but never measurable: no local record, no telemetry (see gemini_desktop.rs)
+        json!({"tool": "gemini_app", "state": if gemini_desktop::present() { "unsupported" } else { "not_connected" }, "observations": 0, "last_at": null}),
+        entry("gateway", state.gateway.lock().map_err(err)?.running, &["gateway"]),
+        entry("browser", browser_ext::installed(), &["chrome_ext", "chrome_ext_message"]),
+    ]))
+}
+
+/// Connection check per provider: each step is a real local check (files present, configuration
+/// pointing here, data actually received), never a guess. Paid calls are never made.
+#[tauri::command]
+fn provider_diagnostics(state: State<AppState>) -> CmdResult<Value> {
+    let since = (chrono::Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
+    let act = state.store(|s| s.provider_source_activity(&since))?;
+    let get = |prov: &str, src: &str| act.iter().find(|(p, s, ..)| p.as_deref() == Some(prov) && s == src).map(|(_, _, n, d, at)| json!({ "total": n, "day": d, "last_at": at }));
+    let ext = browser_ext::installed();
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let gemini_cfg = gemini_settings::default_settings_path()
+        .and_then(|p| gemini_settings::read(&p).ok())
+        .filter(|v| !v.is_null())
+        .and_then(|v| gemini_settings::plan(&v, c.port, &token, false).ok())
+        .is_some_and(|p| p.conflict.is_none() && !p.changed);
+    let grok_cli_cfg = grok_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| grok_settings::points_here(&t, c.port, &token));
+    let web = |prov: &str| json!({ "extension_installed": ext, "pages": get(prov, "chrome_ext"), "messages": get(prov, "chrome_ext_message") });
+    Ok(json!({
+        "collector_running": c.running,
+        "anthropic": { "web": web("anthropic"), "otel": get("anthropic", "claude_code_otel") },
+        "openai": { "web": web("openai"), "codex_files": get("openai", codex_logs::SOURCE), "otel": get("openai", "codex_otel") },
+        "google": { "web": web("google"), "desktop_app_present": gemini_desktop::present(), "cli_configured": gemini_cfg, "otel": get("google", "gemini_cli_otel") },
+        "xai": { "web": web("xai"), "desktop_present": grok_desktop::present() || grok_daemon_log::present(), "desktop": get("xai", grok_desktop::SOURCE), "desktop_log": get("xai", grok_daemon_log::SOURCE), "cli_configured": grok_cli_cfg, "otel": get("xai", "grok_build_otel") },
+    }))
+}
+
 #[tauri::command]
 fn probe_environment() -> Vec<env_probe::Component> {
     env_probe::probe()
@@ -709,11 +1286,12 @@ fn collector_token() -> (String, bool) {
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "פתח את GeekNet_Cashier", true, None::<&str>)?;
+    let mini = MenuItem::with_id(app, "mini", "חלון מכסות קטן", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", "ניטור: פעיל כל עוד האפליקציה רצה", false, None::<&str>)?;
     let stop = MenuItem::with_id(app, "stop_all", "עצור את כל הפעילויות המנוהלות", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "יציאה מלאה (עוצר את הניטור)", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &status, &sep, &stop, &sep, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &mini, &status, &sep, &stop, &sep, &quit])?;
     let mut b = TrayIconBuilder::with_id("main").tooltip("GeekNet_Cashier").menu(&menu).show_menu_on_left_click(true);
     if let Some(icon) = app.default_window_icon() {
         b = b.icon(icon.clone());
@@ -724,6 +1302,9 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 let _ = w.show();
                 let _ = w.set_focus();
             }
+        }
+        "mini" => {
+            let _ = show_mini(app);
         }
         "stop_all" => {
             let st = app.state::<AppState>();
@@ -797,6 +1378,9 @@ pub fn run() {
     if updater_on {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
+    // Start with Windows (current user's Run key; no admin rights, no service).
+    builder = builder.plugin(tauri_plugin_notification::init());
+    builder = builder.plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])));
     builder
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
@@ -818,7 +1402,39 @@ pub fn run() {
                 gateway_stats: Mutex::new(None),
                 run_runtimes: Mutex::new(HashMap::new()),
                 runs: runs.clone(),
+                claude_usage: Mutex::new(json!({"state": "never"})),
+                claude_usage_busy: Default::default(),
             });
+
+            // Claude plan usage per model: first check 30 s after start, then every 10 minutes
+            {
+                let h = app.handle().clone();
+                std::thread::Builder::new().name("geeknet-claude-usage".into()).spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    loop {
+                        let st = h.state::<AppState>();
+                        let auto = st.live_store().ok().and_then(|s| s.get_setting(claude_usage::SETTING_POLL).ok()).flatten().as_deref() != Some("0");
+                        if auto {
+                            claude_usage_run(&st, &h, false);
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(600));
+                    }
+                })?;
+            }
+
+            // Antigravity's own quota (only when switched on): every 5 minutes
+            {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(40)).await;
+                    loop {
+                        if antigravity_local_on(&h.state::<AppState>()) {
+                            antigravity_local_run(&h).await;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                    }
+                });
+            }
 
             // collector
             let handle = app.handle().clone();
@@ -840,6 +1456,18 @@ pub fn run() {
                         c.running = true;
                         c.addr = Some(h.addr.to_string());
                         *st.collector_stats.lock().unwrap() = Some(h.stats.clone());
+                        // Codex's own session files: tokens + plan quota, no setup needed
+                        codex_logs::spawn_scanner(h.tx.clone(), machine_name(), h.addr.port(), st.collector_token.lock().unwrap().clone());
+                        // ChatGPT desktop app, Chat mode: conversation names and activity (tokens unknown)
+                        geeknet_collector::codex_catalog::spawn_scanner(h.tx.clone(), machine_name());
+                        browser_ext::refresh_if_installed();
+                        browser_ext::write_collector_port(h.addr.port());
+                        // Claude Code session files: conversation names + project folder, read-only
+                        geeknet_collector::claude_transcripts::spawn_scanner(h.tx.clone());
+                        // Grok Build desktop app: sent messages from its own local state, read-only
+                        grok_desktop::spawn_scanner(h.tx.clone(), machine_name());
+                        // Grok Build's agent log (~/.grok): real token counts per model call, read-only
+                        grok_daemon_log::spawn_scanner(h.tx.clone(), machine_name());
                         // API gateway shares the collector's writer queue
                         let gw = tauri::async_runtime::block_on(geeknet_collector::gateway::start_gateway(
                             live.clone(),
@@ -865,6 +1493,10 @@ pub fn run() {
                     }
                 }
             }
+
+            // the collector state lock is released here: bring our Claude Code hooks up to date
+            refresh_claude_settings(&handle.state::<AppState>());
+            refresh_antigravity_script(&handle.state::<AppState>());
 
             // supervise managed processes: mark exits as completed/failed
             let h3 = handle.clone();
@@ -893,7 +1525,10 @@ pub fn run() {
                 }
             });
 
+            // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
+            biz_cmds::spawn_background(handle.clone());
             build_tray(app)?;
+            autostart_first_run(app.handle());
             Ok(())
         })
         .on_window_event(|w, e| {
@@ -911,6 +1546,9 @@ pub fn run() {
             install_update,
             set_demo_mode,
             summary,
+            plan_usage,
+            get_session_names_enabled,
+            set_session_names_enabled,
             list_requests,
             export_csv,
             backup_now,
@@ -938,12 +1576,101 @@ pub fn run() {
             loop_check,
             loop_decision,
             focus_main_window,
+            open_mini_window,
+            autostart_status,
+            set_autostart,
+            browser_extension_setup,
+            browser_extension_status,
             set_kill_switch,
             claude_telemetry_plan,
             claude_telemetry_apply,
             codex_telemetry_plan,
             codex_telemetry_apply,
-            probe_environment
+            gemini_telemetry_plan,
+            gemini_telemetry_apply,
+            antigravity_plan,
+            set_plan_extra,
+            antigravity_local_state,
+            set_antigravity_local,
+            antigravity_local_refresh,
+            notify_user,
+            antigravity_apply,
+            grok_telemetry_plan,
+            grok_telemetry_apply,
+            tool_status,
+            claude_usage_state,
+            claude_usage_refresh,
+            set_claude_usage_auto,
+            probe_environment,
+            provider_diagnostics,
+            session_cmds::session_controls,
+            session_cmds::session_control,
+            session_cmds::session_handoff,
+            biz_cmds::conv_timers,
+            biz_cmds::conv_timer_action,
+            biz_cmds::set_conv_timer_settings,
+            biz_cmds::open_timers_window,
+            biz_cmds::hide_timers_window,
+            biz_cmds::subscriptions_overview,
+            biz_cmds::add_subscription,
+            biz_cmds::update_subscription,
+            biz_cmds::link_subscription,
+            biz_cmds::unlink_subscription,
+            biz_cmds::set_subscription_power,
+            biz_cmds::list_conversations,
+            biz_cmds::rename_conversation,
+            biz_cmds::rename_session,
+            biz_cmds::set_project_alias,
+            biz_cmds::link_conversation,
+            biz_cmds::assign_conversation,
+            biz_cmds::open_safe_url,
+            biz_cmds::get_titles_from_content,
+            biz_cmds::set_titles_from_content,
+            biz_cmds::biz_overview,
+            biz_cmds::add_client,
+            biz_cmds::update_client,
+            biz_cmds::set_client_logo,
+            biz_cmds::add_biz_project,
+            biz_cmds::update_biz_project,
+            biz_cmds::map_project,
+            biz_cmds::unmap_project,
+            biz_cmds::list_work_items,
+            biz_cmds::add_work_item,
+            biz_cmds::update_work_item,
+            biz_cmds::transition_work_item,
+            biz_cmds::owner_approve_work_item,
+            biz_cmds::work_item_history,
+            biz_cmds::add_project_note,
+            biz_cmds::project_timeline,
+            biz_cmds::list_time_entries,
+            biz_cmds::timer_action,
+            biz_cmds::add_manual_time,
+            biz_cmds::approve_time_entry,
+            biz_cmds::correct_time_entry,
+            biz_cmds::add_contract,
+            biz_cmds::update_contract_rate,
+            biz_cmds::bank_entry,
+            biz_cmds::bank_ledger,
+            biz_cmds::decide_billing,
+            biz_cmds::fx_status,
+            biz_cmds::fx_refresh,
+            biz_cmds::fx_set_manual,
+            biz_cmds::daily_series,
+            biz_cmds::get_report_tz,
+            biz_cmds::set_report_tz,
+            biz_cmds::get_branding,
+            biz_cmds::set_branding,
+            biz_cmds::set_brand_logo,
+            biz_cmds::preview_report,
+            biz_cmds::issue_report,
+            biz_cmds::list_reports,
+            biz_cmds::report_html,
+            biz_cmds::export_report_pdf,
+            biz_cmds::open_reports_folder,
+            biz_cmds::guard_alerts,
+            biz_cmds::guard_decide,
+            biz_cmds::get_guard_config,
+            biz_cmds::set_guard_config
         ])
         .run(ctx)
         .expect("error while running GeekNet_Cashier");

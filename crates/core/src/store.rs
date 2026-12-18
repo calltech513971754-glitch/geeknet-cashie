@@ -220,13 +220,335 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_requests_session ON requests(session_id);
     "#,
+    // v4: subscription plan windows (5-hour / weekly / spend limit) and session names, as reported
+    // by Claude Code to its status line command; e-mail/organization labels of accounts from OTEL.
+    r#"
+    CREATE TABLE session_meta (
+        session_id TEXT PRIMARY KEY,
+        session_name TEXT,
+        model TEXT,
+        client_version TEXT,
+        source TEXT NOT NULL,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+    );
+    CREATE TABLE plan_limit_snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        window TEXT NOT NULL,
+        used_percentage REAL NOT NULL,
+        resets_at TEXT,
+        used_usd TEXT,
+        limit_usd TEXT,
+        observed_at TEXT NOT NULL,
+        source TEXT NOT NULL
+    );
+    CREATE INDEX idx_plan_limit_latest ON plan_limit_snapshots(session_id, window, observed_at);
+    CREATE TABLE account_labels (
+        account_id TEXT PRIMARY KEY,
+        email TEXT,
+        organization_id TEXT,
+        last_seen_at TEXT NOT NULL
+    );
+    "#,
+    // Codex quota rows written by 0.1.9 carried the import time instead of the report time;
+    // the scanner rebuilds them from Codex's files (last 8 days) with the right time.
+    r#"
+    DELETE FROM plan_limit_snapshots WHERE source = 'codex_session_log';
+    "#,
+    // Which account a quota report belongs to, when the report itself is not a real conversation
+    // (Claude Code `/usage`): resolved through the sign-in e-mail.
+    r#"
+    CREATE TABLE plan_session_account (
+        session_id TEXT PRIMARY KEY,
+        email TEXT NOT NULL
+    );
+    "#,
+    // v7: business layer (master prompt 2026-12-14): subscriptions + per-subscription power policy,
+    // conversations with title provenance, clients/projects/work items with status history,
+    // time entries + hour bank ledger + billing decisions, exchange rates, loop-guard alerts, reports.
+    r#"
+    CREATE TABLE subscriptions (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        label TEXT NOT NULL,
+        account_email TEXT,
+        workspace TEXT,
+        plan_kind TEXT,
+        plan_source TEXT NOT NULL DEFAULT 'user',
+        connection_kind TEXT,
+        monthly_price TEXT,
+        price_currency TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE subscription_links (
+        subscription_id TEXT NOT NULL REFERENCES subscriptions(id),
+        match_kind TEXT NOT NULL CHECK (match_kind IN ('account_id','email','api_account','config_dir')),
+        match_value TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (match_kind, match_value)
+    );
+    CREATE TABLE subscription_power (
+        subscription_id TEXT PRIMARY KEY REFERENCES subscriptions(id),
+        power TEXT NOT NULL CHECK (power IN ('on','off')),
+        changed_at TEXT NOT NULL,
+        changed_by TEXT NOT NULL,
+        reason TEXT
+    );
+    CREATE TABLE power_results (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        subscription_id TEXT NOT NULL,
+        at TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        target TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        detail TEXT
+    );
+    ALTER TABLE accounts ADD COLUMN key_hash TEXT;
+    ALTER TABLE managed_runs ADD COLUMN subscription_id TEXT;
+    ALTER TABLE managed_runs ADD COLUMN process_started_at TEXT;
+    ALTER TABLE managed_runs ADD COLUMN stop_reason TEXT;
+    ALTER TABLE managed_runs ADD COLUMN resume_hint TEXT;
+
+    CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        provider TEXT,
+        source_session_id TEXT NOT NULL,
+        tool TEXT,
+        channel TEXT,
+        manual_title TEXT,
+        source_title TEXT,
+        first_message_title TEXT,
+        project_id INTEGER,
+        work_item_id INTEGER,
+        open_url TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE (provider, source_session_id)
+    );
+
+    CREATE TABLE clients (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'client' CHECK (kind IN ('client','internal')),
+        contact TEXT,
+        notes TEXT,
+        logo TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE biz_projects (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER NOT NULL REFERENCES clients(id),
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('retainer','adhoc','internal')),
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE project_mappings (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES biz_projects(id),
+        match_kind TEXT NOT NULL CHECK (match_kind IN ('folder','repo','launcher')),
+        match_value TEXT NOT NULL,
+        approved_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (match_kind, match_value)
+    );
+    CREATE TABLE work_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        project_id INTEGER NOT NULL REFERENCES biz_projects(id),
+        kind TEXT NOT NULL CHECK (kind IN ('development','change','addon','fix','maintenance','other')),
+        title TEXT NOT NULL,
+        request_text TEXT,
+        request_source TEXT,
+        received_at TEXT,
+        description TEXT,
+        acceptance TEXT,
+        outcome TEXT,
+        owner TEXT,
+        priority TEXT,
+        planned_hours TEXT,
+        budget_amount TEXT,
+        budget_currency TEXT,
+        planned_start TEXT,
+        actual_start TEXT,
+        due_date TEXT,
+        completed_at TEXT,
+        owner_approved_at TEXT,
+        delivered_at TEXT,
+        client_approved_at TEXT,
+        status TEXT NOT NULL DEFAULT 'new',
+        blockers TEXT,
+        blocker_owner TEXT,
+        next_action TEXT,
+        weight TEXT NOT NULL DEFAULT '1',
+        artifact_ref TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE work_item_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        work_item_id INTEGER NOT NULL REFERENCES work_items(id),
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        event TEXT NOT NULL,
+        from_status TEXT,
+        to_status TEXT,
+        note TEXT,
+        evidence TEXT
+    );
+    CREATE INDEX idx_wie_item ON work_item_events(work_item_id, at);
+    CREATE TABLE project_notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES biz_projects(id),
+        day TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('note','plan','blocker','decision','delivery','test','artifact')),
+        text TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE time_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES biz_projects(id),
+        work_item_id INTEGER REFERENCES work_items(id),
+        user_name TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('timer','manual','correction')),
+        started_at TEXT,
+        ended_at TEXT,
+        pause_started_at TEXT,
+        paused_secs INTEGER NOT NULL DEFAULT 0,
+        minutes INTEGER,
+        work_date TEXT NOT NULL,
+        description TEXT,
+        state TEXT NOT NULL CHECK (state IN ('running','paused','draft','approved','superseded','void')),
+        approved_at TEXT,
+        approved_by TEXT,
+        supersedes INTEGER REFERENCES time_entries(id),
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE bank_contracts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER NOT NULL REFERENCES clients(id),
+        project_id INTEGER REFERENCES biz_projects(id),
+        name TEXT NOT NULL,
+        period_start TEXT NOT NULL,
+        period_end TEXT,
+        expiry_policy TEXT NOT NULL DEFAULT 'none' CHECK (expiry_policy IN ('none','rollover','expire')),
+        alert_percent INTEGER,
+        overage_policy TEXT NOT NULL DEFAULT 'track' CHECK (overage_policy IN ('track','bill','ask')),
+        hourly_rate TEXT,
+        rate_currency TEXT,
+        archived INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE bank_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        contract_id INTEGER NOT NULL REFERENCES bank_contracts(id),
+        kind TEXT NOT NULL CHECK (kind IN ('purchase','addition','deduction','overage','adjustment','expiry','rollover')),
+        minutes INTEGER NOT NULL,
+        time_entry_id INTEGER REFERENCES time_entries(id),
+        at TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        note TEXT
+    );
+    CREATE UNIQUE INDEX bank_once_per_entry ON bank_ledger(time_entry_id, kind) WHERE time_entry_id IS NOT NULL;
+    CREATE TABLE billing_decisions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        work_item_id INTEGER NOT NULL REFERENCES work_items(id),
+        decision TEXT NOT NULL CHECK (decision IN ('in_bank','overage_billed','overage_waived','partial','pending','not_billable')),
+        billed_minutes INTEGER NOT NULL DEFAULT 0,
+        waived_minutes INTEGER NOT NULL DEFAULT 0,
+        bank_effect TEXT NOT NULL DEFAULT 'none' CHECK (bank_effect IN ('none','deduct')),
+        approver TEXT NOT NULL,
+        reason TEXT,
+        at TEXT NOT NULL,
+        superseded INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE fx_rates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        base TEXT NOT NULL,
+        quote TEXT NOT NULL,
+        rate_date TEXT NOT NULL,
+        rate TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('boi','manual')),
+        fetched_at TEXT NOT NULL,
+        actor TEXT,
+        note TEXT,
+        UNIQUE (base, quote, rate_date, source)
+    );
+
+    CREATE TABLE guard_alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL,
+        subscription_id TEXT,
+        reason TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (mode IN ('enforce','monitor')),
+        created_at TEXT NOT NULL,
+        deadline_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending','continued','stop_requested','stopped','stop_failed','monitor_only','dismissed')),
+        decided_at TEXT,
+        decided_by TEXT,
+        continue_until TEXT,
+        outcome TEXT
+    );
+    CREATE UNIQUE INDEX guard_one_pending ON guard_alerts(run_id) WHERE state = 'pending';
+
+    CREATE TABLE reports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        number TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('summary','full')),
+        client_id INTEGER NOT NULL REFERENCES clients(id),
+        project_id INTEGER REFERENCES biz_projects(id),
+        period_start TEXT NOT NULL,
+        period_end TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        snapshot TEXT NOT NULL,
+        html TEXT NOT NULL,
+        pdf_path TEXT,
+        note TEXT,
+        UNIQUE (number, version, kind)
+    );
+    "#,
+    // v8: one automatic timer per AI conversation (starts on the first live signal, ends after
+    // idle time or by hand); assigning a project turns the measured time into a draft time entry.
+    r#"
+    CREATE TABLE conversation_timers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL DEFAULT '',
+        session_id TEXT NOT NULL,
+        tool TEXT,
+        started_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        ended_at TEXT,
+        state TEXT NOT NULL CHECK (state IN ('running','ended','recorded','dismissed')),
+        end_reason TEXT,
+        project_id INTEGER REFERENCES biz_projects(id),
+        work_item_id INTEGER REFERENCES work_items(id),
+        time_entry_id INTEGER REFERENCES time_entries(id),
+        notified_start INTEGER NOT NULL DEFAULT 0,
+        notified_end INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX conversation_timers_session ON conversation_timers(provider, session_id, id);
+    CREATE INDEX conversation_timers_state ON conversation_timers(state);
+    "#,
 ];
 
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
-fn now() -> String {
+pub fn now() -> String {
     Utc::now().to_rfc3339()
 }
 
@@ -270,6 +592,19 @@ pub struct RequestRow {
     pub last_seen_at: String,
     pub observation_count: i64,
     pub demo: bool,
+    /// Conversation name reported by Claude Code's status line (None = not known).
+    #[serde(default)]
+    pub session_name: Option<String>,
+    /// Sign-in e-mail of the account, from Claude Code telemetry (None = not known).
+    #[serde(default)]
+    pub account_label: Option<String>,
+    /// Name the user gave the project folder (None = show the folder name as detected).
+    #[serde(default)]
+    pub project_label: Option<String>,
+    /// Conversation this request is shown under: its session id ("req:<id>" without one), or the
+    /// conversation the user merged it into.
+    #[serde(default)]
+    pub group_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -402,7 +737,8 @@ impl Store {
         let dir = path.parent().unwrap_or(Path::new(".")).join("backups");
         std::fs::create_dir_all(&dir).map_err(|e| StoreError::Invalid(format!("backup dir: {e}")))?;
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("db");
-        let dest = dir.join(format!("{stem}-pre-migration-v{current}-{}.sqlite", Utc::now().format("%Y%m%dT%H%M%SZ")));
+        // unique name: two connections upgrading in the same second must not write into the same file
+        let dest = dir.join(format!("{stem}-pre-migration-v{current}-{}-{}.sqlite", Utc::now().format("%Y%m%dT%H%M%SZ"), &uuid::Uuid::new_v4().simple().to_string()[..8]));
         conn.execute("VACUUM INTO ?1", [dest.to_string_lossy().as_ref()])?;
         Ok(Some(dest))
     }
@@ -413,7 +749,17 @@ impl Store {
 
     fn init(conn: Connection) -> Result<Self> {
         conn.busy_timeout(Duration::from_secs(5))?;
-        conn.pragma_update(None, "journal_mode", "WAL").ok();
+        // Every connection must really be in WAL mode: a connection left in rollback mode (the switch can fail
+        // with "busy" while another connection is creating the file) reads the main file only and misses
+        // committed pages in the WAL, e.g. a migration another connection just ran.
+        for attempt in 0..100 {
+            match conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0)) {
+                Ok(m) if m.eq_ignore_ascii_case("wal") || m.eq_ignore_ascii_case("memory") => break,
+                Err(e) if attempt == 99 => return Err(e.into()),
+                _ if attempt == 99 => return Err(StoreError::Invalid("could not switch the database to WAL mode".into())),
+                _ => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         let mut s = Store { conn };
@@ -435,6 +781,13 @@ impl Store {
         }
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
             let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            // another connection (e.g. the collector's writer opening the same file) may have run this step
+            // between our first read and taking the write lock: re-check under the lock.
+            let now: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            if now as usize > i {
+                tx.commit()?;
+                continue;
+            }
             tx.execute_batch(sql)?;
             tx.pragma_update(None, "user_version", (i + 1) as i64)?;
             tx.commit()?;
@@ -449,6 +802,34 @@ impl Store {
 
     // ---------------------------------------------------------------- settings
 
+    /// Per data source: how many observations were stored and when the last one arrived.
+    /// Per provider and observation source: how many observations, and the newest. Used by the
+    /// connection check (e.g. "the extension sees grok.com pages but no sent message was counted").
+    pub fn provider_source_activity(&self, since: &str) -> Result<Vec<(Option<String>, String, i64, i64, Option<String>)>> {
+        let mut st = self.conn.prepare(
+            "SELECT r.provider, o.source, COUNT(*), SUM(CASE WHEN o.received_at >= ?1 THEN 1 ELSE 0 END), MAX(o.received_at)
+               FROM observations o JOIN requests r ON r.id = o.request_id GROUP BY r.provider, o.source",
+        )?;
+        let rows = st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<std::result::Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn source_activity(&self) -> Result<Vec<(String, i64, Option<String>)>> {
+        let mut st = self.conn.prepare("SELECT source, COUNT(*), MAX(received_at) FROM observations GROUP BY source")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// True when Codex's own telemetry already reported requests of this session (then the same
+    /// calls read from its session file would count twice).
+    pub fn session_has_source(&self, session_id: &str, source: &str) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row("SELECT 1 FROM observations o JOIN requests r ON r.id = o.request_id WHERE o.source = ?1 AND r.session_id = ?2 LIMIT 1", params![source, session_id], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0)).optional()?)
     }
@@ -456,6 +837,57 @@ impl Store {
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key, value])?;
         Ok(())
+    }
+
+    /// Display name for a project folder, kept apart from the detected folder name so automatic
+    /// detection never overwrites it and folder mappings keep working. Empty clears it.
+    pub fn set_project_alias(&self, folder: &str, name: Option<&str>, actor: &str) -> Result<()> {
+        let folder = folder.trim();
+        if folder.is_empty() || folder.chars().count() > 200 {
+            return Err(StoreError::Invalid("folder must be 1-200 chars".into()));
+        }
+        let key = format!("project_alias:{folder}");
+        let name = name.map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().filter(|c| !c.is_control()).take(120).collect::<String>());
+        match name {
+            Some(n) => self.set_setting(&key, &n)?,
+            None => {
+                self.conn.execute("DELETE FROM settings WHERE key=?1", [&key])?;
+            }
+        }
+        self.audit(actor, "project_alias", folder, "ok", None)
+    }
+
+    /// Show the conversation `from` (a session id, or "req:<request id>") under the conversation `into`
+    /// of the same provider; `None` undoes it. Only the display grouping changes, never usage.
+    pub fn link_conversation(&self, provider: Option<&str>, from: &str, into: Option<&str>, actor: &str) -> Result<()> {
+        let from = from.trim();
+        let ok = |v: &str| !v.is_empty() && v.chars().count() <= 200;
+        if !ok(from) {
+            return Err(StoreError::Invalid("conversation key must be 1-200 chars".into()));
+        }
+        let p = provider.unwrap_or("");
+        let key = |k: &str| format!("session_link:{p}|{k}");
+        match into.map(str::trim) {
+            Some(to) if to != from => {
+                if !ok(to) {
+                    return Err(StoreError::Invalid("conversation key must be 1-200 chars".into()));
+                }
+                // follow one existing link so groups stay flat, and move whatever was merged into `from`
+                let to = self.get_setting(&key(to))?.unwrap_or_else(|| to.to_string());
+                if to == from {
+                    return Err(StoreError::Invalid("cannot merge a conversation into itself".into()));
+                }
+                self.set_setting(&key(from), &to)?;
+                self.conn.execute(
+                    "UPDATE settings SET value=?2 WHERE key LIKE ?3 ESCAPE '\\' AND value=?1",
+                    params![from, to, format!("session\\_link:{}|%", p.replace('%', "\\%").replace('_', "\\_"))],
+                )?;
+            }
+            _ => {
+                self.conn.execute("DELETE FROM settings WHERE key=?1", [key(from)])?;
+            }
+        }
+        self.audit(actor, "conversation_link", from, "ok", into)
     }
 
     pub fn kill_switch(&self) -> Result<bool> {
@@ -825,7 +1257,15 @@ impl Store {
         let mut sql = String::from(
             "SELECT id,provider,provider_request_id,channel,machine,account_id,project,session_id,agent,model_requested,model_reported,model_displayed,status,
                     input_total,cache_read,cache_write,output_total,reasoning,cost_amount,cost_currency,cost_state,cost_source,match_certainty,destination_host,
-                    first_seen_at,last_seen_at,observation_count,demo,parent_agent FROM requests WHERE 1=1",
+                    first_seen_at,last_seen_at,observation_count,demo,parent_agent,
+                    COALESCE((SELECT COALESCE(NULLIF(trim(c.manual_title),''), NULLIF(trim(c.source_title),''), NULLIF(trim(c.first_message_title),''))
+                                FROM conversations c WHERE c.source_session_id = COALESCE(requests.session_id, 'req:' || requests.id) AND c.provider IS requests.provider),
+                             (SELECT NULLIF(trim(session_name),'') FROM session_meta m WHERE m.session_id = requests.session_id)),
+                    (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id),
+                    (SELECT NULLIF(trim(value),'') FROM settings st WHERE st.key = 'project_alias:' || requests.project),
+                    COALESCE((SELECT value FROM settings st WHERE st.key = 'session_link:' || COALESCE(requests.provider,'') || '|' || COALESCE(requests.session_id, 'req:' || requests.id)),
+                             COALESCE(requests.session_id, 'req:' || requests.id))
+               FROM requests WHERE status IS NOT 'observed'",
         );
         let mut args: Vec<String> = vec![];
         let mut push = |cond: &str, v: &Option<String>| {
@@ -872,6 +1312,10 @@ impl Store {
                 observation_count: r.get(26)?,
                 demo: r.get::<_, i64>(27)? != 0,
                 parent_agent: r.get(28)?,
+                session_name: r.get(29)?,
+                account_label: r.get(30)?,
+                project_label: r.get(31)?,
+                group_key: r.get(32)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -880,7 +1324,7 @@ impl Store {
     /// Dashboard summary. Reading it never creates or counts anything.
     pub fn summary(&self, since: &str) -> Result<Summary> {
         let mut by: std::collections::BTreeMap<String, ProviderSummary> = Default::default();
-        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1")?;
+        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1 AND status IS NOT 'observed'")?;
         let mut total = Summary { since: since.into(), ..Default::default() };
         let mut cost_sum: Option<Decimal> = None;
         let mut tok_sum: Option<i64> = None;
@@ -1349,6 +1793,8 @@ impl Store {
         let tx = self.conn.unchecked_transaction()?;
         tx.execute("DELETE FROM observations WHERE request_id IN (SELECT id FROM requests WHERE first_seen_at < ?1)", [cutoff_rfc3339])?;
         let n = tx.execute("DELETE FROM requests WHERE first_seen_at < ?1", [cutoff_rfc3339])?;
+        tx.execute("DELETE FROM plan_limit_snapshots WHERE observed_at < ?1", [cutoff_rfc3339])?;
+        tx.execute("DELETE FROM session_meta WHERE last_seen_at < ?1", [cutoff_rfc3339])?;
         tx.commit()?;
         self.audit("user", "purge", cutoff_rfc3339, "ok", Some(&n.to_string()))?;
         Ok(n)
@@ -1462,5 +1908,41 @@ mod upgrade_tests {
         // already current: no new backup on the next start
         let _ = Store::open(&path).unwrap();
         assert_eq!(std::fs::read_dir(dir.path().join("backups")).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn two_connections_opening_a_new_file_at_once_both_succeed() {
+        for _ in 0..20 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("race.sqlite");
+            let hs: Vec<_> = (0..4).map(|_| { let p = path.clone(); std::thread::spawn(move || Store::open(&p).map(|_| ())) }).collect();
+            for h in hs {
+                h.join().unwrap().unwrap();
+            }
+            assert_eq!(Store::open(&path).unwrap().schema_version().unwrap() as usize, MIGRATIONS.len());
+        }
+    }
+}
+
+#[cfg(test)]
+mod page_view_tests {
+    use super::*;
+    use crate::model::Observation;
+
+    /// Opening an AI site (extension "page seen", status "observed") is not a request: it must not
+    /// show as "1 counted today" or as a live-activity row. A sent message still counts.
+    #[test]
+    fn page_view_is_not_counted_as_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("c.sqlite")).unwrap();
+        let base = Observation { provider: Some("google".into()), channel: Some("browser".into()), destination_host: Some("gemini.google.com".into()), ..Default::default() };
+        s.ingest(&Observation { source: "chrome_ext".into(), source_event_id: "page1".into(), status: Some("observed".into()), ..base.clone() }).unwrap();
+        assert_eq!(s.summary("2000").unwrap().requests, 0);
+        assert!(s.list_requests(&Filter::default()).unwrap().is_empty());
+        s.ingest(&Observation { source: "chrome_ext_message".into(), source_event_id: "msg:abcdefgh".into(), status: Some("ok".into()), is_final: true, ..base }).unwrap();
+        assert_eq!(s.summary("2000").unwrap().requests, 1);
+        assert_eq!(s.list_requests(&Filter::default()).unwrap().len(), 1);
+        // the extension still shows as working (its observations are kept)
+        assert!(s.source_activity().unwrap().iter().any(|(src, n, _)| src == "chrome_ext" && *n == 1));
     }
 }

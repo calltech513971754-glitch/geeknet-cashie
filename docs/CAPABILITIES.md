@@ -6,22 +6,43 @@ Source of truth for the UI: `apps/desktop/src/capabilities.ts`.
 
 | Provider / channel | Measure | Actual model | Cost | Subscription | History | Destination | Stop | Hard budget |
 |---|---|---|---|---|---|---|---|---|
-| Claude Code (CLI) | F | F | F (Claude Code's own estimate) | N | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
+| Claude Code (CLI) | T (owner's PC 2026-12-14) | T | T (Claude Code's own estimate) | T (Pro/Max/Ultra: % used + reset time of 5-hour / weekly / per-model windows, seen on the owner's PC) | N (from setup on) | P | U on Windows / T on Linux (managed launch only) | N |
 | Anthropic API (via local gateway) | F (mock upstream, JSON + SSE) | F | U (dated catalog estimate) | N | P | F (fixed host allowlist) | P (kill switch blocks new requests) | F |
-| claude.ai (Chrome) | U (visible model only) | U | N | N | N | N | P | N |
-| OpenAI Codex CLI (GPT, OTLP) | F (fixture `codex.sse_event`) | F | U (catalog estimate) | N | N (from setup on) | P | U (managed launch only) | N |
+| claude.ai (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
+| OpenAI Codex CLI / VS Code / app (local session files `~/.codex/sessions`, read-only; optional OTLP) | F (fixture `token_count` / `codex.sse_event`) | F | U (catalog estimate) | F (plan % + reset from `rate_limits`) | F (last 8 days of session files) | P | U (managed launch only) | N |
+| Gemini CLI (OTLP `gemini_cli.api_response`) | F | F | U (catalog estimate) | N | N (from setup on) | P | U | N |
+| Gemini · Antigravity CLI (documented statusLine payload: `quota` buckets, `conversation_title`, `context_window` totals) | F | F | N | F (quota % + reset per bucket) | N (from setup on) | N | N | N |
 | OpenAI API (via local gateway) | F (Chat stream: only with include_usage) | F | U | N | P | F | P | F |
-| ChatGPT (Chrome) | U | U ("Auto" → actual unknown) | N | N | N | N | P | N |
+| ChatGPT (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U ("Auto" → actual unknown) | N | N | N | N | P | N |
 | Gemini API (via local gateway) | F | F | U | N | P | F | P | F |
-| Gemini (Chrome) | U | U | N | N | N | N | P | N |
+| Gemini (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 | xAI API (via local gateway) | F | F | U | N | P | F | P | F |
-| Grok (Chrome) | U | U | N | N | N | N | P | N |
+| Grok Build desktop app (local state file, read-only) | U (sent messages = requests; tokens unknown because the app stores 0; format undocumented, seen on one conversation) | U | N | N | U (last 8 days on first read) | N | N | N |
+| Grok Build desktop app, new chats (`~/.grok/agent-host-daemon/daemon.log` DEBUG "Setting token details" lines, read-only; title from `sessions/<id>/meta.json`) | T on owner's PC (per-call input/output/cache tokens, model; undocumented log line, one app version; classifier calls carry no counts) | T | N | N | U (whole log on first read) | N | N | N |
+| Grok Build CLI (OTLP protobuf `grok_code.api_request`) | F | F | N | N | N (from setup on) | N | U | N |
+| Grok (Chrome) | F (messages sent = requests, tokens unknown; extension → app's own exe as native host → collector tested; selectors unverified on live sites) | U | N | N | N | N | P | N |
 
 Connection checks (no model call, no token charge): Anthropic `GET /v1/models`, OpenAI `GET /v1/models`, Gemini `GET v1beta/models`,
 xAI `GET /v1/api-key`; admin scopes: Anthropic usage report, OpenAI `/v1/organization/costs`. Status: **U** (code + unit test of status
 mapping; never run against live providers in this environment — no keys were provided).
 
 Other:
+- Browser extension (v0.2.1, Windows Chrome/Edge): shipped inside the app; Settings → חיבור כלים → "אתרי AI בדפדפן" writes it to
+  `%LOCALAPPDATA%\GeekNet_Cashier\browser-extension`, registers the app exe as native messaging host (HKCU only, fixed extension ID from
+  the manifest `key`). The user loads the folder once (Developer mode → Load unpacked). Counts each sent message (Enter / send button),
+  never the text. Not covered: Gemini in Chrome's side panel, desktop and phone apps.
+- Subscription windows (v0.1.4): Claude Code passes `rate_limits.five_hour/seven_day` (`used_percentage`, `resets_at`) and
+  `session_name` to its status line command. Our status line script relays that JSON to the loopback collector; only the plan
+  windows, conversation name, model id and version are kept. Several subscriptions are told apart by the `user.account_uuid` /
+  `user.email` that the same session's telemetry carries. Anthropic does not publish the plan size in tokens, so the app shows
+  the reported percent and, separately, the tokens it counted itself inside the window. Codex: plan percent and reset time are read from the
+  `rate_limits` block Codex writes into its own session files (fixture-tested). Gemini · Antigravity: Antigravity CLI status line (fixture-tested; Google forbids third-party calls to Antigravity endpoints, so the IDE is not covered). ChatGPT web/app, Gemini app/site, Grok Bot: no permitted source
+  for subscription quota → **N**.
+- Claude weekly percent per model (e.g. Fable): Claude Code's own `/usage` command (`claude -p /usage --output-format stream-json`),
+  every 10 minutes and on demand. Parser tested against the real output of Claude Code 2.1.345 on a Max plan (owner's PC,
+  2026-12-13: zero cost, zero turns). The runner inside the app is **U** on Windows until seen in an installed build. Started
+  without a shell; stops itself if a run ever shows a model turn or cost. Needs Claude Code logged in (`claude auth login`).
+  One account per PC for now (several `CLAUDE_CONFIG_DIR`s: planned). claude.ai web chat / Claude desktop chat: not visible (no status line there).
 - Docker managed run (**T** on Linux with a real Docker daemon: outsider container survived, see qa-evidence/logs/docker_stop_linux.txt; **U** on Windows Docker Desktop): container started with `--label geeknet.managed=<run_id>` and a unique
   name; stop = `docker stop` of the ids carrying exactly that label. Argument builder unit-tested (**F**).
 - WSL managed run (**F** for the shell logic under plain `sh` on Linux; **U** on real WSL): command runs via `setsid`, pgid recorded in
@@ -39,3 +60,29 @@ Other:
   costs API (shape from prior knowledge, **re-verify**). Gemini and xAI have no official cost API → **N**. Shown side by side with
   per-request estimates, never summed.
 - Projects: Claude Code `SessionStart` http hook gives the session's working folder → project = repo/folder name only (**F**).
+
+
+## Business layer (2026-12-14)
+| Capability | Status | Evidence / limit |
+|---|---|---|
+| Several subscriptions per provider, proven attribution, "ממתין לשיוך" | fixture-tested | `subs.rs` tests, UI tests |
+| ON/OFF: managed runs | tested (Linux), Windows via CI | launcher tests |
+| ON/OFF: local API gateway (key hash) | fixture-tested | gateway test against a mock provider |
+| ON/OFF: Claude Code hook | fixture-tested | against our collector only; if the app is closed Claude Code continues |
+| ON/OFF: claude.ai, ChatGPT, Gemini, Grok web; desktop chat apps; IDE extensions | unsupported (monitor only) | no official control |
+| Per-conversation stop now / pause / resume (Claude Code CLI and the desktop app's Code tab) | fixture-tested (2026-12-17) | gate hook answers `continue:false` + deny (documented at code.claude.com/docs/en/hooks); `session_ctl.rs`, `server.rs` gate test. Takes effect at Claude's next tool call or prompt, not mid-text. Needs the app running and the gate hook installed |
+| Hand-off to a new session | fixture-tested (2026-12-17); Windows window launch unverified | note built from the session file locally (no model, redacted), old session blocked by the gate, new `claude` window opened in the same folder via `cmd start`; prompt also copied to the clipboard |
+| "Clear old" (close a session for good without a new one) and hand-off to another agent (Claude Code on Sonnet/Opus via `--model`, or Codex CLI) | fixture-tested (2026-12-17); Windows launch unverified | same note and gate as hand-off; Codex must be on PATH |
+| Fable alert (on screen + sound, main window and mini panel) | fixture-tested (2026-12-17) | a request on a `*fable*` model in the last 10 minutes, grouped per conversation, shows subscription + conversation + controls; chime + speech once per conversation, mute switch. Only conversations the app counts (Claude Code; claude.ai only with the browser extension, and there without control) |
+| Per-conversation stop for claude.ai / desktop chat window, Codex, ChatGPT, Grok | unsupported | no official outside control; the UI says "אין שליטה" with the reason |
+| Conversation names (manual / tool / first prompt / fallback) | fixture-tested | first prompt only from Claude Code hook |
+| Clients, projects, work items, 15 statuses, timeline | fixture-tested | `biz.rs`, `timeline.rs` |
+| Hours, timer, hour bank, overage, waiver, corrections | fixture-tested | 10 h bank / 13 h worked case |
+| Automatic timer per AI conversation + pop-up, parallel conversations | fixture-tested, **PC unverified** | `convtimer.rs` tests + hook test; starts on Claude Code SessionStart/prompt hooks or live telemetry with a session id (Claude Code, Codex, Grok Build, gateway); ends after idle minutes (default 15) or by hand; measured = first signal → last activity; claude.ai / ChatGPT web chats without a session id are not timed |
+| USD→ILS Bank of Israel | fixture-tested, **live unverified** | sandbox could not reach edge.boi.org.il |
+| Daily charts (tokens, USD, ILS, human hours, AI time) | fixture-tested | Asia/Jerusalem days, missing ≠ 0 |
+| Client reports summary/full, PDF | tested on Linux Chromium; Windows Edge unverified | sample PDFs in `docs/samples` |
+| Loop guard 60 s in the background | fixture-tested | atomic race test |
+| Appearance (font, size, density, themes) | tested in browser preview | screenshots |
+| Connection check per provider | tested in browser preview | real checks run in the app |
+| Grok Bot | unsupported | cloud agents, not on Free/Plus, usage only in Grok Bot settings / grok.com dashboard |

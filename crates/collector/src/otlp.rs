@@ -4,6 +4,11 @@
 //! `input_token_count` (includes cached), `cached_token_count`, `output_token_count`
 //! (includes reasoning), `reasoning_token_count`; session = `conversation.id`
 //! (developers.openai.com/codex/config-advanced, checked 2026-12-11). Fixture-tested only.
+//! Gemini CLI: `gemini_cli.api_response` carries `input_token_count` (= promptTokenCount, includes
+//! cached), `cached_content_token_count`, `output_token_count` (candidates), `thoughts_token_count`,
+//! `tool_token_count`, `total_token_count`; session = `session.id` (geminicli.com/docs/cli/telemetry
+//! and packages/core/src/telemetry/types.ts, checked 2026-12-13). Fixture-tested only.
+//! `user.email` and `response_text` are never stored.
 
 use geeknet_core::model::Observation;
 use geeknet_core::usage::from_claude_code_event;
@@ -42,6 +47,7 @@ fn event_name(rec: &Value, attrs: &Map<String, Value>) -> Option<String> {
         .get("event.name")
         .and_then(|v| v.as_str())
         .map(str::to_string)
+        .or_else(|| rec.get("eventName").and_then(|v| v.as_str()).filter(|n| !n.is_empty()).map(str::to_string))
         .or_else(|| rec.get("body").and_then(|b| b.get("stringValue")).and_then(|s| s.as_str()).map(str::to_string))?;
     Some(n.strip_prefix("claude_code.").unwrap_or(&n).to_string())
 }
@@ -86,8 +92,19 @@ pub fn observations_from_logs(body: &Value, default_machine: &str) -> (Vec<Obser
                 st.records += 1;
                 let attrs = flatten_attrs(rec.get("attributes"));
                 let name = event_name(rec, &attrs);
-                if name.as_deref().is_some_and(|n| n.starts_with("codex.")) {
-                    match codex_observation(rec, &attrs, &res, default_machine) {
+                let vendor = name.as_deref().and_then(|n| {
+                    if n.starts_with("codex.") {
+                        Some(codex_observation as Mapper)
+                    } else if n.starts_with("gemini_cli.") {
+                        Some(gemini_observation as Mapper)
+                    } else if n.starts_with("grok_code.") {
+                        Some(grok_observation as Mapper)
+                    } else {
+                        None
+                    }
+                });
+                if let Some(map) = vendor {
+                    match map(rec, &attrs, &res, default_machine) {
                         Some(o) => {
                             out.push(o);
                             st.mapped += 1;
@@ -164,6 +181,34 @@ pub fn observations_from_logs(body: &Value, default_machine: &str) -> (Vec<Obser
     (out, st)
 }
 
+/// Sign-in e-mail and organization per account uuid, from the standard attributes Claude Code puts
+/// on its events ("when authenticated"; code.claude.com/docs/en/monitoring-usage, checked 2026-12-12).
+/// Used only to tell several subscriptions apart on screen. De-duplicated per batch.
+pub fn account_labels_from_logs(body: &Value) -> Vec<(String, Option<String>, Option<String>)> {
+    let mut out: Vec<(String, Option<String>, Option<String>)> = vec![];
+    let empty = vec![];
+    for rl in body.get("resourceLogs").and_then(|v| v.as_array()).unwrap_or(&empty) {
+        let res = flatten_attrs(rl.get("resource").and_then(|r| r.get("attributes")));
+        for sl in rl.get("scopeLogs").and_then(|v| v.as_array()).unwrap_or(&empty) {
+            for rec in sl.get("logRecords").and_then(|v| v.as_array()).unwrap_or(&empty) {
+                let attrs = flatten_attrs(rec.get("attributes"));
+                let get = |k: &str| s(&attrs, k).or_else(|| s(&res, k)).filter(|v| v.len() <= 200);
+                let Some(id) = get("user.account_uuid") else { continue };
+                let email = get("user.email").filter(|e| e.contains('@'));
+                let org = get("organization.id");
+                if email.is_none() && org.is_none() {
+                    continue;
+                }
+                let item = (id, email, org);
+                if !out.contains(&item) {
+                    out.push(item);
+                }
+            }
+        }
+    }
+    out
+}
+
 fn record_hash(rec: &Value) -> String {
     let mut h = Sha256::new();
     h.update(rec.to_string().as_bytes());
@@ -176,6 +221,127 @@ fn n(attrs: &Map<String, Value>, k: &str) -> Option<u64> {
         Value::String(s) => s.parse().ok(),
         _ => None,
     }
+}
+
+type Mapper = fn(&Value, &Map<String, Value>, &Map<String, Value>, &str) -> Option<Observation>;
+
+/// Gemini CLI: one `gemini_cli.api_response` per model call (errors carry no tokens and are ignored).
+/// Gemini CLI writes 0 when the API returned no usage block; all-zero counts are stored as unknown.
+fn gemini_observation(rec: &Value, attrs: &Map<String, Value>, res: &Map<String, Value>, default_machine: &str) -> Option<Observation> {
+    let name = attrs.get("event.name").and_then(|v| v.as_str()).or_else(|| rec.get("body").and_then(|b| b.get("stringValue")).and_then(|s| s.as_str()))?;
+    if name != "gemini_cli.api_response" {
+        return None;
+    }
+    let mut meta = Map::new();
+    for (from, to) in [
+        ("input_token_count", "promptTokenCount"),
+        ("cached_content_token_count", "cachedContentTokenCount"),
+        ("output_token_count", "candidatesTokenCount"),
+        ("thoughts_token_count", "thoughtsTokenCount"),
+        ("tool_token_count", "toolUsePromptTokenCount"),
+        ("total_token_count", "totalTokenCount"),
+    ] {
+        if let Some(v) = n(attrs, from) {
+            meta.insert(to.into(), v.into());
+        }
+    }
+    let all_zero = meta.values().all(|v| v.as_u64() == Some(0));
+    let meta_v = Value::Object(meta);
+    let status = match attrs.get("status_code") {
+        Some(Value::Number(c)) if c.as_u64().is_some_and(|c| c >= 400) => "error",
+        Some(Value::String(c)) if c.parse::<u64>().is_ok_and(|c| c >= 400) => "error",
+        _ => "ok",
+    };
+    let time = nanos_to_rfc3339(rec.get("timeUnixNano")).or_else(|| nanos_to_rfc3339(rec.get("observedTimeUnixNano")));
+    Some(Observation {
+        source: "gemini_cli_otel".into(),
+        source_event_id: record_hash(rec),
+        provider: Some("google".into()),
+        provider_request_id: None,
+        correlation_id: s(attrs, "prompt_id"),
+        channel: Some("cli".into()),
+        machine: s(res, "host.name").or_else(|| Some(default_machine.to_string())),
+        os_user: None,
+        // `user.email` is deliberately not read.
+        account_id: None,
+        project: s(res, "geeknet.project"),
+        session_id: s(attrs, "session.id"),
+        agent: Some("Gemini CLI".into()),
+        parent_agent: s(res, "geeknet.run_id"),
+        pid: None,
+        model_requested: None,
+        model_reported: s(attrs, "model"),
+        model_displayed: None,
+        started_at: None,
+        ended_at: time.clone(),
+        latency_ms: n(attrs, "duration_ms"),
+        status: Some(status.into()),
+        usage: if all_zero { Default::default() } else { geeknet_core::usage::from_gemini(&meta_v) },
+        raw_usage: Some(meta_v.to_string()),
+        source_cost_usd: None,
+        destination_host: None,
+        event_time: time,
+        is_final: true,
+        demo: false,
+    })
+}
+
+/// Grok Build (CLI and desktop app): one `grok_code.api_request` per model call, from its opt-in
+/// external OpenTelemetry stream (xai-org/grok-build docs/user-guide/24-monitoring-usage.md,
+/// schema v1, checked 2026-12-13). Token attributes follow the xAI API split (reasoning is its own
+/// count; cache_read is part of input) — that reading is UNVERIFIED on a real run.
+/// `user.email`, `user.id`, prompt and response attributes are never read.
+fn grok_observation(rec: &Value, attrs: &Map<String, Value>, res: &Map<String, Value>, default_machine: &str) -> Option<Observation> {
+    let name = attrs.get("event.name").and_then(|v| v.as_str()).or_else(|| rec.get("eventName").and_then(|v| v.as_str())).or_else(|| rec.get("body").and_then(|b| b.get("stringValue")).and_then(|s| s.as_str()))?;
+    if name != "grok_code.api_request" {
+        return None;
+    }
+    let mut u = Map::new();
+    if let Some(i) = n(attrs, "input_tokens") {
+        u.insert("prompt_tokens".into(), i.into());
+    }
+    if let Some(c) = n(attrs, "cache_read_tokens") {
+        u.insert("prompt_tokens_details".into(), serde_json::json!({ "cached_tokens": c }));
+    }
+    if let Some(o) = n(attrs, "output_tokens") {
+        u.insert("completion_tokens".into(), o.into());
+    }
+    if let Some(r) = n(attrs, "reasoning_tokens") {
+        u.insert("completion_tokens_details".into(), serde_json::json!({ "reasoning_tokens": r }));
+    }
+    let usage_v = Value::Object(u);
+    let time = nanos_to_rfc3339(rec.get("timeUnixNano")).or_else(|| nanos_to_rfc3339(rec.get("observedTimeUnixNano")));
+    let desktop = s(res, "terminal.type").is_some_and(|t| t.to_lowercase().contains("desktop"));
+    Some(Observation {
+        source: "grok_build_otel".into(),
+        source_event_id: record_hash(rec),
+        provider: Some("xai".into()),
+        provider_request_id: None,
+        correlation_id: s(attrs, "prompt.id"),
+        channel: Some(if desktop { "desktop" } else { "cli" }.into()),
+        machine: Some(default_machine.to_string()),
+        os_user: None,
+        account_id: None,
+        project: None,
+        session_id: s(attrs, "session.id"),
+        agent: Some(if desktop { "Grok Build (app)" } else { "Grok Build" }.into()),
+        parent_agent: None,
+        pid: None,
+        model_requested: None,
+        model_reported: s(attrs, "model"),
+        model_displayed: None,
+        started_at: None,
+        ended_at: time.clone(),
+        latency_ms: n(attrs, "duration_ms"),
+        status: Some("ok".into()),
+        usage: geeknet_core::usage::from_xai_chat(&usage_v),
+        raw_usage: Some(usage_v.to_string()),
+        source_cost_usd: None,
+        destination_host: None,
+        event_time: time,
+        is_final: true,
+        demo: false,
+    })
 }
 
 /// OpenAI Codex CLI: only completed responses carry token counts; everything else is ignored.
@@ -276,6 +442,53 @@ mod tests {
         assert_eq!(o.usage.output_total, Some(40));
         assert_eq!(o.source_cost_usd.as_deref(), Some("0.0042"));
         assert!(!serde_json::to_string(&obs).unwrap().contains("SECRET PROMPT"));
+    }
+
+    #[test]
+    fn maps_gemini_cli_api_response_and_drops_personal_fields() {
+        let body = json!({"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"gemini-cli"}}]},
+          "scopeLogs":[{"logRecords":[
+            {"timeUnixNano":"1765437000000000000","attributes":[
+               {"key":"event.name","value":{"stringValue":"gemini_cli.api_response"}},
+               {"key":"session.id","value":{"stringValue":"gs1"}},
+               {"key":"user.email","value":{"stringValue":"someone@example.com"}},
+               {"key":"model","value":{"stringValue":"gemini-2.5-pro"}},
+               {"key":"duration_ms","value":{"intValue":"1200"}},
+               {"key":"input_token_count","value":{"intValue":"100"}},
+               {"key":"cached_content_token_count","value":{"intValue":"60"}},
+               {"key":"output_token_count","value":{"intValue":"10"}},
+               {"key":"thoughts_token_count","value":{"intValue":"25"}},
+               {"key":"tool_token_count","value":{"intValue":"0"}},
+               {"key":"total_token_count","value":{"intValue":"135"}},
+               {"key":"prompt_id","value":{"stringValue":"p1"}},
+               {"key":"response_text","value":{"stringValue":"SECRET ANSWER"}},
+               {"key":"status_code","value":{"intValue":"200"}}]},
+            {"timeUnixNano":"1765437000000000001","attributes":[
+               {"key":"event.name","value":{"stringValue":"gemini_cli.api_response"}},
+               {"key":"model","value":{"stringValue":"gemini-2.5-pro"}},
+               {"key":"input_token_count","value":{"intValue":"0"}},
+               {"key":"output_token_count","value":{"intValue":"0"}},
+               {"key":"total_token_count","value":{"intValue":"0"}}]},
+            {"timeUnixNano":"1765437000000000002","attributes":[
+               {"key":"event.name","value":{"stringValue":"gemini_cli.user_prompt"}},
+               {"key":"prompt","value":{"stringValue":"SECRET"}}]}
+          ]}]}]});
+        let (obs, st) = observations_from_logs(&body, "PC");
+        assert_eq!((st.records, st.mapped, st.ignored), (3, 2, 1));
+        let o = &obs[0];
+        assert_eq!(o.provider.as_deref(), Some("google"));
+        assert_eq!(o.agent.as_deref(), Some("Gemini CLI"));
+        assert_eq!(o.session_id.as_deref(), Some("gs1"));
+        assert_eq!(o.model_reported.as_deref(), Some("gemini-2.5-pro"));
+        assert_eq!(o.usage.input_total, Some(100));
+        assert_eq!(o.usage.cache_read, Some(60));
+        assert_eq!(o.usage.output_total, Some(35));
+        assert_eq!(o.usage.reasoning, Some(25));
+        assert!(o.account_id.is_none());
+        let dump = serde_json::to_string(&obs).unwrap();
+        assert!(!dump.contains("someone@example.com") && !dump.contains("SECRET"));
+        // all-zero counts = API gave no usage: unknown, never 0
+        assert!(obs[1].usage.is_empty());
     }
 
     #[test]

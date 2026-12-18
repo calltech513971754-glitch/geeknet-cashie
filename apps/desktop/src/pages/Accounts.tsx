@@ -1,7 +1,9 @@
 import { KeyRound, Plug, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
-import { AccountStatus, Card, Empty, ProviderGlyph } from "../components/common";
+import { AccountStatus, Card, Empty, ProviderGlyph, SubTabs } from "../components/common";
+import { Subscriptions } from "./Subscriptions";
+import { Diagnostics } from "./Diagnostics";
 import { providerTab } from "../i18n";
 import type { Account } from "../types";
 
@@ -25,6 +27,18 @@ const help: Record<string, string> = {
 };
 
 export function Accounts({ provider }: { provider: string | null }) {
+  const [tab, setTab] = useState<"subs" | "accounts" | "diag">("subs");
+  const head = (
+    <div className="page-head"><h2>חשבונות ומנויים</h2>
+      <SubTabs label="חשבונות" value={tab} onChange={setTab} tabs={[["subs", "מנויים ושליטה (ON/OFF)"], ["accounts", "חשבונות API וחיבורים"], ["diag", "בדיקת חיבורים"]]} />
+    </div>
+  );
+  if (tab === "subs") return <>{head}<Subscriptions provider={provider} /></>;
+  if (tab === "diag") return <>{head}<Diagnostics /></>;
+  return <AccountList provider={provider} head={head} />;
+}
+
+function AccountList({ provider, head }: { provider: string | null; head: ReactNode }) {
   const [list, setList] = useState<Account[]>([]);
   const [p, setP] = useState(provider ?? "anthropic");
   const [kind, setKind] = useState("api");
@@ -49,7 +63,7 @@ export function Accounts({ provider }: { provider: string | null }) {
 
   return (
     <>
-      <div className="page-head"><h2>חשבונות וחיבורים</h2></div>
+      {head}
       <Card title="הוספת חשבון">
         <div className="form">
           <label>ספק
@@ -70,7 +84,7 @@ export function Accounts({ provider }: { provider: string | null }) {
         <p className="hint">{help[kind]}</p>
         {err && <div className="err">{err}</div>}
       </Card>
-      <Card title={`חשבונות (${shown.length})`}>
+      <Card className="fill" title={`חשבונות (${shown.length})`}>
         {shown.length === 0 && <Empty>אין חשבונות. חשבון אינו מוצג כמחובר עד שבדיקה אמיתית מצליחה.</Empty>}
         <div className="col">
           {shown.map((a) => (

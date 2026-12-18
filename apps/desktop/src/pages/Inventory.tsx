@@ -48,7 +48,7 @@ export function Computers() {
         )}
         <p className="hint">זיהוי רכיב אינו מעיד על תמיכה מלאה בו. חיבור מחשבים נוספים (pairing מוצפן) מתוכנן ואינו זמין בגרסה זו.</p>
       </Card>
-      <Card title="פעילות לפי מחשב"><AggTable rows={rows} keyFn={(r) => r.machine} title="מחשב" /></Card>
+      <Card className="fill" title="פעילות לפי מחשב"><AggTable rows={rows} keyFn={(r) => r.machine} title="מחשב" /></Card>
     </>
   );
 }
@@ -59,7 +59,7 @@ export function Projects() {
   return (
     <>
       <div className="page-head"><h2>פרויקטים</h2></div>
-      <Card title="פעילות לפי פרויקט">
+      <Card className="fill" title="פעילות לפי פרויקט">
         <AggTable rows={rows} keyFn={(r) => r.project} title="פרויקט" />
         <p className="hint">הפרויקט מזוהה אוטומטית לפי תיקיית העבודה של Claude Code (שם תיקיית ה־git או התיקייה בלבד, לא הנתיב המלא) אחרי הפעלת הניטור במסך הבית ופתיחת סשן חדש, או לפי שדה הפרויקט בהפעלה מנוהלת. פעילות ללא שיוך מוצגת כ"לא ידוע".</p>
       </Card>

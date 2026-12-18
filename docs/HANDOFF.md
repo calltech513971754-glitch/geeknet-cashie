@@ -1,3 +1,52 @@
+# Handoff — 2026-12-17 (automatic conversation timers, schema v8)
+
+Hour bank: every AI conversation gets its own timer the moment the app first sees it live (`crates/core/src/convtimer.rs`,
+table `conversation_timers`, migration v8). Signals: Claude Code SessionStart hook and prompt/tool gate hook, and any live
+observation with a session id (`collector/src/lib.rs::conv_timer_touch`); replayed activity older than 10 min starts nothing.
+The background loop (`biz_cmds.rs::spawn_background`) ends idle timers (setting `conv_timer_idle_min`, default 15) and opens
+the always-on-top pop-up `#timers` (`lib.rs::show_timers`, does not take focus) for new timers and ended unassigned ones.
+Assigning a project (pop-up or Clients → שעות ובנק שעות) works while running or after the end; ended + assigned → one
+draft time entry (approval → bank as before). "לא לחיוב" closes without an entry; <30 s unassigned timers are dropped.
+Open: not yet run on the owner's PC (pop-up position/focus on Windows, real Claude Code/Codex/Grok sessions in parallel).
+
+# Handoff — 2026-12-17 (v0.1.23, Grok Build tokens)
+
+Grok Build desktop app is counted with real tokens, model, chat name and cost: `crates/collector/src/grok_daemon_log.rs`
+reads `~/.grok/agent-host-daemon/daemon.log` (DEBUG "Setting token details" lines, tied to the chat by the turn and
+`RunInference invocation=` lines before them; title from `sessions/<id>/meta.json`). PR 15 merged, v0.1.23 released and
+verified on the owner's PC (exact match, see `docs/QA_REPORT.md`). `cargo run -p geeknet-collector --example grok_log_check`
+prints totals per chat from a log for a manual comparison.
+
+Open: undocumented log line, one app version seen (Cursor 3.34.14); classifier calls carry no counts; parallel chats and
+log rotation never observed. Old chats in the Cursor state file stay without tokens. Codex is read when the owner first
+uses it (no `~/.codex` yet). ChatGPT web: messages only, no local token source.
+
+# Handoff — 2026-12-14 (business layer, schema v7)
+
+Branch `claude/project-thread-zvtotw` (from `main` 5c046b1 = 0.1.16). Owner gave standing approval for merges/releases.
+
+## What this branch adds
+Master prompt sections 1–22: subscriptions with per-subscription ON/OFF (`core/subs.rs`, gateway key-hash gate, Claude Code
+`UserPromptSubmit`/`PreToolUse` http gate at `/hooks/claude/gate`), conversation names (`conversations` table, first-prompt
+titles from the gate hook), clients/projects/work items/time/hour bank/billing decisions (`core/biz.rs`), daily series and
+project timeline in Asia/Jerusalem (`core/timeline.rs`), Bank of Israel USD/ILS (`core/fx.rs`), branding (`core/brand.rs`),
+client reports + PDF via system Edge/Chrome (`core/report.rs`, `src-tauri/pdf.rs`), background loop guard with stored
+deadlines (`core/guard.rs`, `src-tauri/biz_cmds.rs::spawn_background`), UI pages Conversations / Clients / Charts /
+Subscriptions / Connection check, Settings tabs Appearance / Reports & rate / Loop guard. Docs: `BUSINESS_GUIDE_HE.md`,
+`CONTROL_AND_LIMITS_HE.md`, `INSTALL_UPGRADE_BACKUP_HE.md`, QA in `QA_REPORT.md` (3 rounds).
+
+## Owner actions after updating
+1. Accounts → מנויים ושליטה: add a subscription per provider account; link identities from "ממתין לשיוך".
+2. Settings → חיבור כלים → Claude Code → "הגדר" once more (adds the ON/OFF hook), restart Claude Code.
+3. Settings → דוחות ושער דולר: business details + logo; press "משוך עכשיו" to check the Bank of Israel rate.
+4. Accounts → בדיקת חיבורים: see exactly why Grok/Gemini web are not counted (usually: extension not loaded in the Chrome
+   profile actually used).
+
+## Open / next
+- Verify on Windows: Edge PDF printing, BOI live fetch, Claude Code honouring the gate hook, upgrade 0.1.16 → this.
+- Roles: single owner (`actor_roles` setting); multi-user UI not built.
+- Antigravity, Codex bonus reset, several Claude accounts on one PC (stage 3) still need the customer's PC.
+
 # Handoff — 2026-12-11 (v0.1.3)
 
 Branch: `feat/windows-foundation` (repo `calltech513971754-glitch/geeknet-cashie`, public). `main` is still empty; nothing merged, no release.
@@ -13,6 +62,13 @@ with atomic multi-budget preflight, admin billing import + reconciliation, condi
 v0.1.3 (branch `claude/project-thread-pj4wyf`, PR into `feat/windows-foundation`): owner's logo, "Main Cashier" label,
 "Stop now" per agent (no grace), loop guard popup (siren/countdown/auto-stop/continue/DND), Codex CLI (GPT) token telemetry,
 bilingual guide, pre-migration DB backup, automatic signed releases on push to `main` + in-app auto-install.
+
+v0.1.4 work (branch `claude/project-thread-wpavpk`, PR into `main`, 2026-12-12): subscription windows (5-hour / weekly %
+used and reset time) per Claude account, conversation names, per-request tokens/account/name in Live activity. Source: Claude Code
+status line JSON relayed by `~/.claude/geeknet-statusline.ps1|.sh` to `POST /hooks/claude/statusline`; schema v4
+(`session_meta`, `plan_limit_snapshots`, `account_labels`). Only works where the Claude Code CLI runs with a Pro/Max/Ultra
+sign-in; not for claude.ai web / Claude desktop chat, not for Codex/Gemini/Grok (no official source). Merging to `main`
+auto-publishes a release → needs the owner's OK.
 
 ## Owner's PC (RC read-only check, 2026-12-11)
 v0.1.0 installed and running; `~/.claude/settings.json` already points Claude Code telemetry at the collector; **Claude Code CLI is
@@ -33,3 +89,38 @@ See `docs/QA_REPORT.md` (round A local incl. real Docker daemon test; rounds B/C
 ## Next steps
 Live verification of gateway against real providers (paid, off by default); OpenAI costs response shape re-verify; telemetry from
 inside Docker/WSL; extension selectors on live sites; PDF export; pre-migration auto-backup; CPU/RAM soak on Windows.
+
+## 2026-12-13: other providers (Codex, Gemini, Antigravity, Grok)
+Built (fixture-tested only, not yet seen with a real account): `crates/collector/src/codex_logs.rs` (Codex session files:
+tokens + plan quota, no setup), `gemini_settings.rs` + `gemini_observation` (Gemini CLI OTLP), `tool_status` command and badges.
+
+Research by the owner's PC session (docs read, nothing executed unless stated). Build only the documented, local routes:
+- Claude per-model weekly %: send `/usage` (`claude -p /usage --output-format stream-json --verbose --no-session-persistence`);
+  the assistant message carries `usage_report.rate_limits.limits[]` (`kind` session | weekly_all | weekly_scoped, `percent`,
+  `resets_at`, `scope.model.display_name`). Experimental per Anthropic (code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport).
+  Real run on the owner's PC: exit 1, "Not logged in" (Claude Code bundled with the desktop app has no login of its own, and
+  `claude` is not on PATH). Check `is_error` and presence of `usage_report`, not `subtype`. Needs a "log in to Claude Code" state.
+  Two subscriptions on one PC: one `CLAUDE_CONFIG_DIR` per account (official).
+- Codex bonus reset / authoritative limits: `codex app-server` JSON-RPC `account/rateLimits/read` (`rateLimitResetCredits`).
+  NEVER call `account/rateLimitResetCredit/consume`. Old rollouts may be `.jsonl.zst` (not read yet). WSL has its own home.
+- Antigravity: `agy usage --json` (CLI 1.5.22+) or its statusLine JSON (`quota.<bucket>.remaining_fraction`, `reset_time`) in
+  `~/.gemini/antigravity-cli/settings.json`. Field names of `agy usage --json` undocumented: capture a real sample first.
+- Grok Build tokens: OTel (`GROK_EXTERNAL_OTEL=1` + standard OTEL_* env). Weekly %: no documented machine source; link to
+  grok.com usage page instead.
+- Do NOT use (private endpoints / stored credentials): api.anthropic.com/api/oauth/usage, chatgpt.com/backend-api/wham/usage,
+  Antigravity language server / cloudcode-pa, cursor.com or cli-chat-proxy.grok.com billing endpoints.
+- Unverified risk: if Codex copies earlier `token_count` lines into a new rollout file when a session is forked or resumed, those
+  tokens would count twice (`session:total` ids differ). Check with a real forked session.
+- Built 2026-12-13: Claude `/usage` runner (`apps/desktop/src-tauri/src/claude_usage.rs`, parser in `crates/core/src/plan.rs`
+  `parse_usage_run`). Still open from the research list: Codex bonus reset (app-server), Antigravity, Grok Build OTel, several
+  Claude accounts per PC, `--strict-mcp-config` to speed the 12 s run (untested).
+
+## 2026-12-13 (later): Grok Build
+- The "Grok Build" desktop app on the owner's PC is Cursor-based (installs to `%LOCALAPPDATA%\Programs\cursor`, data in
+  `%APPDATA%\Cursor`), no `~/.grok`, no OTEL. `crates/collector/src/grok_desktop.rs` reads `state.vscdb` read-only
+  (`cursorDiskKV`, keys `bubbleId:<conversation>:<message>`; type 1 = user message). Tokens there are 0 on the free plan.
+  `composerData.contextTokensUsed` is context size, not usage: do not sum it.
+- The real xai-org Grok Build CLI has a documented external OTEL stream (protobuf only, headers only via env): handled by
+  `/grok/<derived key>/v1/logs` + `grok_settings.rs`. Unverified against the real CLI.
+- No documented source for Grok subscription quota. Do not use cursor.com / grok.com billing endpoints.
+- Extension is per Chrome profile; 0.2.1 injects into open tabs. Selectors still unverified on live sites.

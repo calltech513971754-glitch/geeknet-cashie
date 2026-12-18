@@ -35,8 +35,10 @@ const ALLOWED_HOSTS: &[(&str, &str)] = &[("chatgpt.com", "openai"), ("claude.ai"
 /// Validate an extension message and turn it into an observation. Host/provider pairs are
 /// re-checked here: the extension cannot claim an unapproved site.
 pub fn to_observation(msg: &Value, machine: &str) -> Result<Option<Observation>, &'static str> {
-    if msg.get("kind").and_then(|v| v.as_str()) != Some("browser_observation") {
-        return Err("unknown message");
+    match msg.get("kind").and_then(|v| v.as_str()) {
+        Some("browser_observation") => {}
+        Some("browser_message") => return message_observation(msg, machine).map(Some),
+        _ => return Err("unknown message"),
     }
     let host = msg.get("host").and_then(|v| v.as_str()).ok_or("missing host")?;
     let provider = ALLOWED_HOSTS.iter().find(|(h, _)| *h == host).map(|(_, p)| *p).ok_or("host not allowed")?;
@@ -62,10 +64,71 @@ pub fn to_observation(msg: &Value, machine: &str) -> Result<Option<Observation>,
     }))
 }
 
+/// One message the user sent on an approved site = one request. Tokens are not visible on these
+/// sites, so usage stays unknown (never 0, never estimated). The id is the extension's random
+/// per-message UUID, so a replay of the same message is counted once.
+fn message_observation(msg: &Value, machine: &str) -> Result<Observation, &'static str> {
+    let host = msg.get("host").and_then(|v| v.as_str()).ok_or("missing host")?;
+    let provider = ALLOWED_HOSTS.iter().find(|(h, _)| *h == host).map(|(_, p)| *p).ok_or("host not allowed")?;
+    let id = msg.get("id").and_then(|v| v.as_str()).ok_or("missing id")?;
+    if id.len() < 8 || id.len() > 64 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("bad id");
+    }
+    let model = msg.get("model_displayed").and_then(|v| v.as_str()).map(|s| s.trim().chars().take(80).collect::<String>()).filter(|s| !s.is_empty());
+    let session_id = conversation_id(msg).map(|c| format!("{host}:{c}"));
+    let at = msg.get("at").and_then(|v| v.as_str()).filter(|t| chrono::DateTime::parse_from_rfc3339(t).is_ok()).map(String::from);
+    Ok(Observation {
+        source: "chrome_ext_message".into(),
+        source_event_id: format!("msg:{id}"),
+        provider: Some(provider.into()),
+        channel: Some("browser".into()),
+        machine: Some(machine.into()),
+        session_id,
+        agent: Some(format!("{host} ({})", browser_name(msg))),
+        model_displayed: model,
+        status: Some("ok".into()),
+        destination_host: Some(host.into()),
+        event_time: at,
+        is_final: true,
+        ..Default::default()
+    })
+}
+
+/// Conversation id from the site's address (letters, digits and dashes only).
+fn conversation_id(msg: &Value) -> Option<String> {
+    let c = msg.get("conversation_id").and_then(|v| v.as_str())?;
+    (c.len() >= 8 && c.len() <= 64 && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-')).then(|| c.to_string())
+}
+
+/// Which browser the extension runs in (only known names; anything else is "דפדפן").
+fn browser_name(msg: &Value) -> &'static str {
+    match msg.get("browser").and_then(|v| v.as_str()) {
+        Some("Chrome") => "Chrome",
+        Some("Edge") => "Edge",
+        Some("Brave") => "Brave",
+        Some("Chromium") => "Chromium",
+        _ => "דפדפן",
+    }
+}
+
+/// The tab title of a conversation on an approved site = the conversation's name there.
+/// Returns the body for `/ingest/conversation` (session id = `<host>:<conversation id>`).
+pub fn conversation_meta(msg: &Value) -> Result<Value, &'static str> {
+    let host = msg.get("host").and_then(|v| v.as_str()).ok_or("missing host")?;
+    ALLOWED_HOSTS.iter().find(|(h, _)| *h == host).ok_or("host not allowed")?;
+    let c = conversation_id(msg).ok_or("bad conversation id")?;
+    let title = msg.get("title").and_then(|v| v.as_str()).map(|t| t.trim().chars().filter(|ch| !ch.is_control()).take(120).collect::<String>()).filter(|t| !t.is_empty());
+    Ok(json!({"session_id": format!("{host}:{c}"), "title": title}))
+}
+
 fn post(port: u16, token: &str, body: &[u8]) -> std::io::Result<u16> {
+    post_to(port, token, "/ingest/observation", body)
+}
+
+fn post_to(port: u16, token: &str, path: &str, body: &[u8]) -> std::io::Result<u16> {
     let mut s = std::net::TcpStream::connect(("127.0.0.1", port))?;
     s.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
-    write!(s, "POST /ingest/observation HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+    write!(s, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
     s.write_all(body)?;
     let mut resp = String::new();
     let _ = s.read_to_string(&mut resp);
@@ -73,6 +136,18 @@ fn post(port: u16, token: &str, body: &[u8]) -> std::io::Result<u16> {
 }
 
 pub fn handle_message(msg: &Value, token: Option<&str>, machine: &str, port: u16) -> Value {
+    if msg.get("kind").and_then(|v| v.as_str()) == Some("browser_conversation") {
+        let body = match conversation_meta(msg) {
+            Ok(b) => b,
+            Err(e) => return json!({"ok": false, "error": e}),
+        };
+        let Some(token) = token else { return json!({"ok": false, "error": "app_token_unavailable"}) };
+        return match post_to(port, token, "/ingest/conversation", body.to_string().as_bytes()) {
+            Ok(200) => json!({"ok": true, "ingested": true}),
+            Ok(c) => json!({"ok": false, "error": format!("collector_http_{c}")}),
+            Err(_) => json!({"ok": false, "error": "app_not_running"}),
+        };
+    }
     let obs = match to_observation(msg, machine) {
         Ok(Some(o)) => o,
         Ok(None) => return json!({"ok": true, "ingested": false, "reason": "collection_failure_not_ingested"}),
@@ -94,6 +169,21 @@ pub fn handle_message(msg: &Value, token: Option<&str>, machine: &str, port: u16
 mod tests {
     use super::*;
     #[test]
+    fn browser_conversation_names_and_source() {
+        let m = json!({"kind": "browser_message", "id": "0b6f1c1e-7f5e", "host": "chatgpt.com", "conversation_id": "6761a2b3-aaaa-bbbb", "browser": "Chrome"});
+        let o = to_observation(&m, "pc").unwrap().unwrap();
+        assert_eq!(o.session_id.as_deref(), Some("chatgpt.com:6761a2b3-aaaa-bbbb"));
+        assert_eq!(o.agent.as_deref(), Some("chatgpt.com (Chrome)"));
+        let m = json!({"kind": "browser_message", "id": "0b6f1c1e-7f5e", "host": "chatgpt.com", "conversation_id": "x;drop table", "browser": "<b>"});
+        let o = to_observation(&m, "pc").unwrap().unwrap();
+        assert!(o.session_id.is_none());
+        assert_eq!(o.agent.as_deref(), Some("chatgpt.com (דפדפן)"));
+        let c = conversation_meta(&json!({"host": "chatgpt.com", "conversation_id": "6761a2b3-aaaa-bbbb", "title": " הצעת מחיר ללקוח\n "})).unwrap();
+        assert_eq!(c, json!({"session_id": "chatgpt.com:6761a2b3-aaaa-bbbb", "title": "הצעת מחיר ללקוח"}));
+        assert_eq!(conversation_meta(&json!({"host": "evil.com", "conversation_id": "6761a2b3-aaaa"})).unwrap_err(), "host not allowed");
+    }
+
+    #[test]
     fn framing_roundtrip_and_limits() {
         let mut buf = vec![];
         write_frame(&mut buf, &json!({"a": "שלום"})).unwrap();
@@ -114,6 +204,23 @@ mod tests {
         assert_eq!(o.provider.as_deref(), Some("openai"));
         assert_eq!(o.usage.total(), None, "no token guessing from the page");
     }
+    #[test]
+    fn sent_message_is_one_request_with_unknown_tokens() {
+        let m = json!({"kind": "browser_message", "id": "0b6f1c1e-7f5e-4c1e-9d43-1a2b3c4d5e6f", "host": "grok.com", "model_displayed": " Grok 4 ", "at": "2026-12-13T06:30:00Z"});
+        let o = to_observation(&m, "pc").unwrap().unwrap();
+        assert_eq!(o.provider.as_deref(), Some("xai"));
+        assert_eq!(o.source_event_id, "msg:0b6f1c1e-7f5e-4c1e-9d43-1a2b3c4d5e6f");
+        assert_eq!(o.model_displayed.as_deref(), Some("Grok 4"));
+        assert_eq!(o.usage.total(), None, "tokens unknown, not 0");
+        assert_eq!(o.event_time.as_deref(), Some("2026-12-13T06:30:00Z"));
+        let g = to_observation(&json!({"kind": "browser_message", "id": "abcdef12-3456", "host": "gemini.google.com"}), "pc").unwrap().unwrap();
+        assert_eq!(g.provider.as_deref(), Some("google"));
+        assert!(g.model_displayed.is_none());
+        assert_eq!(to_observation(&json!({"kind": "browser_message", "id": "abcdef12", "host": "evil.com"}), "pc").unwrap_err(), "host not allowed");
+        assert_eq!(to_observation(&json!({"kind": "browser_message", "id": "x;drop", "host": "grok.com"}), "pc").unwrap_err(), "bad id");
+        assert_eq!(to_observation(&json!({"kind": "browser_message", "host": "grok.com"}), "pc").unwrap_err(), "missing id");
+    }
+
     #[test]
     fn app_down_is_reported_not_hidden() {
         let m = json!({"kind": "browser_observation", "host": "claude.ai", "health": "ok", "model_displayed": "X"});

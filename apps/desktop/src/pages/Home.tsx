@@ -1,14 +1,35 @@
-import { Activity, BarChart3, Bell, Coins, Layers, Link, PieChart, Square, TriangleAlert, Users } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { api } from "../api";
-import { AccountStatus, Card, Certainty, Empty, ProviderGlyph, StateBadge } from "../components/common";
-import { money, modelLabel, startOfTodayIso, tokens } from "../format";
+import { Activity, Bell, ChevronDown, ChevronLeft, Coins, Layers, Pause, Pencil, PieChart, Square, Users } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { api, type ToolStatus } from "../api";
+import { Card, Empty, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
+import { money, modelLabel, startOfTodayIso, time, tokens } from "../format";
 import { providerName, useT } from "../i18n";
-import type { Account, AlertRow, BudgetStatus, ManagedRun, RequestRow, Summary } from "../types";
+import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
+import { PlanUsage } from "../components/PlanUsage";
+import { SplitPane } from "../components/SplitPane";
 import { RequestDetails } from "./RequestDetails";
+import { FableWatch } from "../components/FableWatch";
+import { CTL_LABEL, controllable } from "../components/SessionControl";
+import { convKey, groupBySession, groupModels, groupTokens, headRow, rowTokens, type ActivityGroup } from "../activityGroups";
 
 const PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
-const barColor: Record<string, string> = { anthropic: "#a37bff", openai: "#5aa7ff", google: "#4fd1e8", xai: "#9cc8ff" };
+// Heights in px; they must match .activity in styles.css.
+const ROW_H = 44;
+const HEAD_H = 34;
+
+/** One number of the day; a click opens the screen behind it. */
+function Kpi({ label, value, note, icon, tint, alert, onClick }: { label: string; value: string; note: string; icon: ReactNode; tint: string; alert?: boolean; onClick: () => void }) {
+  return (
+    <button className={`card kpi ${alert ? "alert" : ""}`} onClick={onClick} title={note}>
+      <span className="ico" style={{ background: tint }} aria-hidden>{icon}</span>
+      <span className="kpi-text">
+        <span className="label">{label}</span>
+        <span className="value ltr">{value}</span>
+        <span className="note">{note}</span>
+      </span>
+    </button>
+  );
+}
 
 export function Home({ provider, refreshKey, go }: { provider: string | null; refreshKey: number; go: (p: string) => void }) {
   const t = useT();
@@ -18,45 +39,74 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [budgets, setBudgets] = useState<BudgetStatus[]>([]);
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [plans, setPlans] = useState<PlanAccountUsage[]>([]);
+  const [page, setPage] = useState(0);
+  const [tools, setTools] = useState<ToolStatus[]>([]);
+  const [box, size] = useSize<HTMLDivElement>();
   const [selected, setSelected] = useState<RequestRow | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [renaming, setRenaming] = useState<ActivityGroup | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [ctl, setCtl] = useState<Record<string, string>>({});
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
   const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const since = startOfTodayIso();
-    const [s, r, ru, b, a, ac] = await Promise.all([
+    const [s, r, ru, b, a, ac, pl] = await Promise.all([
       api.summary(since),
       api.listRequests({ provider: provider ?? undefined, limit: 200 }),
       api.listRuns(),
       api.budgetStatus(),
       api.listAlerts(false),
       api.listAccounts(),
+      api.planUsage().catch(() => [] as PlanAccountUsage[]),
     ]);
-    setSum(s); setRows(r); setRuns(ru); setBudgets(b); setAlerts(a); setAccounts(ac);
+    setSum(s); setRows(r); setRuns(ru); setBudgets(b); setAlerts(a); setAccounts(ac); setPlans(pl);
   }, [provider]);
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
+  const loadCtl = useCallback(() => {
+    api.sessionControls().then((c) => setCtl(Object.fromEntries(c.sessions.map((s) => [s.session_id, s.state])))).catch(() => setCtl({}));
+  }, []);
+  useEffect(loadCtl, [loadCtl, refreshKey]);
+  useEffect(() => setPage(0), [provider]);
+  useEffect(() => { api.toolStatus().then(setTools).catch(() => setTools([])); }, [refreshKey]);
   useEffect(() => {
     api.claudeTelemetryPlan()
-      .then((p) => setTelemetry({ needed: p.changed_keys.length > 0, onlyHook: p.changed_keys.every((k) => k.startsWith("hooks.")), conflict: p.conflicts.length > 0, tokenOk: p.token_persisted }))
+      .then((p) => setTelemetry({ needed: p.changed_keys.length > 0, onlyHook: p.changed_keys.every((k) => k.startsWith("hooks.") || k.startsWith("statusLine")), conflict: p.conflicts.length > 0, tokenOk: p.token_persisted }))
       .catch((e) => { setTelemetry(null); setTelemetryErr(String(e)); });
   }, [refreshKey]);
   const enableTelemetry = async () => {
     try {
       const r = await api.claudeTelemetryApply(false);
-      setMsg(`ניטור בזמן אמת ל־Claude Code הופעל${r.backup ? " (ההגדרות הקודמות גובו)" : ""}. סגור ופתח מחדש את Claude Code — הנתונים יופיעו כאן תוך שניות מכל בקשה.`);
+      setMsg(`ניטור בזמן אמת ל־Claude Code הופעל${r.backup ? " (ההגדרות הקודמות גובו)" : ""}${r.statusline_conflict ? ". יש לך כבר שורת סטטוס משלך ולכן מכסת המנוי לא הופעלה — ראה הגדרות" : ""}. סגור ופתח מחדש את Claude Code — הנתונים יופיעו כאן תוך שניות מכל בקשה.`);
       setTelemetry({ needed: false, onlyHook: false, conflict: false, tokenOk: true });
     } catch (e) { setMsg(String(e)); }
   };
 
   const ps = provider ? sum?.by_provider.find((p) => p.provider === provider) : null;
-  const cost = provider ? ps?.cost_known ?? null : sum?.cost_known ?? null;
-  const tok = provider ? ps?.tokens_known ?? null : sum?.tokens_known ?? null;
+  const reqToday = provider ? ps?.requests ?? 0 : sum?.requests ?? 0;
+  // nothing was observed today: a counted zero, not an unknown value (unknown stays "—")
+  const cost = sum && reqToday === 0 ? "0" : provider ? ps?.cost_known ?? null : sum?.cost_known ?? null;
+  const tok = sum && reqToday === 0 ? 0 : provider ? ps?.tokens_known ?? null : sum?.tokens_known ?? null;
   const missingCost = provider ? ps?.requests_without_cost ?? 0 : sum?.requests_without_cost ?? 0;
   const activeRuns = runs.filter((r) => r.state === "running" && (!provider || r.provider === provider));
-  const maxCost = Math.max(0.0001, ...(sum?.by_provider ?? []).map((p) => Number(p.cost_known ?? 0)));
   const monthly = budgets.find((b) => b.budget.period === "month");
+  // as many rows as fit the window; the rest is on the next pages (no scrollbar)
+  // one line per session; an opened session lists its requests under it
+  const groups = groupBySession(rows);
+  const lines: { g: ActivityGroup; r?: RequestRow }[] = [];
+  for (const g of groups) {
+    lines.push({ g });
+    if (g.rows.length > 1 && open.has(g.key)) for (const r of g.rows) lines.push({ g, r });
+  }
+  const perPage = size ? Math.max(1, Math.floor((size.h - HEAD_H) / ROW_H)) : Math.max(1, lines.length);
+  const pages = Math.max(1, Math.ceil(lines.length / perPage));
+  const at = Math.min(page, pages - 1);
+  const shown = lines.slice(at * perPage, (at + 1) * perPage);
+  const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const actionCol = activeRuns.length > 0 || shown.some(({ g, r }) => controllable(r ?? headRow(g)));
 
   const stopRun = async (id: string) => {
     try { setMsg(`עצירה: ${await api.stopRunNow(id)} — נעצר מייד מקומית; אין אישור מהספק שהחיוב נעצר`); } catch (e) { setMsg(String(e)); }
@@ -68,166 +118,201 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   };
 
   return (
-    <>
+    <div className="home">
       {telemetryErr && !telemetryErr.includes("זמין רק באפליקציית") && (!provider || provider === "anthropic") && (
         <div className="banner demo" role="alert"><Activity /> לא ניתן לבדוק את הגדרות Claude Code: {telemetryErr}<span style={{ flex: 1 }} /><button className="btn" onClick={() => go("settings")}>להגדרות</button></div>
       )}
       {telemetry?.needed && (!provider || provider === "anthropic") && (
         <div className="banner demo" role="status">
-          <Activity /> {telemetry.onlyHook ? "ניטור Claude Code פעיל — חסר רק זיהוי פרויקט אוטומטי לפי תיקיית העבודה" : "Claude Code עדיין לא שולח נתונים בזמן אמת לאפליקציה"}
+          <Activity /> {telemetry.onlyHook ? "ניטור Claude Code פעיל — חסרים זיהוי פרויקט, מכסת המנוי ושמות השיחות" : "Claude Code עדיין לא שולח נתונים בזמן אמת לאפליקציה"}
           <span className="sub">{telemetry.conflict ? "• קיים יעד טלמטריה אחר — ראה הגדרות" : !telemetry.tokenOk ? "• מאגר האישורים לא זמין" : "• לחיצה אחת, עם גיבוי של קובץ ההגדרות"}</span>
           <span style={{ flex: 1 }} />
-          <button className="btn primary" onClick={enableTelemetry} disabled={telemetry.conflict || !telemetry.tokenOk} title={telemetry.conflict ? "קיים יעד טלמטריה אחר" : !telemetry.tokenOk ? "מאגר האישורים לא זמין" : undefined}>{telemetry.onlyHook ? "הפעל זיהוי פרויקטים" : "הפעל ניטור בזמן אמת"}</button>
-          <button className="btn" onClick={() => go("agents")}>או הפעל Claude Code מכאן</button>
+          <button className="btn primary" onClick={enableTelemetry} disabled={telemetry.conflict || !telemetry.tokenOk} title={telemetry.conflict ? "קיים יעד טלמטריה אחר" : !telemetry.tokenOk ? "מאגר האישורים לא זמין" : undefined}>{telemetry.onlyHook ? "הפעל מכסות ושמות שיחות" : "הפעל ניטור בזמן אמת"}</button>
+          <button className="btn roomy-only" onClick={() => go("agents")}>או הפעל Claude Code מכאן</button>
         </div>
       )}
       {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
+      {(!provider || provider === "anthropic") && <FableWatch compact />}
       <div className="kpis">
-        <Card className="kpi">
-          <div>
-            <div className="label">{t("kpi_cost")}</div>
-            <div className="value ltr">{money(cost)}</div>
-            <div className="note">{cost == null ? t("unknown") : t("kpi_cost_note")}{missingCost > 0 && ` · ${missingCost} ללא עלות`}</div>
-          </div>
-          <div className="ico" style={{ background: "#e6f7f3" }}><Coins color="#14b8a6" /></div>
-        </Card>
-        <Card className="kpi">
-          <div>
-            <div className="label">{t("kpi_tokens")}</div>
-            <div className="value ltr">{tokens(tok)}</div>
-            <div className="note">{t("kpi_tokens_note")}</div>
-          </div>
-          <div className="ico" style={{ background: "#efe8ff" }}><Layers color="#7c4dff" /></div>
-        </Card>
-        <Card className="kpi">
-          <div>
-            <div className="label">{t("kpi_agents")}</div>
-            <div className="value">{activeRuns.length}</div>
-            <div className="note">מנוהלים על ידי המערכת</div>
-          </div>
-          <div className="ico" style={{ background: "#e6f1ff" }}><Users color="#3b82f6" /></div>
-        </Card>
-        <Card className="kpi alert">
-          <div>
-            <div className="label">{t("kpi_alerts")}</div>
-            <div className="value">{alerts.length}</div>
-            <div className="note">פתוחות</div>
-          </div>
-          <div className="ico" style={{ background: "#ffe4e6" }}><Bell color="#e11d48" /></div>
-        </Card>
+        <Kpi label={t("kpi_cost")} value={money(cost)} note={`${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
+        <Kpi label={t("kpi_tokens")} value={tokens(tok)} note={sum && reqToday === 0 ? "לא נספרו בקשות היום" : t("kpi_tokens_note")} icon={<Layers color="#7c4dff" />} tint="#efe8ff" onClick={() => go("reports")} />
+        <Kpi label={t("monthly_budget")} value={monthly?.percent != null ? `${Math.round(monthly.percent)}%` : monthly ? "—" : "אין"}
+          note={monthly ? `${money(monthly.spent_known, monthly.budget.currency)} ${t("limit")} ${money(monthly.budget.limit_amount, monthly.budget.currency)}${monthly.requests_without_cost > 0 ? ` · ${monthly.requests_without_cost} ללא עלות` : ""}` : "לא הוגדר תקציב · לחץ להגדרה"}
+          icon={<PieChart color="#d97706" />} tint="#fff4df" alert={(monthly?.percent ?? 0) >= 100} onClick={() => go("budgets")} />
+        <Kpi label={t("kpi_agents")} value={String(activeRuns.length)} note="מנוהלים על ידי המערכת" icon={<Users color="#3b82f6" />} tint="#e6f1ff" onClick={() => go("agents")} />
+        <Kpi label={t("kpi_alerts")} value={String(alerts.length)} note={alerts[0] ? `${alerts[0].title} · ${alerts[0].evidence}` : "אין התראות פתוחות"} icon={<Bell color="#e11d48" />} tint="#ffe4e6" alert={alerts.length > 0} onClick={() => go("alerts")} />
       </div>
 
-      <div className="grid-main">
-        <div className="col">
-          <Card title={<><BarChart3 size={18} /> {t("cost_by_provider")} <small>(להמחשה: אומדן)</small></>}>
-            {sum && sum.by_provider.length > 0 ? (
-              <div className="bars">
-                {PROVIDERS.map((p) => {
-                  const ps = sum.by_provider.find((x) => x.provider === p);
-                  const v = ps?.cost_known != null ? Number(ps.cost_known) : null;
-                  return [
-                    <div key={p + "l"}>{providerName[p]}</div>,
-                    <div key={p + "b"} className="bar-track">
-                      {v != null ? <div className="bar" style={{ width: `${Math.max(2, (v / maxCost) * 75)}%`, background: barColor[p] }} /> : null}
-                      <span className="ltr" style={{ fontWeight: 600 }}>{v != null ? money(String(v)) : t("unknown")}</span>
-                    </div>,
-                  ];
-                })}
-              </div>
-            ) : <Empty>{t("no_data")}</Empty>}
-          </Card>
-          <Card title={<><PieChart size={18} /> {t("monthly_budget")}</>}>
-            {monthly ? (
-              <>
-                <div className="row space">
-                  <strong style={{ fontSize: 24 }}>{monthly.percent != null ? `${Math.round(monthly.percent)}%` : "—"}</strong>
-                  <div className="progress" style={{ flex: 1 }}><div style={{ width: `${Math.min(100, monthly.percent ?? 0)}%` }} /></div>
-                </div>
-                <div className="row space" style={{ marginTop: 8 }}>
-                  <span className="pill demo ltr">{t("used")}: {money(monthly.spent_known, monthly.budget.currency)}</span>
-                  <span className="ltr">{t("limit")} {money(monthly.budget.limit_amount, monthly.budget.currency)}</span>
-                </div>
-                {monthly.requests_without_cost > 0 && <div className="hint">{monthly.requests_without_cost} בקשות ללא עלות ידועה לא נכללו</div>}
-              </>
-            ) : (
-              <Empty><button className="btn outline" onClick={() => go("budgets")}>הגדר תקציב חודשי</button></Empty>
-            )}
-          </Card>
-        </div>
-
-        <Card
+      <SplitPane
+        className="home-main"
+        storageKey="homeSplit"
+        defaultRatio={1 / 2.2}
+        labels={{ divider: "גרור כדי להרחיב או לצמצם את העמודות (חצים במקלדת, לחיצה כפולה לאיפוס)", swap: "החלף צדדים בין העמודות" }}
+        first={<PlanUsage plans={plans} provider={provider} onChanged={() => api.planUsage().then(setPlans).catch(() => {})} />}
+        second={<Card
+          className="fit-card activity"
           title={<><Activity size={18} color="#7c4dff" /> {t("live_activity")}</>}
-          extra={
-            <button className="btn danger" onClick={stopAll} disabled={activeRuns.length === 0} title={activeRuns.length === 0 ? "אין פעילות מנוהלת פעילה" : undefined}>
-              <Square size={15} /> {t("stop_managed")}
-            </button>
-          }
+          extra={activeRuns.length > 0 ? <button className="btn danger" onClick={stopAll}><Square size={15} /> {t("stop_managed")}</button> : undefined}
         >
-          <div className="table-wrap" tabIndex={0} aria-label={t("live_activity")}>
+          <div className="fit" ref={box} aria-label={t("live_activity")}>
             <table>
               <thead>
                 <tr>
-                  <th>{t("col_provider")}</th><th>{t("col_model")}</th><th>{t("col_project")}</th><th>{t("col_machine")}</th><th>{t("col_state")}</th><th>{t("col_action")}</th>
+                  <th className="c-time">שעה</th><th>שיחה / מנוי</th><th className="c-model">{t("col_model")}</th><th className="c-tok">טוקנים</th><th className="c-proj">{t("col_project")}</th><th className="c-state">{t("col_state")}</th>{actionCol && <th className="c-act">{t("col_action")}</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={6}><Empty>{t("empty_activity")}</Empty></td></tr>
+                  <tr><td colSpan={7}><Empty>{t("empty_activity")}</Empty></td></tr>
                 )}
-                {rows.map((r) => {
-                  const run = r.parent_agent ? runs.find((x) => x.id === r.parent_agent) : undefined;
-                  const managed = run && run.state === "running";
-                  const partial = r.usage.input_total == null && r.cost_amount == null;
+                {shown.map(({ g, r: child }) => {
+                  const single = g.rows.length === 1;
+                  const r = child ?? headRow(g);
+                  const many = !child && !single;
+                  const expanded = open.has(g.key);
+                  const runOf = (x: RequestRow) => (x.parent_agent ? runs.find((y) => y.id === x.parent_agent) : undefined);
+                  const managedRow = (x: RequestRow) => runOf(x)?.state === "running";
+                  const run = many ? g.rows.map(runOf).find((x) => x?.state === "running") : runOf(r);
+                  const managed = run?.state === "running" || (many && g.rows.some(managedRow));
+                  const partial = many ? g.rows.some((x) => x.usage.input_total == null && x.cost_amount == null) : r.usage.input_total == null && r.cost_amount == null;
+                  const label = (x: RequestRow) => modelLabel(x, t("model_auto_unknown"), t("unknown"));
+                  const model = many ? groupModels(g, label) : label(r);
+                  const tk = many ? groupTokens(g) : { total: rowTokens(r), partial: false };
+                  const first = g.rows[g.rows.length - 1];
+                  const onRow = () => (many ? toggle(g.key) : setSelected(r));
                   return (
-                    <tr key={r.id} onClick={() => setSelected(r)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSelected(r)}>
-                      <td><span className="row" style={{ gap: 6 }}><ProviderGlyph p={r.provider ?? ""} /> <strong>{providerName[r.provider ?? ""] ?? t("unknown")}</strong></span></td>
-                      <td><span className={r.model_reported ? "ltr" : ""}>{modelLabel(r, t("model_auto_unknown"), t("unknown"))}</span></td>
-                      <td>{r.project ?? t("unknown")}</td>
-                      <td>{r.machine ?? t("unknown")}</td>
-                      <td>{managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
-                      <td onClick={(e) => e.stopPropagation()}>
-                        {managed ? (
-                          <button className="btn danger" style={{ padding: "3px 16px" }} onClick={() => stopRun(run!.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop_now")}</button>
+                    <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={onRow} tabIndex={0}
+                      title={many ? (expanded ? "לחץ לסגירת הפירוט" : `לחץ לפירוט ${g.rows.length} הבקשות`) : "לחץ לפרטים"}
+                      aria-expanded={many ? expanded : undefined} onKeyDown={(e) => e.key === "Enter" && onRow()}>
+                      <td className="ltr muted" title={many ? `${time(first.first_seen_at)}–${time(r.first_seen_at)}` : undefined}>{time(r.first_seen_at)}</td>
+                      <td>
+                        {child ? (
+                          <div className="conv sub"><span className="muted">↳ בקשה {g.rows.indexOf(r) < 0 ? "" : g.rows.length - g.rows.indexOf(r)}</span></div>
                         ) : (
-                          <button className="btn ghost-muted" disabled title={t("no_control_reason")} style={{ padding: "3px 12px" }}>{t("no_control")}</button>
+                          <div className="conv">
+                            {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
+                            <ProviderGlyph p={r.provider ?? ""} />
+                            <div>
+                              <div className="conv-name" title={r.session_name ?? undefined}>
+                                {many && <span className="badge nodot count">{g.rows.length}</span>}
+                                {r.session_name ?? <span className="muted">{r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? t("unknown")}</span>}
+                                {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}
+                              </div>
+                              <div className="hint" title={r.account_label ?? r.account_id ?? undefined}>{[r.agent, r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : null)].filter(Boolean).join(" · ")}</div>
+                            </div>
+                            <button className="btn icon-only rename" aria-label="שינוי שם ומיזוג שיחה" title="שינוי שם לשיחה ולפרויקט, מיזוג עם שיחה אחרת" onClick={(e) => { e.stopPropagation(); setRenaming(g); }}><Pencil size={13} /></button>
+                          </div>
                         )}
                       </td>
+                      <td title={model}><span className={r.model_reported ? "ltr" : ""}>{many ? groupModels(g, label, true) : model}</span></td>
+                      <td className="ltr" title={tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.partial ? "+" : ""}</td>
+                      <td className="c-proj" title={`${r.project_label ? `${t("col_project")}: ${r.project} · ` : ""}${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{child ? "" : r.project_label ?? r.project ?? <span className="muted">{t("unknown")}</span>}</td>
+                      <td className="c-state">{r.session_id && ctl[r.session_id] && ctl[r.session_id] !== "stop" ? <span className="badge" title="לחץ על השורה לשליטה בשיחה">{CTL_LABEL[ctl[r.session_id]]}</span> : managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
+                      {actionCol && <td onClick={(e) => e.stopPropagation()}>
+                        {managed && run ? (
+                          <button className="btn danger" onClick={() => stopRun(run.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop")}</button>
+                        ) : controllable(r) && !child ? (
+                          <button className="btn" onClick={() => setSelected(r)} title="עצור, השהה או העבר את השיחה לסשן חדש"><Pause size={13} /> שליטה</button>
+                        ) : (
+                          <button className="btn ghost-muted" disabled title={t("no_control_reason")}>{t("no_control")}</button>
+                        )}
+                      </td>}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          <div className="hint" style={{ marginTop: 6 }}>לחיצה על שורה פותחת פרטים בלבד ואינה יוצרת ספירה נוספת.</div>
-        </Card>
-      </div>
+          <Pager page={at} pages={pages} label={`${at * perPage + 1}–${Math.min(lines.length, (at + 1) * perPage)} מתוך ${lines.length}`} onPage={setPage} />
+        </Card>}
+      />
 
-      <div className="connections">
+      <div className="providers">
         {PROVIDERS.map((p) => {
-          const acc = accounts.filter((a) => a.provider === p);
-          const best = acc.find((a) => a.status === "connected") ?? acc[0];
+          const ps = sum?.by_provider.find((x) => x.provider === p);
+          const n = ps?.requests ?? 0;
+          const keyOk = accounts.some((a) => a.provider === p && a.status === "connected");
+          const web = p === "google" || p === "xai";
+          // "connected" only once data really arrived from that route; installed-but-silent says so
+          const relevant = tools.filter((x) => x.tool === "browser" || (p === "xai" && x.tool === "grok_build"));
+          const counted = web && relevant.some((x) => x.state === "counted");
+          const silent = web && !counted && relevant.some((x) => x.state === "waiting");
+          const linked = counted;
+          // Google's Gemini desktop app keeps no usage record and reports nothing (checked on a real install)
+          const geminiApp = p === "google" && tools.some((x) => x.tool === "gemini_app" && x.state === "unsupported");
+          const hint = n > 0 ? "" : geminiApp ? "אפליקציית Gemini למחשב לא שומרת ולא מדווחת שימוש, ולכן אי אפשר לספור בה הודעות או טוקנים. נספרות רק הודעות שנשלחות באתר gemini.google.com בכרום עם התוסף" : counted ? `${providerName[p]} נספר בעבר, אבל היום עוד לא נספרה הודעה` : silent ? "תוסף הדפדפן הותקן אבל עוד לא שלח אף נתון. כנראה שלא נטען בפרופיל הדפדפן שבו אתה גולש: הגדרות ← חיבור כלים ← אתרי AI בדפדפן" : web ? `באתר של ${providerName[p]} הספק לא מדווח טוקנים. לספירת הודעות: הגדרות ← חיבור כלים ← אתרי AI בדפדפן` : keyOk ? "המפתח תקין, אבל שום שימוש לא נספר היום. חיבור מפתח לא מושך שימוש: צריך לחבר את הכלי בהגדרות" : "לא נספר שימוש היום. לחץ כדי לחבר את הכלי בהגדרות";
           return (
-            <Card key={p} className="conn">
-              <div className="row space">
-                <span className="row" style={{ gap: 8, fontSize: 18, fontWeight: 800 }}><ProviderGlyph p={p} size={24} /> {providerName[p]}</span>
-                {best ? <AccountStatus status={best.status} /> : <span className="badge bad">{t("not_connected")}</span>}
-              </div>
-              <button className="btn outline" onClick={() => go("accounts")}><Link size={16} /> {acc.length ? `${acc.length} חשבונות · ניהול` : t("connect_account")}</button>
-            </Card>
+            <button key={p} className="card provider" onClick={() => go(n > 0 ? "accounts" : "settings")} title={hint || "לחשבונות"}>
+              <ProviderGlyph p={p} size={22} />
+              <span className="provider-text">
+                <strong>{providerName[p]}</strong>
+                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : geminiApp ? "האפליקציה למחשב לא ניתנת למדידה" : linked ? "נספר בעבר, היום עוד לא" : silent ? "התוסף עוד לא שלח נתונים" : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
+              </span>
+              <span className={`dot-state ${n > 0 ? "ok" : keyOk || linked ? "warn" : ""}`} aria-hidden />
+              <strong className="ltr">{n > 0 ? money(ps?.cost_known ?? null) : ""}</strong>
+            </button>
           );
         })}
       </div>
 
-      {alerts[0] ? (
-        <div className="banner" role="alert">
-          <TriangleAlert /> {alerts[0].title} <span className="sub">• {alerts[0].evidence}</span>
-          <span style={{ flex: 1 }} />
-          <Certainty kind={alerts[0].certainty === "reported" ? "reported" : "estimated"} />
-          <button className="btn" onClick={() => go("alerts")}>פרטים</button>
-        </div>
-      ) : null}
-
-      {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} />}
-    </>
+      {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} onChange={loadCtl} />}
+      {renaming && <RenameDialog g={renaming} groups={groups} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
+    </div>
   );
+}
+
+/** Rename the conversation and/or the project of an activity line. Stored as a manual name,
+ * so names detected later never overwrite it; the detected folder stays for mappings. */
+function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; groups: ActivityGroup[]; onClose: () => void; onSaved: (m: string) => void }) {
+  const r = headRow(g);
+  const key = convKey(r);
+  const [conv, setConv] = useState(r.session_name ?? "");
+  const [proj, setProj] = useState(r.project_label ?? "");
+  const [into, setInto] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  // other conversations of the same provider on screen, to merge this one into
+  const others = groups.filter((x) => x !== g && x.rows[0].provider === r.provider);
+  const merged = [...new Set(g.rows.map(convKey))].filter((k) => k !== key);
+  const nameOf = (x: ActivityGroup) => { const h = headRow(x); return `${h.session_name ?? (h.session_id ? fallbackTitle(h) : "ללא שם")} · ${time(h.first_seen_at)}`; };
+  const save = async () => {
+    try {
+      if (conv.trim() !== (r.session_name ?? "")) await api.renameSession(r.provider, key, conv.trim() || null);
+      if (r.project && proj.trim() !== (r.project_label ?? "")) await api.setProjectAlias(r.project, proj.trim() || null);
+      if (into === "split") for (const k of new Set(g.rows.map(convKey))) await api.linkConversation(r.provider, k, null);
+      else if (into) {
+        const target = groups.find((x) => x.key === into);
+        if (target) for (const k of [key, ...merged]) await api.linkConversation(r.provider, k, target.rows[0].group_key ?? convKey(headRow(target)));
+      }
+      onSaved(into === "split" ? "השיחות הופרדו" : into ? "השיחות מוזגו לשורה אחת" : "השם נשמר. שם שנתת לא יוחלף בשם שמזוהה אוטומטית");
+    } catch (e) { setErr(String(e)); }
+  };
+  return (
+    <div className="drawer-bg" onClick={onClose} role="dialog" aria-modal="true" aria-label="שינוי שם">
+      <div onClick={(e) => e.stopPropagation()} className="drawer" style={{ maxWidth: 440 }}>
+        <Card title="שינוי שם ומיזוג" extra={<button className="btn" onClick={onClose}>סגור</button>}>
+          <form className="rename-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
+            <label>שם השיחה<input autoFocus value={conv} maxLength={120} onChange={(e) => setConv(e.target.value)} placeholder={r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? "שיחה"} /></label>
+            {r.project && <label>שם הפרויקט<input value={proj} maxLength={120} onChange={(e) => setProj(e.target.value)} placeholder={r.project} />
+              <span className="hint">התיקייה שזוהתה: <bdi>{r.project}</bdi></span></label>}
+            {(others.length > 0 || merged.length > 0) && <label>מיזוג שיחות
+              <select value={into} onChange={(e) => setInto(e.target.value)}>
+                <option value="">ללא שינוי</option>
+                {merged.length > 0 && <option value="split">הפרד את {merged.length + 1} השיחות שמוזגו</option>}
+                {others.map((x) => <option key={x.key} value={x.key}>צרף אל: {nameOf(x)}</option>)}
+              </select>
+              <span className="hint">מיזוג משנה רק את התצוגה. השימוש והעלות לא משתנים.</span></label>}
+            <p className="hint">שדה שם ריק מחזיר את השם שזוהה אוטומטית.</p>
+            {err && <div className="banner demo" role="alert">{err}</div>}
+            <div className="row" style={{ gap: 8 }}><button className="btn primary" type="submit">שמור</button><button className="btn" type="button" onClick={onClose}>ביטול</button></div>
+          </form>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+/** Same fallback as the backend: provider · project · date · short id. Never "untitled". */
+function fallbackTitle(r: { provider: string | null; project: string | null; first_seen_at: string; session_id: string | null }) {
+  const short = (r.session_id ?? "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 6);
+  return [providerName[r.provider ?? ""] ?? "שיחה", r.project, r.first_seen_at.slice(0, 10), `#${short}`].filter(Boolean).join(" · ");
 }

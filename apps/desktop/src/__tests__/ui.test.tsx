@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { money, modelLabel, tokens } from "../format";
 import type { RequestRow } from "../types";
@@ -35,6 +35,46 @@ describe("app shell (browser preview backend)", () => {
     render(<App />);
     const btns = await screen.findAllByText("אין שליטה");
     expect(btns.every((b) => (b as HTMLButtonElement).disabled && b.getAttribute("title"))).toBe(true);
+  });
+  it("activity is paged by the window height instead of scrolled, and every row can be reached", async () => {
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} } as never;
+    const h = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(34 + 44 * 4); // header + 4 rows
+    try {
+      render(<App />);
+      const pager = await screen.findByRole("group", { name: "1–4 מתוך 7" });
+      expect(screen.getAllByTitle(/^לחץ ל(פרטים|פירוט)/)).toHaveLength(4);
+      fireEvent.click(within(pager).getByText("הבא"));
+      expect(await screen.findByRole("group", { name: "5–7 מתוך 7" })).toBeTruthy();
+      expect(screen.getAllByTitle("לחץ לפרטים")).toHaveLength(3);
+    } finally { h.mockRestore(); globalThis.ResizeObserver = real; }
+  });
+  it("rows of one session fold into one line that opens to its requests, and can be renamed", async () => {
+    render(<App />);
+    const group = await screen.findByTitle("לחץ לפירוט 3 הבקשות");
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    expect(within(group).getByText("claude-sonnet-demo ×2 +1")).toBeTruthy();
+    expect(within(group).getByTitle("claude-sonnet-demo ×2, claude-haiku-demo")).toBeTruthy();
+    fireEvent.click(group);
+    expect(await screen.findByTitle("לחץ לסגירת הפירוט")).toBeTruthy();
+    expect(screen.getAllByText(/↳ בקשה/)).toHaveLength(3);
+    fireEvent.click(within(group).getByLabelText("שינוי שם ומיזוג שיחה"));
+    fireEvent.change(await screen.findByLabelText("שם השיחה"), { target: { value: "שיחה שלי" } });
+    fireEvent.change(screen.getByLabelText(/שם הפרויקט/), { target: { value: "פרויקט שלי" } });
+    fireEvent.click(screen.getByText("שמור"));
+    expect(await screen.findByText("שיחה שלי")).toBeTruthy();
+    expect(screen.getAllByText("פרויקט שלי").length).toBeGreaterThan(0);
+    // merge another conversation (a row without a session id) into it, then split again
+    const lines = () => screen.getAllByRole("row").length;
+    const before = lines();
+    // another Claude conversation (a request without a session id) to merge in
+    const gpt = screen.getAllByText("claude-haiku-demo").map((e) => e.closest("tr")!).find((tr) => !tr.className)!;
+    fireEvent.click(within(gpt as HTMLElement).getByLabelText("שינוי שם ומיזוג שיחה"));
+    fireEvent.change(await screen.findByLabelText(/מיזוג שיחות/), { target: { value: screen.getByText(/צרף אל: שיחה שלי/).getAttribute("value") } });
+    fireEvent.click(screen.getByText("שמור"));
+    expect(await screen.findByText("השיחות מוזגו לשורה אחת")).toBeTruthy();
+    await waitFor(() => expect(lines()).toBe(before)); // one line less, one more request inside the open group
+    expect(screen.getByText("· מוזג")).toBeTruthy();
   });
   it("switching to English flips direction to LTR", async () => {
     render(<App />);
