@@ -1,6 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-18 — conversation timer pop-up redesign
+### Changed
+- "טיימר שיחה" pop-up: proper RTL header (title right, small open/hide buttons left, no longer floating over the content),
+  each row shows title · clock · state on one line, client/project pickers side by side at full width (no more cut-off
+  "לק…"/"פ…"), action buttons in an even grid, shorter texts, readable row background in the dark theme. Checked in the
+  browser preview at 420 and 340 px wide, light and dark.
+
 ## [Unreleased] - 2026-12-18 — Gemini · Antigravity quota from the app itself (opt-in)
 ### Added
 - Settings → "Gemini · Antigravity (התוכנה עצמה)": a switch (off by default) that reads the quota % and reset time of each model
