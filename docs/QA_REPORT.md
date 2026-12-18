@@ -292,5 +292,11 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
   and reported once to the pop-up; assign while running → stop → draft time entry (no project existed in the real data, so that step was checked by the
   unit tests); dismiss → no entry. Finding: the owner has no clients/projects yet → pop-up now says how to add them (fixed in 9420a93).
 
-## Round C — after release on the owner's PC
-- Not run yet.
+## Round C — after release on the owner's PC (2026-12-18, app 0.1.33 = PR 19 + pop-up follow-up PR 27)
+- RC on the PC: schema v8; the RC's own Claude Code conversation plus two simulated SessionStart hooks (HTTP 200) ran as 3 parallel
+  running timers, each its own row, last activity advancing. Pop-up window exists and was hidden after the owner answered ("anonymous"),
+  which is the intended auto-hide. No project ids: the owner has no clients/projects yet (expected).
+- Finding: one conversation produced 6 timer rows in 1 hour: after "לא לחיוב" or "סיים" while the agent kept working, the next activity
+  started a new timer and a new pop-up. Fixed: activity within the idle window after "לא לחיוב" stays in that closed timer; after "סיים" on an
+  assigned conversation the next segment keeps the project without a pop-up (test `not_billable_while_running_does_not_pop_up_again`).
+- Not checked: the pop-up at the very moment a real new conversation starts (no screenshot of that moment).
