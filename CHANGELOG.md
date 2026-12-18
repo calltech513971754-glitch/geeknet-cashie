@@ -8,8 +8,11 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   conversation-names switch. Fixture-tested.
 - Browser extension 0.2.3: a sent message carries the conversation id from the address and the tab title (= the conversation's
   name on chatgpt.com / claude.ai / grok.com) and which browser (Chrome / Edge). New `/ingest/conversation` (authenticated).
+- ChatGPT desktop app, "Work" mode: it writes Codex session files (`~/.codex`, originator `codex_work_desktop`), so its
+  chats are counted with real tokens and named from `session_index.jsonl`; shown as "ChatGPT (אפליקציה)". Its per-chat
+  scratch folder (`Documents\Codex\<date>\<slug>`) is not taken as a project. Format checked on the owner's PC 2026-12-18.
 - Home activity rows show the source (e.g. "Codex (app)", "chatgpt.com (Chrome)") beside the account.
-- Not possible: the ChatGPT desktop chat app (not Codex) keeps no readable local record; Visual Studio (not VS Code) has no
+- Not possible: the ChatGPT desktop app's "Chat" mode (not Work) keeps no readable local record; Visual Studio (not VS Code) has no
   Codex integration that writes session files.
 
 ## [Unreleased] - 2026-12-17 — weekly history, start with Windows, second Claude account, mini panel

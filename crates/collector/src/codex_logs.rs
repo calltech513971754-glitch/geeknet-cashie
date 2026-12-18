@@ -76,11 +76,23 @@ pub fn thread_names(index: &str) -> HashMap<String, String> {
     m
 }
 
+/// The ChatGPT desktop app makes a folder per chat when no project is chosen:
+/// `Documents\Codex\<YYYY-MM-DD>\<slug of the first message>` (seen on the owner's PC). That is
+/// not a project, so no project is set from it.
+fn is_scratch_folder(cwd: &str) -> bool {
+    let parts: Vec<&str> = cwd.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    let n = parts.len();
+    n >= 3 && parts[n - 3].eq_ignore_ascii_case("codex") && {
+        let d = parts[n - 2].as_bytes();
+        d.len() == 10 && d[4] == b'-' && d[7] == b'-' && d.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    }
+}
+
 /// Conversation name and project of a session to send to the writer (None = nothing new).
 pub fn pending_meta(st: &mut FileState, names: &HashMap<String, String>) -> Option<WriterMsg> {
     let sid = st.session_id.clone()?;
     let title = names.get(&sid).cloned().or_else(|| st.first_prompt.clone());
-    let project = st.cwd.as_deref().and_then(crate::project_from_cwd);
+    let project = st.cwd.as_deref().filter(|c| !is_scratch_folder(c)).and_then(crate::project_from_cwd);
     let now = (title, project);
     if (now.0.is_none() && now.1.is_none()) || st.sent_meta.as_ref() == Some(&now) {
         return None;
@@ -98,7 +110,11 @@ pub struct ScanOutput {
 
 fn agent_name(originator: Option<&str>) -> String {
     let o = originator.unwrap_or("").to_ascii_lowercase();
-    if o.contains("vscode") || o.contains("vs_code") {
+    // ChatGPT desktop app, "Work" mode (seen on the owner's PC 2026-12-18: originator
+    // "codex_work_desktop", source "vscode"): it writes the same session files as Codex.
+    if o.contains("work_desktop") || o.contains("chatgpt") {
+        "ChatGPT (אפליקציה)".into()
+    } else if o.contains("vscode") || o.contains("vs_code") {
         "Codex (VS Code)".into()
     } else if o.contains("desktop") || o.contains("app") {
         "Codex (app)".into()
@@ -400,6 +416,9 @@ mod tests {
         assert_eq!(title.as_deref(), Some("דף תשלום"));
         assert_eq!(title_from_prompt(&"א".repeat(100)).unwrap().chars().count(), 81);
         assert_eq!(agent_name(Some("Codex Desktop")), "Codex (app)");
+        assert_eq!(agent_name(Some("codex_work_desktop")), "ChatGPT (אפליקציה)");
+        assert!(is_scratch_folder(r"C:\Users\U\Documents\Codex\2026-12-18\geeknet-test-reply"));
+        assert!(!is_scratch_folder(r"C:\Users\U\source\ClientSite"));
     }
 
     #[test]
