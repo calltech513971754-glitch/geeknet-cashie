@@ -29,6 +29,10 @@ pub const SETTING_POPUP: &str = "conv_timer_popup";
 pub const DEFAULT_IDLE_MIN: i64 = 15;
 /// Activity older than this (e.g. a log file read after a restart) never starts a new timer.
 pub const LIVE_WINDOW_MIN: i64 = 10;
+/// `end_reason` marker: the owner chose "anonymous" (no client, no project). The timer keeps
+/// measuring, never asks again, closes without a time entry, and later segments of the same
+/// conversation start anonymous too.
+pub const ANON: &str = "anonymous";
 /// Ended timers shorter than this that nobody assigned are dropped as noise (opened and closed).
 pub const MIN_RECORD_SECS: i64 = 30;
 
@@ -87,15 +91,15 @@ impl Store {
         // future timestamps (clock skew) count as now
         let at_t = at.and_then(parse).map(|t| t.min(now_t)).unwrap_or(now_t);
         let at_s = at_t.to_rfc3339();
-        let last: Option<(i64, String, String, Option<i64>, Option<i64>)> = self
+        let last: Option<(i64, String, String, Option<i64>, Option<i64>, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT id, state, last_activity_at, project_id, work_item_id FROM conversation_timers WHERE provider=?1 AND session_id=?2 ORDER BY id DESC LIMIT 1",
+                "SELECT id, state, last_activity_at, project_id, work_item_id, end_reason FROM conversation_timers WHERE provider=?1 AND session_id=?2 ORDER BY id DESC LIMIT 1",
                 params![provider, sid],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
             )
             .optional()?;
-        if let Some((id, state, last_at, _, _)) = &last {
+        if let Some((id, state, last_at, _, _, _)) = &last {
             if state == "running" {
                 if parse(last_at).is_none_or(|l| at_t > l) {
                     self.conn.execute("UPDATE conversation_timers SET last_activity_at=?2 WHERE id=?1", params![id, at_s])?;
@@ -112,17 +116,19 @@ impl Store {
         }
         // the previous segment's project (or the conversation's / folder's) carries over
         let (project_id, work_item_id) = match &last {
-            Some((_, _, _, p @ Some(_), w)) => (*p, *w),
+            Some((_, _, _, p @ Some(_), w, _)) => (*p, *w),
             _ => {
                 let folder = self.session_project(sid)?;
                 (self.project_of_session(Some(sid), folder.as_deref())?, None)
             }
         };
+        // an anonymous conversation stays anonymous (and quiet) in its next segments
+        let anon = project_id.is_none() && last.as_ref().is_some_and(|l| l.5.as_deref() == Some(ANON));
         let tool = tool.map(str::trim).filter(|t| !t.is_empty()).map(|t| t.chars().take(60).collect::<String>());
         self.conn.execute(
-            "INSERT INTO conversation_timers(provider,session_id,tool,started_at,last_activity_at,state,project_id,work_item_id,created_at)
-             VALUES(?1,?2,?3,?4,?4,'running',?5,?6,?7)",
-            params![provider, sid, tool, at_s, project_id, work_item_id, now()],
+            "INSERT INTO conversation_timers(provider,session_id,tool,started_at,last_activity_at,state,project_id,work_item_id,end_reason,notified_start,notified_end,created_at)
+             VALUES(?1,?2,?3,?4,?4,'running',?5,?6,?7,?8,?8,?9)",
+            params![provider, sid, tool, at_s, project_id, work_item_id, anon.then_some(ANON), anon as i64, now()],
         )?;
         Ok(Some(self.conn.last_insert_rowid()))
     }
@@ -139,7 +145,7 @@ impl Store {
         };
         for id in &ids {
             self.conn.execute(
-                "UPDATE conversation_timers SET state='ended', ended_at=last_activity_at, end_reason='idle' WHERE id=?1 AND state='running'",
+                "UPDATE conversation_timers SET state='ended', ended_at=last_activity_at, end_reason=CASE WHEN end_reason='anonymous' THEN end_reason ELSE 'idle' END WHERE id=?1 AND state='running'",
                 [id],
             )?;
             self.settle_conv_timer(*id)?;
@@ -151,7 +157,7 @@ impl Store {
     pub fn stop_conv_timer(&mut self, id: i64, actor: &str) -> Result<ConvTimer> {
         let t = now();
         let n = self.conn.execute(
-            "UPDATE conversation_timers SET state='ended', ended_at=?2, last_activity_at=?2, end_reason='manual' WHERE id=?1 AND state='running'",
+            "UPDATE conversation_timers SET state='ended', ended_at=?2, last_activity_at=?2, end_reason=CASE WHEN end_reason='anonymous' THEN end_reason ELSE 'manual' END WHERE id=?1 AND state='running'",
             params![id, t],
         )?;
         if n == 0 {
@@ -178,7 +184,11 @@ impl Store {
                 return Err(StoreError::Invalid("work item belongs to another project".into()));
             }
         }
-        self.conn.execute("UPDATE conversation_timers SET project_id=?2, work_item_id=?3 WHERE id=?1", params![id, project_id, work_item_id])?;
+        // a project replaces an earlier "anonymous" choice
+        self.conn.execute(
+            "UPDATE conversation_timers SET project_id=?2, work_item_id=?3, end_reason=CASE WHEN end_reason='anonymous' THEN NULL ELSE end_reason END WHERE id=?1",
+            params![id, project_id, work_item_id],
+        )?;
         self.conn.execute(
             "UPDATE conversations SET project_id=?3, work_item_id=?4 WHERE provider IS ?1 AND source_session_id=?2 AND project_id IS NULL",
             params![if cur.provider.is_empty() { None } else { Some(cur.provider.as_str()) }, cur.session_id, project_id, work_item_id],
@@ -200,6 +210,20 @@ impl Store {
         self.audit(actor, "conv_timer_dismiss", &id.to_string(), "ok", None)
     }
 
+    /// No client, no project: the timer keeps measuring (if running) but stops asking. When it ends
+    /// it closes without a time entry; the measured time stays visible in the list.
+    pub fn anonymous_conv_timer(&mut self, id: i64, actor: &str) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE conversation_timers SET end_reason='anonymous', project_id=NULL, work_item_id=NULL, notified_start=1, notified_end=1 WHERE id=?1 AND state IN ('running','ended')",
+            [id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::Invalid("timer is already closed".into()));
+        }
+        self.audit(actor, "conv_timer_anonymous", &id.to_string(), "ok", None)?;
+        self.settle_conv_timer(id)
+    }
+
     /// An ended timer with a project becomes a draft time entry (once). A very short ended timer
     /// nobody assigned is dropped as noise.
     fn settle_conv_timer(&mut self, id: i64) -> Result<()> {
@@ -208,7 +232,9 @@ impl Store {
             return Ok(());
         }
         let Some(project_id) = t.project_id else {
-            if t.seconds < MIN_RECORD_SECS {
+            if t.end_reason.as_deref() == Some(ANON) {
+                self.conn.execute("UPDATE conversation_timers SET state='dismissed' WHERE id=?1 AND state='ended'", [id])?;
+            } else if t.seconds < MIN_RECORD_SECS {
                 self.conn.execute("UPDATE conversation_timers SET state='dismissed', end_reason='too_short' WHERE id=?1 AND state='ended'", [id])?;
             }
             return Ok(());
@@ -384,6 +410,29 @@ mod tests {
         let id2 = s.touch_conv_timer(Some("x"), "chat", None, None).unwrap().unwrap();
         s.dismiss_conv_timer(id2, "owner").unwrap();
         assert_eq!(s.get_conv_timer(id2).unwrap().unwrap().time_entry_id, None);
+        assert!(s.list_time_entries(None, None, None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn anonymous_keeps_measuring_stays_quiet_and_leaves_no_entry() {
+        let (mut s, p) = store_with_project();
+        let id = s.touch_conv_timer(Some("anthropic"), "anon", None, Some(&ago(3))).unwrap().unwrap();
+        let _ = s.take_conv_timer_news().unwrap();
+        s.anonymous_conv_timer(id, "owner").unwrap();
+        let t = s.get_conv_timer(id).unwrap().unwrap();
+        assert_eq!((t.state.as_str(), t.end_reason.as_deref(), t.project_id), ("running", Some(ANON), None));
+        let t = s.stop_conv_timer(id, "owner").unwrap();
+        assert_eq!((t.state.as_str(), t.end_reason.as_deref(), t.time_entry_id), ("dismissed", Some(ANON), None));
+        assert!(t.seconds >= 170, "measured time is kept");
+        assert!(s.take_conv_timer_news().unwrap().ended_unassigned.is_empty(), "does not ask again");
+        // the conversation goes on: the next segment is anonymous and does not pop up
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let id2 = s.touch_conv_timer(Some("anthropic"), "anon", None, None).unwrap().unwrap();
+        assert_eq!(s.get_conv_timer(id2).unwrap().unwrap().end_reason.as_deref(), Some(ANON));
+        assert!(s.take_conv_timer_news().unwrap().started.is_empty());
+        // a project can still be chosen later and replaces "anonymous"
+        let t = s.assign_conv_timer(id2, p, None, "owner").unwrap();
+        assert_eq!((t.end_reason, t.project_id), (None, Some(p)));
         assert!(s.list_time_entries(None, None, None, None).unwrap().is_empty());
     }
 
