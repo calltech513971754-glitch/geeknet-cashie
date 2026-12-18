@@ -33,3 +33,21 @@ describe("conversation timers", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("assign", 3, 9));
   });
 });
+
+describe("anonymous answer in the pop-up", () => {
+  it("marks the timer anonymous and hides the pop-up when nothing else waits", async () => {
+    const running = t({ id: 5 });
+    const conv = vi.spyOn(biz, "convTimers")
+      .mockResolvedValueOnce({ items: [running], enabled: true, popup: true, idle_min: 15 })
+      .mockResolvedValue({ items: [{ ...running, end_reason: "anonymous" }], enabled: true, popup: true, idle_min: 15 });
+    vi.spyOn(biz, "overview").mockResolvedValue({ clients: [], projects: [], progress: {}, contracts: [], balances: {}, unmapped_folders: [] });
+    const action = vi.spyOn(biz, "convTimerAction").mockResolvedValue();
+    const hide = vi.spyOn(biz, "hideTimersWindow").mockResolvedValue();
+    render(<ConversationTimers compact />);
+    fireEvent.click(await screen.findByTestId("ct-anon"));
+    await waitFor(() => expect(action).toHaveBeenCalledWith("anonymous", 5));
+    await waitFor(() => expect(hide).toHaveBeenCalled());
+    expect(conv).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(screen.queryAllByTestId("conv-timer")).toHaveLength(0));
+  });
+});

@@ -2,7 +2,7 @@
 // the app first sees it, so measuring never waits for the owner. A client project can be assigned
 // right away (pop-up) or after the conversation ended. Several conversations run at once: each row
 // is its own measurement. An ended + assigned timer becomes a draft time entry (approval as usual).
-import { Check, Maximize2, Square, X } from "lucide-react";
+import { Check, EyeOff, Maximize2, Square, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "../api";
 import { biz, type BizOverview, type ConvTimer, type ConvTimers } from "../bizApi";
@@ -29,25 +29,32 @@ const toolLabel = (t: ConvTimer) => {
   return tool || (providerName as Record<string, string>)[t.provider] || t.provider || "AI";
 };
 
-const stateHe: Record<ConvTimer["state"], string> = { running: "רץ", ended: "הסתיים · ממתין לשיוך", recorded: "נרשם כטיוטה", dismissed: "לא לחיוב" };
+const stateHe: Record<ConvTimer["state"], string> = { running: "רץ", ended: "ממתין לשיוך", recorded: "נרשם כטיוטה", dismissed: "לא לחיוב" };
 
-function Row({ t, ov, now, say, reload }: { t: ConvTimer; ov: BizOverview | null; now: number; say: (m: string) => void; reload: () => void }) {
+/** "Anonymous": no client, no project. Keeps measuring, never asks again, no time entry. */
+export const isAnon = (t: ConvTimer) => t.end_reason === "anonymous";
+/** Still waiting for the owner's answer (what keeps the pop-up open). */
+export const isPending = (t: ConvTimer) => (t.state === "running" || t.state === "ended") && t.project_id == null && !isAnon(t);
+const stateLabel = (t: ConvTimer) => isAnon(t) ? (t.state === "running" ? "רץ · אנונימי" : "אנונימי") : stateHe[t.state];
+
+function Row({ t, ov, now, say, reload }: { t: ConvTimer; ov: BizOverview | null; now: number; say: (m: string) => void; reload: () => void | Promise<void> }) {
   const [client, setClient] = useState<number | null>(t.client_id);
   const [project, setProject] = useState<number | null>(t.project_id);
   const projects = (ov?.projects ?? []).filter((p) => !p.archived && (client == null || p.client_id === client));
   const open = t.state === "running" || t.state === "ended";
-  const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); say(ok); reload(); } catch (e) { say(err(e)); } };
+  const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); say(ok); await reload(); } catch (e) { say(err(e)); } };
   return (
     <div className="ct-row" data-testid="conv-timer" data-state={t.state}>
       <div className="ct-head">
-        <span className={`badge ${t.state === "running" ? "ok" : t.state === "ended" ? "warn" : ""}`}>{stateHe[t.state]}</span>
-        <strong className="ct-clock ltr">{clock(liveSeconds(t, now))}</strong>
         <span className="ct-title" title={t.title ?? t.session_id}>{t.title ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`}</span>
+        <strong className="ct-clock ltr">{clock(liveSeconds(t, now))}</strong>
+        <span className={`badge ${t.state === "running" ? "ok" : t.state === "ended" ? "warn" : ""}`}>{stateLabel(t)}</span>
       </div>
-      <div className="hint">{toolLabel(t)}{t.folder ? ` · ${t.folder}` : ""} · התחיל {new Date(t.started_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
+      <div className="hint ct-meta">{toolLabel(t)}{t.folder ? ` · ${t.folder}` : ""} · התחיל {new Date(t.started_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
         {t.project_name ? ` · ${t.client_name ?? ""} / ${t.project_name}` : ""}</div>
       {open && (
-        <div className="mini-form ct-actions">
+        <div className="ct-actions">
+          <div className="ct-pick">
           <select aria-label="לקוח" value={client ?? ""} onChange={(e) => { setClient(e.target.value ? Number(e.target.value) : null); setProject(null); }}>
             <option value="">לקוח…</option>
             {ov?.clients.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -60,10 +67,15 @@ function Row({ t, ov, now, say, reload }: { t: ConvTimer; ov: BizOverview | null
             <option value="">פרויקט…</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{client == null ? `${p.client_name} / ` : ""}{p.name}</option>)}
           </select>
+          </div>
+          <div className="ct-buttons">
           <button className="btn primary" disabled={project == null || project === t.project_id} onClick={() => act(() => biz.convTimerAction("assign", t.id, project),
             t.state === "running" ? "שויך. המדידה ממשיכה." : "שויך ונרשם כטיוטה בשעות (ממתין לאישור).")}><Check size={14} /> שייך</button>
+          {!isAnon(t) && <button className="btn" data-testid="ct-anon" title="בלי לקוח ובלי פרויקט: המדידה נשמרת והחלון לא ישאל שוב" onClick={() => act(() => biz.convTimerAction("anonymous", t.id),
+            "נשמר כאנונימי, בלי לקוח ופרויקט")}><EyeOff size={14} /> אנונימי</button>}
           {t.state === "running" && <button className="btn" title="השיחה הסתיימה: עצור את המדידה עכשיו" onClick={() => act(() => biz.convTimerAction("stop", t.id), "המדידה נעצרה")}><Square size={14} /> סיים</button>}
           <button className="btn" title="לא עבודה ללקוח: סגור בלי רישום שעות" onClick={() => act(() => biz.convTimerAction("dismiss", t.id), "נסגר בלי רישום שעות")}><X size={14} /> לא לחיוב</button>
+          </div>
         </div>
       )}
     </div>
@@ -88,8 +100,20 @@ export function ConversationTimers({ compact = false }: { compact?: boolean }) {
     const tick = window.setInterval(() => setNow(Date.now()), 1000);
     return () => { un?.(); window.clearInterval(refresh); window.clearInterval(tick); };
   }, [load]);
+  // a result line is shown for a few seconds only (it must not greet the next pop-up)
+  useEffect(() => { if (!msg) return; const h = window.setTimeout(() => setMsg(null), 6000); return () => window.clearTimeout(h); }, [msg]);
   const items = data?.items ?? [];
-  const open = items.filter((t) => t.state === "running" || t.state === "ended");
+  // the pop-up shows only what still needs an answer or is assigned and running; anonymous ones stay quiet
+  const open = items.filter((t) => (t.state === "running" || t.state === "ended") && !(compact && isAnon(t)));
+  // after an answer in the pop-up: nothing left to ask → the pop-up goes away (measuring goes on)
+  const afterAction = useCallback(async () => {
+    try {
+      const d = await biz.convTimers();
+      setData(d); setNow(Date.now());
+      if (compact && !d.items.some(isPending)) await biz.hideTimersWindow();
+    } catch (e) { setMsg(err(e)); }
+    biz.overview().then(setOv).catch(() => {});
+  }, [compact]);
   const done = compact ? [] : items.filter((t) => t.state === "recorded" || t.state === "dismissed").slice(0, 8);
   const running = open.filter((t) => t.state === "running").length;
   const saveCfg = async () => {
@@ -100,15 +124,17 @@ export function ConversationTimers({ compact = false }: { compact?: boolean }) {
     <div className="ct" data-testid="conv-timers">
       <div className="hint">
         {data && !data.enabled ? "הטיימרים האוטומטיים כבויים." : running
-          ? `${running} שיחות נמדדות עכשיו. המדידה כבר התחילה: אפשר לשייך לקוח ופרויקט עכשיו או בסוף השיחה.`
-          : "אין שיחה פעילה. כשתתחיל שיחה עם AI הטיימר שלה יתחיל לבד."}
+          ? `${running === 1 ? "שיחה אחת נמדדת" : `${running} שיחות נמדדות`} עכשיו. אפשר לשייך לפרויקט עכשיו או בסוף.`
+          : "אין שיחה פעילה. הטיימר יתחיל לבד בשיחה הבאה."}
       </div>
       {msg && <div className="hint">{msg}</div>}
       {ov && ov.projects.filter((p) => !p.archived).length === 0 && open.length > 0 && (
-        <div className="hint" data-testid="no-projects">עדיין אין לקוחות ופרויקטים. המדידה נשמרת: הוסף לקוח ופרויקט במסך "לקוחות ופרויקטים" ואז שייך.{" "}
-          {compact && <button className="btn" onClick={() => api.focusMainWindow().catch(() => {})}>פתח את האפליקציה</button>}</div>
+        <div className="ct-note" data-testid="no-projects">
+          <span>אין עדיין לקוחות ופרויקטים. הזמן נשמר, ואפשר לשייך אחר כך.</span>
+          {compact && <button className="btn" onClick={() => api.focusMainWindow().catch(() => {})}>הוסף לקוח</button>}
+        </div>
       )}
-      {open.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={load} />)}
+      {open.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={afterAction} />)}
       {done.length > 0 && <div className="ct-done"><div className="hint">נסגרו לאחרונה</div>{done.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={load} />)}</div>}
       {!compact && cfg && (
         <div className="mini-form ct-cfg">
@@ -125,12 +151,12 @@ export function ConversationTimers({ compact = false }: { compact?: boolean }) {
 /** Always-on-top pop-up (`#timers`), opened by the app when a conversation starts or ends unassigned. */
 export function TimersPopup() {
   return (
-    <div className="mini" dir="rtl" data-testid="timers-popup">
-      <div className="mini-head">
-        <strong>GeekNet_Cashier · טיימר שיחה</strong>
-        <span>
-          <button className="icon-btn" title="פתח את האפליקציה" aria-label="פתח את האפליקציה" onClick={() => api.focusMainWindow().catch(() => {})}><Maximize2 size={15} /></button>
-          <button className="icon-btn" title="הסתר (המדידה ממשיכה)" aria-label="הסתר" onClick={() => biz.hideTimersWindow().catch(() => {})}><X size={15} /></button>
+    <div className="mini tp" dir="rtl" data-testid="timers-popup">
+      <div className="tp-head">
+        <strong className="tp-title"><Timer size={16} /> טיימר שיחה</strong>
+        <span className="tp-tools">
+          <button className="icon-btn sm" title="פתח את האפליקציה" aria-label="פתח את האפליקציה" onClick={() => api.focusMainWindow().catch(() => {})}><Maximize2 size={14} /></button>
+          <button className="icon-btn sm" title="הסתר (המדידה ממשיכה)" aria-label="הסתר" onClick={() => biz.hideTimersWindow().catch(() => {})}><X size={14} /></button>
         </span>
       </div>
       <ConversationTimers compact />

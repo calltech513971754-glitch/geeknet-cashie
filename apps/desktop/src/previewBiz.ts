@@ -93,6 +93,7 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
       if (t && args.action === "assign") { const p = overview.projects.find((x) => x.id === args.projectId); Object.assign(t, { project_id: p?.id ?? null, project_name: p?.name ?? null, client_id: p?.client_id ?? null, client_name: p?.client_name ?? null }); if (t.state === "ended") t.state = "recorded"; }
       if (t && args.action === "stop") Object.assign(t, { state: t.project_id ? "recorded" : "ended", ended_at: new Date().toISOString(), seconds: Math.round((Date.now() - Date.parse(t.started_at)) / 1000) });
       if (t && args.action === "dismiss") t.state = "dismissed";
+      if (t && args.action === "anonymous") { Object.assign(t, { end_reason: "anonymous", project_id: null, project_name: null, client_id: null, client_name: null }); if (t.state === "ended") t.state = "dismissed"; }
       return ok();
     }
     case "set_conv_timer_settings": case "open_timers_window": case "hide_timers_window": return ok();

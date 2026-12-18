@@ -68,7 +68,7 @@ export type ConvTimers = { items: ConvTimer[]; enabled: boolean; popup: boolean;
 
 export const biz = {
   convTimers: () => call<ConvTimers>("conv_timers"),
-  convTimerAction: (action: "assign" | "stop" | "dismiss", id: number, projectId?: number | null, workItemId?: number | null) =>
+  convTimerAction: (action: "assign" | "stop" | "dismiss" | "anonymous", id: number, projectId?: number | null, workItemId?: number | null) =>
     call<void>("conv_timer_action", { action, id, projectId: projectId ?? null, workItemId: workItemId ?? null }),
   setConvTimerSettings: (enabled: boolean, popup: boolean, idleMin: number) => call<void>("set_conv_timer_settings", { enabled, popup, idleMin }),
   openTimersWindow: () => call<void>("open_timers_window"),

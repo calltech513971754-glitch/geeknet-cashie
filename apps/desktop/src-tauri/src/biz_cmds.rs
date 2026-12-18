@@ -316,6 +316,7 @@ pub fn conv_timer_action(app: AppHandle, state: State<AppState>, action: String,
                 s.stop_conv_timer(id, ACTOR)?;
             }
             "dismiss" => s.dismiss_conv_timer(id, ACTOR)?,
+            "anonymous" => s.anonymous_conv_timer(id, ACTOR)?,
             _ => return Err(geeknet_core::store::StoreError::Invalid("unknown action".into())),
         }
         Ok(())
