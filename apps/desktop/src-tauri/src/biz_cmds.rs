@@ -291,6 +291,68 @@ pub fn timer_action(state: State<AppState>, action: String, id: Option<i64>, pro
     })
 }
 
+// ------------------------------------------------------------------ automatic conversation timers
+
+#[tauri::command]
+pub fn conv_timers(state: State<AppState>) -> CmdResult<Value> {
+    state.store(|s| {
+        Ok(json!({
+            "items": s.list_conv_timers(20)?,
+            "enabled": s.conv_timers_enabled()?,
+            "popup": s.get_setting(geeknet_core::convtimer::SETTING_POPUP)?.as_deref() != Some("0"),
+            "idle_min": s.conv_timer_idle_min()?,
+        }))
+    })
+}
+
+#[tauri::command]
+pub fn conv_timer_action(app: AppHandle, state: State<AppState>, action: String, id: i64, project_id: Option<i64>, work_item_id: Option<i64>) -> CmdResult<()> {
+    state.store(|s| {
+        match action.as_str() {
+            "assign" => {
+                s.assign_conv_timer(id, project_id.unwrap_or(0), work_item_id, ACTOR)?;
+            }
+            "stop" => {
+                s.stop_conv_timer(id, ACTOR)?;
+            }
+            "dismiss" => s.dismiss_conv_timer(id, ACTOR)?,
+            "anonymous" => s.anonymous_conv_timer(id, ACTOR)?,
+            _ => return Err(geeknet_core::store::StoreError::Invalid("unknown action".into())),
+        }
+        Ok(())
+    })?;
+    let _ = app.emit("data-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_conv_timer_settings(state: State<AppState>, enabled: bool, popup: bool, idle_min: i64) -> CmdResult<()> {
+    use geeknet_core::convtimer::{SETTING_ENABLED, SETTING_IDLE_MIN, SETTING_POPUP};
+    if !(1..=240).contains(&idle_min) {
+        return Err("זמן ההמתנה חייב להיות בין 1 ל־240 דקות".into());
+    }
+    state.store(|s| {
+        s.set_setting(SETTING_ENABLED, if enabled { "1" } else { "0" })?;
+        s.set_setting(SETTING_POPUP, if popup { "1" } else { "0" })?;
+        s.set_setting(SETTING_IDLE_MIN, &idle_min.to_string())?;
+        s.audit(ACTOR, "conv_timer_settings", "settings", "ok", Some(&format!("enabled={enabled} popup={popup} idle={idle_min}")))
+    })
+}
+
+/// Open the timers pop-up by hand (e.g. from the hour bank page). `async`: see `open_mini_window`.
+#[tauri::command]
+pub async fn open_timers_window(app: AppHandle) -> CmdResult<()> {
+    super::show_timers(&app).map_err(err)
+}
+
+#[tauri::command]
+pub fn hide_timers_window(app: AppHandle) -> CmdResult<()> {
+    if let Some(w) = app.get_webview_window("timers") {
+        w.hide().map_err(err)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn add_manual_time(state: State<AppState>, project_id: i64, work_item_id: Option<i64>, work_date: String, minutes: i64, description: Option<String>) -> CmdResult<i64> {
     state.store(|s| s.add_manual_time(project_id, work_item_id, ACTOR, &work_date, minutes, description.as_deref()))
@@ -571,6 +633,21 @@ pub fn spawn_background(app: AppHandle) {
                         let _ = st.store(|s| s.set_run_stop_info(&run, "loop_guard", None));
                         let _ = st.store(|s| s.guard_stop_result(id, ok, &detail));
                         changed = true;
+                    }
+                }
+                // 2b. automatic conversation timers: end idle ones, pop up for new / ended-unassigned
+                if let Ok(ended) = st.store(|s| s.sweep_conv_timers()) {
+                    changed |= ended > 0;
+                }
+                if let Ok((news, popup)) = st.store(|s| Ok((s.take_conv_timer_news()?, s.get_setting(geeknet_core::convtimer::SETTING_POPUP)?.as_deref() != Some("0")))) {
+                    if !news.started.is_empty() || !news.ended_unassigned.is_empty() {
+                        changed = true;
+                        if !news.started.is_empty() {
+                            let _ = st.store(|s| s.sync_conversations());
+                        }
+                        if popup {
+                            let _ = super::show_timers(&app);
+                        }
                     }
                 }
                 let _ = st.store(|s| s.set_setting("heartbeat_at", &chrono::Utc::now().to_rfc3339()));

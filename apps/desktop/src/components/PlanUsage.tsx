@@ -19,7 +19,7 @@ const PROVIDER_NAME: Record<string, string> = { anthropic: "Claude", openai: "Ch
 const MISSING_WHY: Record<string, string> = {
   anthropic: "עוד לא התקבל נתון מכסה. הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code (הגדרות).",
   openai: "המכסה (5 שעות ושבועית) תופיע לבד אחרי הבקשה הראשונה ב־Codex במחשב הזה. ChatGPT באתר ובאפליקציה לא מדווח מכסה.",
-  google: "הגדר את Antigravity CLI בהגדרות, והמכסה תופיע אחרי ההודעה הבאה בו. Antigravity IDE והאתר לא מוסרים מכסה לתוכנות אחרות.",
+  google: "הפעל בהגדרות את \"קריאה מתוך Antigravity\" (כשהתוכנה פתוחה במחשב), או הגדר את Antigravity CLI. האתר של Gemini לא מוסר מכסה.",
   xai: "אין מקור מכסה שמותר לקרוא: המכסה השבועית של Grok Bot מוצגת רק באפליקציה שלו (Settings → Usage & Billing). הטוקנים של Grok Build כן נספרים.",
 };
 const MISSING = "missing";

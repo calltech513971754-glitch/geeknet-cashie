@@ -85,6 +85,9 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "claude_usage_refresh": return { state: "never", auto: true };
       case "set_claude_usage_auto": return null;
       case "set_plan_extra": return null;
+      case "antigravity_local_state": return { state: "never", on: false };
+      case "set_antigravity_local": return { state: args.on ? "not_running" : "off", on: Boolean(args.on) };
+      case "antigravity_local_refresh": return { state: "not_running", on: true };
       case "notify_user": return null;
       case "tool_status": return [
         { tool: "claude_code", state: "counted", observations: 12, last_at: new Date().toISOString() },

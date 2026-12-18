@@ -1,6 +1,23 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-18 — conversation timer pop-up redesign
+### Changed
+- "טיימר שיחה" pop-up: proper RTL header (title right, small open/hide buttons left, no longer floating over the content),
+  each row shows title · clock · state on one line, client/project pickers side by side at full width (no more cut-off
+  "לק…"/"פ…"), action buttons in an even grid, shorter texts, readable row background in the dark theme. Checked in the
+  browser preview at 420 and 340 px wide, light and dark.
+### Added
+- Timer pop-up "אנונימי" button (owner's request): no client and no project. The timer keeps measuring, never asks again
+  (also for the next segments of the same conversation), closes without a time entry, and the pop-up hides itself once
+  nothing waits for an answer. A project can still be chosen later from the hour bank page. Unit-tested (core + UI).
+
+## [Unreleased] - 2026-12-18 — Gemini · Antigravity quota from the app itself (opt-in)
+### Added
+- Settings → "Gemini · Antigravity (התוכנה עצמה)": a switch (off by default) that reads the quota % and reset time of each model
+  group from the Antigravity app's own local server on 127.0.0.1 every 5 minutes, the way other quota tools do. Owner's decision
+  after being told Google does not permit third-party access. Read-only; the CSRF token is never stored or logged. Fixture-tested.
+
 ## [Unreleased] - 2026-12-17 — one line per session, rename conversation and project
 ### Added
 - Live activity: requests of the same session (same provider + session id) fold into one line with summed tokens, the most
