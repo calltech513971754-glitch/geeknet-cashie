@@ -38,19 +38,14 @@ describe("subscriptions and quotas", () => {
   });
 
   it("shows a card for every subscription, unknown ones with the reason", () => {
-    // the card reads the real clock: pin it to the fixture's time, or the test fails 15 min after 20:22 UTC
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
-    try {
-      render(<PlanUsage plans={[acc()]} provider={null} />);
-    } finally {
-      vi.useRealTimers();
-    }
+    vi.spyOn(Date, "now").mockReturnValue(now); // the fixture was read at 20:22; "live" must not depend on the wall clock
+    render(<PlanUsage plans={[acc()]} provider={null} />);
     expect(screen.getAllByTestId("plan-account")).toHaveLength(1);
     const missing = screen.getAllByTestId("plan-missing").map((e) => e.textContent ?? "");
     expect(missing).toHaveLength(3);
     expect(missing.join(" ")).toMatch(/Grok Bot/);
     expect(missing.join(" ")).toMatch(/לא ידוע/);
     expect(screen.getByTestId("plan-read").textContent).toMatch(/^חי · נקרא בשעה/);
+    vi.restoreAllMocks();
   });
 });

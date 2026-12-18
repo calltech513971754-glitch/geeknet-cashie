@@ -1,6 +1,18 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-17 — one line per session, rename conversation and project
+### Added
+- Live activity: requests of the same session (same provider + session id) fold into one line with summed tokens, the most
+  used model (+N others, full list on hover) and a count badge; a click opens the requests under it. Rows without a session
+  id are never merged. Fixture-tested (vitest).
+- Rename from the activity line (pencil on hover): conversation name is stored as the manual title (wins over names detected
+  later, empty restores the detected one); project name is a display alias for the detected folder, so folder mappings keep
+  working. Tested (cargo + vitest); unverified on the owner's PC.
+- Merge conversations by hand from the same dialog ("צרף אל" another conversation of the same provider, or split again).
+  Display only: usage and cost rows are untouched. Rows without a session id (e.g. ChatGPT web messages) can now be named
+  and merged too, keyed as `req:<request id>`. Tested (cargo + vitest).
+
 ## [Unreleased] - 2026-12-17 — all subscriptions, read time / live, monthly + extensions, reset alerts, Gemini back
 ### Added
 - "מנויים ומכסות" shows a card for every subscription: Claude, ChatGPT · Codex, Gemini · Antigravity and Grok Bot. One with no

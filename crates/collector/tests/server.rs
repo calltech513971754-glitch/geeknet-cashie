@@ -165,7 +165,7 @@ async fn statusline_reports_plan_windows_names_and_account_labels() {
     for _ in 0..100 {
         let s = Store::open(&db).unwrap();
         usage = s.plan_usage(chrono::Utc::now()).unwrap();
-        if usage.first().is_some_and(|u| u.account_label.is_some() && !u.windows.is_empty()) {
+        if usage.first().is_some_and(|u| u.account_label.is_some() && u.windows.first().is_some_and(|w| w.tokens_in_window.is_some())) {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
