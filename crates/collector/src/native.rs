@@ -75,6 +75,7 @@ fn message_observation(msg: &Value, machine: &str) -> Result<Observation, &'stat
         return Err("bad id");
     }
     let model = msg.get("model_displayed").and_then(|v| v.as_str()).map(|s| s.trim().chars().take(80).collect::<String>()).filter(|s| !s.is_empty());
+    let session_id = conversation_id(msg).map(|c| format!("{host}:{c}"));
     let at = msg.get("at").and_then(|v| v.as_str()).filter(|t| chrono::DateTime::parse_from_rfc3339(t).is_ok()).map(String::from);
     Ok(Observation {
         source: "chrome_ext_message".into(),
@@ -82,7 +83,8 @@ fn message_observation(msg: &Value, machine: &str) -> Result<Observation, &'stat
         provider: Some(provider.into()),
         channel: Some("browser".into()),
         machine: Some(machine.into()),
-        agent: Some(format!("{host} (דפדפן)")),
+        session_id,
+        agent: Some(format!("{host} ({})", browser_name(msg))),
         model_displayed: model,
         status: Some("ok".into()),
         destination_host: Some(host.into()),
@@ -92,10 +94,41 @@ fn message_observation(msg: &Value, machine: &str) -> Result<Observation, &'stat
     })
 }
 
+/// Conversation id from the site's address (letters, digits and dashes only).
+fn conversation_id(msg: &Value) -> Option<String> {
+    let c = msg.get("conversation_id").and_then(|v| v.as_str())?;
+    (c.len() >= 8 && c.len() <= 64 && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-')).then(|| c.to_string())
+}
+
+/// Which browser the extension runs in (only known names; anything else is "דפדפן").
+fn browser_name(msg: &Value) -> &'static str {
+    match msg.get("browser").and_then(|v| v.as_str()) {
+        Some("Chrome") => "Chrome",
+        Some("Edge") => "Edge",
+        Some("Brave") => "Brave",
+        Some("Chromium") => "Chromium",
+        _ => "דפדפן",
+    }
+}
+
+/// The tab title of a conversation on an approved site = the conversation's name there.
+/// Returns the body for `/ingest/conversation` (session id = `<host>:<conversation id>`).
+pub fn conversation_meta(msg: &Value) -> Result<Value, &'static str> {
+    let host = msg.get("host").and_then(|v| v.as_str()).ok_or("missing host")?;
+    ALLOWED_HOSTS.iter().find(|(h, _)| *h == host).ok_or("host not allowed")?;
+    let c = conversation_id(msg).ok_or("bad conversation id")?;
+    let title = msg.get("title").and_then(|v| v.as_str()).map(|t| t.trim().chars().filter(|ch| !ch.is_control()).take(120).collect::<String>()).filter(|t| !t.is_empty());
+    Ok(json!({"session_id": format!("{host}:{c}"), "title": title}))
+}
+
 fn post(port: u16, token: &str, body: &[u8]) -> std::io::Result<u16> {
+    post_to(port, token, "/ingest/observation", body)
+}
+
+fn post_to(port: u16, token: &str, path: &str, body: &[u8]) -> std::io::Result<u16> {
     let mut s = std::net::TcpStream::connect(("127.0.0.1", port))?;
     s.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
-    write!(s, "POST /ingest/observation HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+    write!(s, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
     s.write_all(body)?;
     let mut resp = String::new();
     let _ = s.read_to_string(&mut resp);
@@ -103,6 +136,18 @@ fn post(port: u16, token: &str, body: &[u8]) -> std::io::Result<u16> {
 }
 
 pub fn handle_message(msg: &Value, token: Option<&str>, machine: &str, port: u16) -> Value {
+    if msg.get("kind").and_then(|v| v.as_str()) == Some("browser_conversation") {
+        let body = match conversation_meta(msg) {
+            Ok(b) => b,
+            Err(e) => return json!({"ok": false, "error": e}),
+        };
+        let Some(token) = token else { return json!({"ok": false, "error": "app_token_unavailable"}) };
+        return match post_to(port, token, "/ingest/conversation", body.to_string().as_bytes()) {
+            Ok(200) => json!({"ok": true, "ingested": true}),
+            Ok(c) => json!({"ok": false, "error": format!("collector_http_{c}")}),
+            Err(_) => json!({"ok": false, "error": "app_not_running"}),
+        };
+    }
     let obs = match to_observation(msg, machine) {
         Ok(Some(o)) => o,
         Ok(None) => return json!({"ok": true, "ingested": false, "reason": "collection_failure_not_ingested"}),
@@ -123,6 +168,21 @@ pub fn handle_message(msg: &Value, token: Option<&str>, machine: &str, port: u16
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_conversation_names_and_source() {
+        let m = json!({"kind": "browser_message", "id": "0b6f1c1e-7f5e", "host": "chatgpt.com", "conversation_id": "6761a2b3-aaaa-bbbb", "browser": "Chrome"});
+        let o = to_observation(&m, "pc").unwrap().unwrap();
+        assert_eq!(o.session_id.as_deref(), Some("chatgpt.com:6761a2b3-aaaa-bbbb"));
+        assert_eq!(o.agent.as_deref(), Some("chatgpt.com (Chrome)"));
+        let m = json!({"kind": "browser_message", "id": "0b6f1c1e-7f5e", "host": "chatgpt.com", "conversation_id": "x;drop table", "browser": "<b>"});
+        let o = to_observation(&m, "pc").unwrap().unwrap();
+        assert!(o.session_id.is_none());
+        assert_eq!(o.agent.as_deref(), Some("chatgpt.com (דפדפן)"));
+        let c = conversation_meta(&json!({"host": "chatgpt.com", "conversation_id": "6761a2b3-aaaa-bbbb", "title": " הצעת מחיר ללקוח\n "})).unwrap();
+        assert_eq!(c, json!({"session_id": "chatgpt.com:6761a2b3-aaaa-bbbb", "title": "הצעת מחיר ללקוח"}));
+        assert_eq!(conversation_meta(&json!({"host": "evil.com", "conversation_id": "6761a2b3-aaaa"})).unwrap_err(), "host not allowed");
+    }
+
     #[test]
     fn framing_roundtrip_and_limits() {
         let mut buf = vec![];

@@ -198,7 +198,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                                 {r.session_name ?? <span className="muted">{r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? t("unknown")}</span>}
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}
                               </div>
-                              <div className="hint ltr" title={r.account_label ?? r.account_id ?? undefined}>{r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : "")}</div>
+                              <div className="hint" title={r.account_label ?? r.account_id ?? undefined}>{[r.agent, r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : null)].filter(Boolean).join(" · ")}</div>
                             </div>
                             <button className="btn icon-only rename" aria-label="שינוי שם ומיזוג שיחה" title="שינוי שם לשיחה ולפרויקט, מיזוג עם שיחה אחרת" onClick={(e) => { e.stopPropagation(); setRenaming(g); }}><Pencil size={13} /></button>
                           </div>

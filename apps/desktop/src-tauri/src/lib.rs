@@ -1458,6 +1458,8 @@ pub fn run() {
                         *st.collector_stats.lock().unwrap() = Some(h.stats.clone());
                         // Codex's own session files: tokens + plan quota, no setup needed
                         codex_logs::spawn_scanner(h.tx.clone(), machine_name(), h.addr.port(), st.collector_token.lock().unwrap().clone());
+                        // ChatGPT desktop app, Chat mode: conversation names and activity (tokens unknown)
+                        geeknet_collector::codex_catalog::spawn_scanner(h.tx.clone(), machine_name());
                         browser_ext::refresh_if_installed();
                         browser_ext::write_collector_port(h.addr.port());
                         // Claude Code session files: conversation names + project folder, read-only

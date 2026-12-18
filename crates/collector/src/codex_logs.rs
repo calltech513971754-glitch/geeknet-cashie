@@ -7,7 +7,11 @@
 //! Fixture-tested only.
 //!
 //! Read-only: these files are never changed. Only counts, model, session id, ChatGPT account id
-//! and quota are read; prompts, answers, paths and tool output are skipped line by line.
+//! and quota are read; answers, paths and tool output are skipped line by line. For the
+//! conversation name: the name the user gave the thread (`session_index.jsonl`, newest entry wins,
+//! codex-rs/rollout/src/session_index.rs) or else the start of the first message, the same rule
+//! Codex uses for its own thread titles (codex-rs/state/src/extract.rs). Of the working folder only
+//! the project folder's name is kept. Names obey the Settings switch for conversation names.
 
 use crate::WriterMsg;
 use geeknet_core::model::Observation;
@@ -35,6 +39,66 @@ pub struct FileState {
     pub foreign_provider: bool,
     /// Session running total of the last call already emitted (quota-only refreshes repeat it).
     pub last_total: Option<u64>,
+    /// Working folder of the session (only its project name leaves this module).
+    pub cwd: Option<String>,
+    /// Start of the first user message (fallback conversation name, like Codex's own title).
+    pub first_prompt: Option<String>,
+    /// Name and project already sent to the writer.
+    pub sent_meta: Option<(Option<String>, Option<String>)>,
+}
+
+/// Title from a user message: Codex's request marker removed, first non-empty line, at most 80 chars.
+pub fn title_from_prompt(text: &str) -> Option<String> {
+    const MARK: &str = "## My request for Codex:";
+    let t = match text.find(MARK) {
+        Some(i) => &text[i + MARK.len()..],
+        None => text,
+    };
+    let line = t.lines().map(str::trim).find(|l| !l.is_empty())?;
+    let mut out: String = line.chars().filter(|c| !c.is_control()).take(80).collect();
+    if line.chars().count() > 80 {
+        out.push('…');
+    }
+    Some(out).filter(|s| !s.is_empty())
+}
+
+/// Names the user gave Codex threads: `<codex home>/session_index.jsonl`, newest line wins.
+pub fn thread_names(index: &str) -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    for line in index.lines() {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let (Some(id), Some(name)) = (v.get("id").and_then(|x| x.as_str()), v.get("thread_name").and_then(|x| x.as_str())) else { continue };
+        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(120).collect();
+        if !id.is_empty() && id.len() <= 200 && !name.is_empty() {
+            m.insert(id.to_string(), name);
+        }
+    }
+    m
+}
+
+/// The ChatGPT desktop app makes a folder per chat when no project is chosen:
+/// `Documents\Codex\<YYYY-MM-DD>\<slug of the first message>` (seen on the owner's PC). That is
+/// not a project, so no project is set from it.
+fn is_scratch_folder(cwd: &str) -> bool {
+    let parts: Vec<&str> = cwd.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    let n = parts.len();
+    n >= 3 && parts[n - 3].eq_ignore_ascii_case("codex") && {
+        let d = parts[n - 2].as_bytes();
+        d.len() == 10 && d[4] == b'-' && d[7] == b'-' && d.iter().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    }
+}
+
+/// Conversation name and project of a session to send to the writer (None = nothing new).
+pub fn pending_meta(st: &mut FileState, names: &HashMap<String, String>) -> Option<WriterMsg> {
+    let sid = st.session_id.clone()?;
+    let title = names.get(&sid).cloned().or_else(|| st.first_prompt.clone());
+    let project = st.cwd.as_deref().filter(|c| !is_scratch_folder(c)).and_then(crate::project_from_cwd);
+    let now = (title, project);
+    if (now.0.is_none() && now.1.is_none()) || st.sent_meta.as_ref() == Some(&now) {
+        return None;
+    }
+    st.sent_meta = Some(now.clone());
+    Some(WriterMsg::TranscriptMeta { session_id: sid, title: now.0, project: now.1 })
 }
 
 #[derive(Debug, Default)]
@@ -46,7 +110,11 @@ pub struct ScanOutput {
 
 fn agent_name(originator: Option<&str>) -> String {
     let o = originator.unwrap_or("").to_ascii_lowercase();
-    if o.contains("vscode") || o.contains("vs_code") {
+    // ChatGPT desktop app, "Work" mode (seen on the owner's PC 2026-12-18: originator
+    // "codex_work_desktop", source "vscode"): it writes the same session files as Codex.
+    if o.contains("work_desktop") || o.contains("chatgpt") {
+        "ChatGPT (אפליקציה)".into()
+    } else if o.contains("vscode") || o.contains("vs_code") {
         "Codex (VS Code)".into()
     } else if o.contains("desktop") || o.contains("app") {
         "Codex (app)".into()
@@ -105,8 +173,9 @@ pub fn process_lines(text: &str, st: &mut FileState, machine: &str, with_tokens:
         if line.len() > MAX_LINE || line.trim().is_empty() {
             continue;
         }
-        // cheap filter before parsing: only three kinds of lines matter
-        if !(line.contains("\"session_meta\"") || line.contains("\"turn_context\"") || line.contains("\"token_count\"")) {
+        // cheap filter before parsing: only four kinds of lines matter
+        let first_msg = st.first_prompt.is_none() && line.contains("\"user_message\"");
+        if !(line.contains("\"session_meta\"") || line.contains("\"turn_context\"") || line.contains("\"token_count\"") || first_msg) {
             continue;
         }
         let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
@@ -118,6 +187,10 @@ pub fn process_lines(text: &str, st: &mut FileState, machine: &str, with_tokens:
                 st.account_id = p.get("creator_account_id").and_then(|x| x.as_str()).map(|s| s.chars().take(200).collect());
                 st.originator = p.get("originator").and_then(|x| x.as_str()).map(|s| s.chars().take(60).collect());
                 st.foreign_provider = p.get("model_provider").and_then(|x| x.as_str()).is_some_and(|m| !m.eq_ignore_ascii_case("openai"));
+                st.cwd = p.get("cwd").and_then(|x| x.as_str()).map(|s| s.chars().take(1000).collect());
+            }
+            Some("event_msg") if first_msg && p.get("type").and_then(|t| t.as_str()) == Some("user_message") => {
+                st.first_prompt = p.get("message").and_then(|m| m.as_str()).and_then(title_from_prompt);
             }
             Some("turn_context") => {
                 if let Some(m) = p.get("model").and_then(|x| x.as_str()) {
@@ -245,13 +318,16 @@ pub fn spawn_scanner(tx: SyncSender<WriterMsg>, machine: String, port: u16, toke
         loop {
             if let Some(root) = sessions_dir().filter(|r| r.is_dir()) {
                 let with_tokens = !otel_points_here(port, &token);
+                let names = root.parent().and_then(|h| std::fs::read_to_string(h.join("session_index.jsonl")).ok()).map(|t| thread_names(&t)).unwrap_or_default();
                 for path in recent_files(&root, Duration::from_secs(8 * 24 * 3600)) {
                     let st = states.entry(path.clone()).or_default();
                     let Ok(text) = read_new(&path, st) else { continue };
-                    if text.is_empty() {
-                        continue;
-                    }
                     let out = process_lines(&text, st, &machine, with_tokens);
+                    if let Some(m) = pending_meta(st, &names) {
+                        if tx.send(m).is_err() {
+                            return;
+                        }
+                    }
                     for o in out.observations {
                         if tx.send(WriterMsg::Observation(Box::new(o))).is_err() {
                             return;
@@ -311,6 +387,38 @@ mod tests {
         assert_eq!(s.observed_at.as_deref(), Some("2026-12-13T04:00:06.000Z"));
         let dump = serde_json::to_string(&out.observations).unwrap();
         assert!(!dump.contains("SECRET") && !dump.contains("secret"));
+    }
+
+    #[test]
+    fn conversation_name_and_project() {
+        let d = tempfile::tempdir().unwrap();
+        let proj = d.path().join("ClientSite");
+        std::fs::create_dir_all(proj.join(".git")).unwrap();
+        let cwd = proj.join("src").to_string_lossy().replace('\\', "\\\\");
+        let meta = format!(r#"{{"timestamp":"t","type":"session_meta","payload":{{"id":"th-2","cwd":"{cwd}","originator":"Codex Desktop","model_provider":"openai"}}}}"#);
+        let text = [
+            meta.as_str(),
+            r#"{"timestamp":"t","type":"event_msg","payload":{"type":"user_message","message":"<context>x</context>\n## My request for Codex:\n  תקן את דף התשלום  \nעוד שורה"}}"#,
+            r#"{"timestamp":"t","type":"event_msg","payload":{"type":"user_message","message":"second message"}}"#,
+        ]
+        .join("\n")
+            + "\n";
+        let mut st = FileState::default();
+        process_lines(&text, &mut st, "PC", true);
+        assert_eq!(st.first_prompt.as_deref(), Some("תקן את דף התשלום"));
+        let no_names = HashMap::new();
+        let Some(WriterMsg::TranscriptMeta { session_id, title, project }) = pending_meta(&mut st, &no_names) else { panic!() };
+        assert_eq!((session_id.as_str(), title.as_deref(), project.as_deref()), ("th-2", Some("תקן את דף התשלום"), Some("ClientSite")));
+        assert!(pending_meta(&mut st, &no_names).is_none(), "sent once");
+        // a name the user gave the thread wins, newest line first
+        let names = thread_names("{\"id\":\"th-2\",\"thread_name\":\"old\",\"updated_at\":\"a\"}\nbad\n{\"id\":\"th-2\",\"thread_name\":\"דף תשלום\",\"updated_at\":\"b\"}\n");
+        let Some(WriterMsg::TranscriptMeta { title, .. }) = pending_meta(&mut st, &names) else { panic!() };
+        assert_eq!(title.as_deref(), Some("דף תשלום"));
+        assert_eq!(title_from_prompt(&"א".repeat(100)).unwrap().chars().count(), 81);
+        assert_eq!(agent_name(Some("Codex Desktop")), "Codex (app)");
+        assert_eq!(agent_name(Some("codex_work_desktop")), "ChatGPT (אפליקציה)");
+        assert!(is_scratch_folder(r"C:\Users\U\Documents\Codex\2026-12-18\geeknet-test-reply"));
+        assert!(!is_scratch_folder(r"C:\Users\U\source\ClientSite"));
     }
 
     #[test]

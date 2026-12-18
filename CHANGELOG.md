@@ -1,6 +1,22 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-17 — ChatGPT / Codex conversation names and source
+### Added
+- Codex (app, CLI, VS Code): rows get the conversation name (the name given in Codex, `session_index.jsonl`, else the start of
+  the first message, the same rule Codex uses for its own titles) and the project (working folder's name). Obeys the
+  conversation-names switch. Fixture-tested.
+- Browser extension 0.2.5: a sent message carries the conversation id from the address and the tab title (= the conversation's
+  name on chatgpt.com / claude.ai / grok.com) and which browser (Chrome / Edge). New `/ingest/conversation` (authenticated).
+- ChatGPT desktop app, "Work" mode: it writes Codex session files (`~/.codex`, originator `codex_work_desktop`), so its
+  chats are counted with real tokens and named from `session_index.jsonl`; shown as "ChatGPT (אפליקציה)". Its per-chat
+  scratch folder (`Documents\Codex\<date>\<slug>`) is not taken as a project. Format checked on the owner's PC 2026-12-18.
+- Home activity rows show the source (e.g. "Codex (app)", "chatgpt.com (Chrome)") beside the account.
+- ChatGPT desktop app, "Chat" mode: no session file, but the app lists each chat in `~/.codex/sqlite/codex.db`
+  (`local_thread_catalog`, read-only). Each exchange counts as one request with its name; model and tokens stay unknown.
+  Undocumented table, seen on the owner's PC 2026-12-18.
+- Not possible: tokens or model of ChatGPT "Chat" mode (no local record); Visual Studio (not VS Code) has no
+  Codex integration that writes session files.
 ## [Unreleased] - 2026-12-18 — conversation timer pop-up redesign
 ### Changed
 - "טיימר שיחה" pop-up: proper RTL header (title right, small open/hide buttons left, no longer floating over the content),
