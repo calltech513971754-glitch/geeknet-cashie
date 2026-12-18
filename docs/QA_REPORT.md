@@ -300,3 +300,15 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
   started a new timer and a new pop-up. Fixed: activity within the idle window after "לא לחיוב" stays in that closed timer; after "סיים" on an
   assigned conversation the next segment keeps the project without a pop-up (test `not_billable_while_running_does_not_pop_up_again`).
 - Not checked: the pop-up at the very moment a real new conversation starts (no screenshot of that moment).
+
+## PR 22 (0.1.34 / 0.1.35): stop, pause, clear, hand-off, Fable alert — 2026-12-18
+| Check | Where | Result |
+|---|---|---|
+| Store, gate HTTP answers (pause/stop/resume, `continue:false` + deny), hand-off note parser, UI flows | cloud, `cargo test`, `vitest` (51) | passed |
+| Main window and mini panel with a Fable conversation (preview data) | cloud, Playwright screenshots | passed (layout checked by eye) |
+| Update 0.1.33 → 0.1.35 from the Updates screen | owner's PC (DESKTOP-3ADK3D0), computer use | passed |
+| "שליטה" on Claude Code rows, "אין שליטה" on the ChatGPT row | owner's PC | passed |
+| Pause from the details drawer: state shows "מושהית", button turns into "המשך"; no "gate not installed" warning | owner's PC, session 7abb4ee8 | passed |
+| A prompt in a paused session is really blocked by Claude Code | owner's PC | **not run** (no command line or Claude app access from this session) |
+| Stop now at the next tool call; clear old; new session / other agent window launch | owner's PC | **not run** |
+| Fable alert sound on a real Fable conversation | owner's PC | **not run** (no Fable activity in the last 10 minutes) |
