@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type BrowserExtStatus, type ToolStatus } from "../api";
+import { api, type AgLocal, type BrowserExtStatus, type ToolStatus } from "../api";
 import { Card, More } from "../components/common";
 import { biz } from "../bizApi";
 import { AppearanceTab, BrandTab, GuardTab } from "./SettingsExtra";
@@ -50,6 +50,8 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const [geminiErr, setGeminiErr] = useState<string | null>(null);
   const [ag, setAg] = useState<Awaited<ReturnType<typeof api.antigravityPlan>> | null>(null);
   const [agErr, setAgErr] = useState<string | null>(null);
+  const [agLocal, setAgLocal] = useState<AgLocal | null>(null);
+  const [agBusy, setAgBusy] = useState(false);
   const [grok, setGrok] = useState<Awaited<ReturnType<typeof api.grokTelemetryPlan>> | null>(null);
   const [tools, setTools] = useState<ToolStatus[]>([]);
   const status = (tool: ToolStatus["tool"]) => tools.find((x) => x.tool === tool);
@@ -74,6 +76,7 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       api.codexTelemetryPlan().then(setCodex).catch((e) => setMsg(String(e)));
       api.grokTelemetryPlan().then(setGrok).catch(() => setGrok(null));
       api.geminiTelemetryPlan().then((g) => { setGemini(g); setGeminiErr(null); }).catch((e) => setGeminiErr(String(e)));
+      api.antigravityLocalState().then(setAgLocal).catch(() => setAgLocal(null));
       api.antigravityPlan().then((g) => { setAg(g); setAgErr(null); }).catch((e) => setAgErr(String(e)));
     }
     api.toolStatus().then(setTools).catch(() => setTools([]));
@@ -186,6 +189,20 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
               <button className="btn primary" disabled={!!codex.conflict || !codex.changed || !codex.token_persisted} onClick={() => run(() => api.codexTelemetryApply(false), (r) => `עודכן, הפעל מחדש את הכלי. גיבוי: ${(r as { backup: string | null }).backup ?? "לא היה קובץ קודם"}`)}>הגדר (עם גיבוי)</button>
               {codex.conflict && <button className="btn danger" onClick={() => run(() => api.codexTelemetryApply(true), () => "היעד הוחלף; הקובץ הקודם גובה")}>החלף יעד קיים</button>}
             </div>
+          </>
+        ) : <p className="hint">זמין באפליקציה בלבד</p>}
+      </Card>
+      <Card title="Gemini · Antigravity (התוכנה עצמה)" extra={<div className="row" style={{ flexWrap: "nowrap", gap: 6 }}><More iconOnly title="קריאה מתוך Antigravity"><p>כשהמתג דלוק, האפליקציה מוצאת את השרת המקומי ש־Antigravity מריצה במחשב הזה וקוראת ממנו את אחוז המכסה ומועד האיפוס של כל קבוצת מודלים, כל 5 דקות. רק קריאה, רק בתוך המחשב (127.0.0.1), שום דבר לא נשלח החוצה ושום תהליך לא נעצר.</p><p><strong>שים לב:</strong> Google לא מתירה לתוכנות צד שלישי לגשת לממשק הזה. זה עלול להפסיק לעבוד בכל עדכון של Antigravity, ובתיאוריה החשבון עלול להיחסם. כך עובדים גם הכלים האחרים שמציגים את המכסה של Antigravity.</p></More></div>}>
+        {agLocal ? (
+          <>
+            <label className="row" style={{ gap: 6 }}>
+              <input type="checkbox" checked={!!agLocal.on} disabled={agBusy} onChange={(e) => { const on = e.target.checked; setAgBusy(true); api.setAntigravityLocal(on).then((r) => setAgLocal({ ...r, on })).catch((x) => setAgErr(String(x))).finally(() => setAgBusy(false)); }} />
+              לקרוא את המכסה מתוך Antigravity שפתוחה במחשב (כבוי כברירת מחדל)
+            </label>
+            {agLocal.on && <p className="hint" style={{ marginTop: 6 }}>
+              {agBusy ? "בודק…" : ({ ok: `נקרא${agLocal.at ? " ב־" + new Date(agLocal.at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" }) : ""}: ${agLocal.quotas ?? 0} מכסות`, no_quota: "Antigravity ענתה, אבל בלי נתוני מכסה", not_running: "Antigravity לא פתוחה במחשב הזה כרגע", no_answer: "Antigravity פתוחה אבל לא ענתה (ייתכן שגרסה חדשה שינתה את הממשק)", error: `שגיאה: ${agLocal.detail ?? ""}`, never: "עוד לא נבדק", off: "" } as Record<string, string>)[agLocal.state]}
+              {" "}<button className="btn" disabled={agBusy} onClick={() => { setAgBusy(true); api.antigravityLocalRefresh().then((r) => setAgLocal({ ...r, on: true })).catch((x) => setAgErr(String(x))).finally(() => setAgBusy(false)); }}>בדוק עכשיו</button>
+            </p>}
           </>
         ) : <p className="hint">זמין באפליקציה בלבד</p>}
       </Card>

@@ -8,6 +8,7 @@ mod browser_ext;
 pub fn native_host_main(origin: &str) -> i32 {
     browser_ext::native_host_main(origin)
 }
+mod antigravity_local;
 mod claude_usage;
 mod demo;
 mod env_probe;
@@ -1046,6 +1047,71 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
     v
 }
 
+/// One read of Antigravity's own quota (only when the owner switched it on). Returns the state shown in Settings.
+async fn antigravity_local_run(app: &AppHandle) -> Value {
+    let out = antigravity_local::check().await;
+    let st = app.state::<AppState>();
+    let v = match out {
+        antigravity_local::Outcome::Report { windows, email } => {
+            let n = windows.len();
+            let r = antigravity_local::report(email.as_deref(), windows);
+            let saved = st.store(|s| {
+                let mut changed = false;
+                if let Some(e) = &email {
+                    changed |= s.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
+                    s.set_session_email(&r.session_id, e)?;
+                }
+                changed |= s.record_status(&r, antigravity_cli::PROVIDER, antigravity_local::SOURCE)?;
+                Ok(changed)
+            });
+            if saved.as_ref().is_ok_and(|c| *c) {
+                let _ = app.emit("data-changed", ());
+            }
+            match saved {
+                Ok(_) => json!({"state": if n > 0 { "ok" } else { "no_quota" }, "quotas": n}),
+                Err(e) => json!({"state": "error", "detail": e}),
+            }
+        }
+        antigravity_local::Outcome::NotRunning => json!({"state": "not_running"}),
+        antigravity_local::Outcome::NoAnswer => json!({"state": "no_answer"}),
+    };
+    let mut v = v;
+    v["at"] = json!(chrono::Utc::now().to_rfc3339());
+    let _ = st.store(|s| s.set_setting("antigravity_local_last", &v.to_string()));
+    v
+}
+
+fn antigravity_local_on(state: &AppState) -> bool {
+    state.live_store().ok().and_then(|s| s.get_setting(antigravity_local::SETTING_ON).ok()).flatten().as_deref() == Some("1")
+}
+
+#[tauri::command]
+fn antigravity_local_state(state: State<AppState>) -> CmdResult<Value> {
+    let s = state.live_store()?;
+    let mut v: Value = s.get_setting("antigravity_local_last").map_err(err)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({"state": "never"}));
+    v["on"] = json!(s.get_setting(antigravity_local::SETTING_ON).map_err(err)?.as_deref() == Some("1"));
+    Ok(v)
+}
+
+#[tauri::command]
+async fn set_antigravity_local(app: AppHandle, on: bool) -> CmdResult<Value> {
+    {
+        let st = app.state::<AppState>();
+        let s = st.live_store()?;
+        s.set_setting(antigravity_local::SETTING_ON, if on { "1" } else { "0" }).map_err(err)?;
+        s.audit("user", "antigravity_local", if on { "on" } else { "off" }, "ok", None).map_err(err)?;
+    }
+    Ok(if on { antigravity_local_run(&app).await } else { json!({"state": "off", "on": false}) })
+}
+
+#[tauri::command]
+async fn antigravity_local_refresh(app: AppHandle) -> CmdResult<Value> {
+    if !antigravity_local_on(&app.state::<AppState>()) {
+        return Err("הקריאה מ־Antigravity כבויה".into());
+    }
+    Ok(antigravity_local_run(&app).await)
+}
+
 #[tauri::command]
 fn claude_usage_state(state: State<AppState>) -> CmdResult<Value> {
     let mut v = state.claude_usage.lock().map_err(err)?.clone();
@@ -1328,6 +1394,20 @@ pub fn run() {
                 })?;
             }
 
+            // Antigravity's own quota (only when switched on): every 5 minutes
+            {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(40)).await;
+                    loop {
+                        if antigravity_local_on(&h.state::<AppState>()) {
+                            antigravity_local_run(&h).await;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                    }
+                });
+            }
+
             // collector
             let handle = app.handle().clone();
             let h2 = handle.clone();
@@ -1480,6 +1560,9 @@ pub fn run() {
             gemini_telemetry_apply,
             antigravity_plan,
             set_plan_extra,
+            antigravity_local_state,
+            set_antigravity_local,
+            antigravity_local_refresh,
             notify_user,
             antigravity_apply,
             grok_telemetry_plan,

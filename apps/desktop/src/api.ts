@@ -31,6 +31,7 @@ export type BrowserExtStatus = {
   profiles: { browser: string; profile: string; name: string | null; loaded: boolean; disabled: boolean; path: string | null }[];
 };
 
+export type AgLocal = { state: "never" | "off" | "ok" | "no_quota" | "not_running" | "no_answer" | "error"; on?: boolean; at?: string; quotas?: number; detail?: string };
 export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "antigravity_cli" | "gemini_app" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected" | "unsupported"; observations: number; last_at: string | null };
 
 /** Result of the Claude Code `/usage` check that brings the weekly percent per model. */
@@ -43,6 +44,9 @@ export const api = {
   planUsage: () => call<PlanAccountUsage[]>("plan_usage"),
   setPlanExtra: (provider: string, accountId: string | null, extra: PlanExtra | null) => call<void>("set_plan_extra", { provider, accountId, extra }),
   notifyUser: (title: string, body: string) => call<void>("notify_user", { title, body }),
+  antigravityLocalState: () => call<AgLocal>("antigravity_local_state"),
+  setAntigravityLocal: (on: boolean) => call<AgLocal>("set_antigravity_local", { on }),
+  antigravityLocalRefresh: () => call<AgLocal>("antigravity_local_refresh"),
   antigravityPlan: () => call<{ path: string; exists: boolean; cli_folder: boolean; changed: boolean; conflict: string | null; token_persisted: boolean }>("antigravity_plan"),
   antigravityApply: (force: boolean) => call<{ backup: string | null; changed: boolean }>("antigravity_apply", { force }),
   getSessionNames: () => call<boolean>("get_session_names_enabled"),
