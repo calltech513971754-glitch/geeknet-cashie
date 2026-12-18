@@ -104,6 +104,10 @@ export function ConversationTimers({ compact = false }: { compact?: boolean }) {
           : "אין שיחה פעילה. כשתתחיל שיחה עם AI הטיימר שלה יתחיל לבד."}
       </div>
       {msg && <div className="hint">{msg}</div>}
+      {ov && ov.projects.filter((p) => !p.archived).length === 0 && open.length > 0 && (
+        <div className="hint" data-testid="no-projects">עדיין אין לקוחות ופרויקטים. המדידה נשמרת: הוסף לקוח ופרויקט במסך "לקוחות ופרויקטים" ואז שייך.{" "}
+          {compact && <button className="btn" onClick={() => api.focusMainWindow().catch(() => {})}>פתח את האפליקציה</button>}</div>
+      )}
       {open.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={load} />)}
       {done.length > 0 && <div className="ct-done"><div className="hint">נסגרו לאחרונה</div>{done.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={load} />)}</div>}
       {!compact && cfg && (
