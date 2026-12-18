@@ -1,4 +1,4 @@
-import { Activity, Bell, ChevronDown, ChevronLeft, Coins, Layers, Pencil, PieChart, Square, Users } from "lucide-react";
+import { Activity, Bell, ChevronDown, ChevronLeft, Coins, Layers, Pause, Pencil, PieChart, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type ToolStatus } from "../api";
 import { Card, Empty, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
@@ -8,6 +8,8 @@ import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, Req
 import { PlanUsage } from "../components/PlanUsage";
 import { SplitPane } from "../components/SplitPane";
 import { RequestDetails } from "./RequestDetails";
+import { FableWatch } from "../components/FableWatch";
+import { CTL_LABEL, controllable } from "../components/SessionControl";
 import { convKey, groupBySession, groupModels, groupTokens, headRow, rowTokens, type ActivityGroup } from "../activityGroups";
 
 const PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
@@ -45,6 +47,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState<ActivityGroup | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [ctl, setCtl] = useState<Record<string, string>>({});
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
   const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
 
@@ -63,6 +66,10 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   }, [provider]);
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
+  const loadCtl = useCallback(() => {
+    api.sessionControls().then((c) => setCtl(Object.fromEntries(c.sessions.map((s) => [s.session_id, s.state])))).catch(() => setCtl({}));
+  }, []);
+  useEffect(loadCtl, [loadCtl, refreshKey]);
   useEffect(() => setPage(0), [provider]);
   useEffect(() => { api.toolStatus().then(setTools).catch(() => setTools([])); }, [refreshKey]);
   useEffect(() => {
@@ -99,6 +106,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const at = Math.min(page, pages - 1);
   const shown = lines.slice(at * perPage, (at + 1) * perPage);
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const actionCol = activeRuns.length > 0 || shown.some(({ g, r }) => controllable(r ?? headRow(g)));
 
   const stopRun = async (id: string) => {
     try { setMsg(`עצירה: ${await api.stopRunNow(id)} — נעצר מייד מקומית; אין אישור מהספק שהחיוב נעצר`); } catch (e) { setMsg(String(e)); }
@@ -124,6 +132,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         </div>
       )}
       {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
+      {(!provider || provider === "anthropic") && <FableWatch compact />}
       <div className="kpis">
         <Kpi label={t("kpi_cost")} value={money(cost)} note={`${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
         <Kpi label={t("kpi_tokens")} value={tokens(tok)} note={sum && reqToday === 0 ? "לא נספרו בקשות היום" : t("kpi_tokens_note")} icon={<Layers color="#7c4dff" />} tint="#efe8ff" onClick={() => go("reports")} />
@@ -149,7 +158,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
             <table>
               <thead>
                 <tr>
-                  <th className="c-time">שעה</th><th>שיחה / מנוי</th><th className="c-model">{t("col_model")}</th><th className="c-tok">טוקנים</th><th className="c-proj">{t("col_project")}</th><th className="c-state">{t("col_state")}</th>{activeRuns.length > 0 && <th className="c-act">{t("col_action")}</th>}
+                  <th className="c-time">שעה</th><th>שיחה / מנוי</th><th className="c-model">{t("col_model")}</th><th className="c-tok">טוקנים</th><th className="c-proj">{t("col_project")}</th><th className="c-state">{t("col_state")}</th>{actionCol && <th className="c-act">{t("col_action")}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -198,10 +207,12 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                       <td title={model}><span className={r.model_reported ? "ltr" : ""}>{many ? groupModels(g, label, true) : model}</span></td>
                       <td className="ltr" title={tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.partial ? "+" : ""}</td>
                       <td className="c-proj" title={`${r.project_label ? `${t("col_project")}: ${r.project} · ` : ""}${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{child ? "" : r.project_label ?? r.project ?? <span className="muted">{t("unknown")}</span>}</td>
-                      <td className="c-state">{managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
-                      {activeRuns.length > 0 && <td onClick={(e) => e.stopPropagation()}>
+                      <td className="c-state">{r.session_id && ctl[r.session_id] && ctl[r.session_id] !== "stop" ? <span className="badge" title="לחץ על השורה לשליטה בשיחה">{CTL_LABEL[ctl[r.session_id]]}</span> : managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
+                      {actionCol && <td onClick={(e) => e.stopPropagation()}>
                         {managed && run ? (
                           <button className="btn danger" onClick={() => stopRun(run.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop")}</button>
+                        ) : controllable(r) && !child ? (
+                          <button className="btn" onClick={() => setSelected(r)} title="עצור, השהה או העבר את השיחה לסשן חדש"><Pause size={13} /> שליטה</button>
                         ) : (
                           <button className="btn ghost-muted" disabled title={t("no_control_reason")}>{t("no_control")}</button>
                         )}
@@ -244,7 +255,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         })}
       </div>
 
-      {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} />}
+      {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} onChange={loadCtl} />}
       {renaming && <RenameDialog g={renaming} groups={groups} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
     </div>
   );

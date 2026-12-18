@@ -55,6 +55,7 @@ let runs: ManagedRun[] = [
 ];
 let accounts: Account[] = [];
 let killSwitch = false;
+const sessionCtl: Record<string, string> = {};
 
 const summary = (): Summary => ({
   since: iso(24 * 60), requests: requests.length, cost_known: "12.40", requests_without_cost: 2, tokens_known: 70920, requests_without_tokens: 2,
@@ -133,6 +134,14 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
         return "stopped_now";
       case "loop_check": return [];
       case "loop_decision": return null;
+      case "session_controls": return { gate_installed: true, sessions: Object.entries(sessionCtl).map(([session_id, state]) => ({ session_id, state, since: iso(0) })) };
+      case "session_control":
+        if (args.action === "resume") delete sessionCtl[String(args.sessionId)];
+        else sessionCtl[String(args.sessionId)] = args.action === "close" ? "handed_off" : String(args.action);
+        return null;
+      case "session_handoff":
+        sessionCtl[String(args.sessionId)] = "handed_off";
+        return { path: "C:\\Users\\you\\AppData\\Roaming\\GeekNet_Cashier\\handoffs\\handoff-demo.md", prompt: "Read the hand-off note at C:\\...\\handoff-demo.md and continue that work from where it stopped.", cwd: null, title: null, requests: 3, files: 2, launched: false, launch_error: "תצוגת דפדפן: פתיחת חלון זמינה רק באפליקציה" };
       case "focus_main_window": return null;
       case "stop_all_managed": {
         const n = runs.filter((r) => r.state === "running").length;

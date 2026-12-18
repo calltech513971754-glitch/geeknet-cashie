@@ -31,6 +31,10 @@ export type BrowserExtStatus = {
   profiles: { browser: string; profile: string; name: string | null; loaded: boolean; disabled: boolean; path: string | null }[];
 };
 
+export type SessionCtlState = "stop" | "pause" | "handed_off";
+export type SessionControls = { gate_installed: boolean; sessions: { session_id: string; state: SessionCtlState; since: string }[] };
+export type HandoffTarget = "claude" | "sonnet" | "opus" | "codex";
+export type HandoffResult = { path: string; prompt: string; cwd: string | null; title: string | null; requests: number; files: number; launched: boolean; launch_error: string | null };
 export type AgLocal = { state: "never" | "off" | "ok" | "no_quota" | "not_running" | "no_answer" | "error"; on?: boolean; at?: string; quotas?: number; detail?: string };
 export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "antigravity_cli" | "gemini_app" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected" | "unsupported"; observations: number; last_at: string | null };
 
@@ -86,6 +90,9 @@ export const api = {
   autostartStatus: () => call<boolean>("autostart_status"),
   setAutostart: (on: boolean) => call<boolean>("set_autostart", { on }),
   stopAllManaged: () => call<number>("stop_all_managed"),
+  sessionControls: () => call<SessionControls>("session_controls"),
+  sessionControl: (sessionId: string, action: "stop" | "pause" | "close" | "resume") => call<void>("session_control", { sessionId, action }),
+  sessionHandoff: (sessionId: string, launch: boolean, target: HandoffTarget = "claude") => call<HandoffResult>("session_handoff", { sessionId, launch, target }),
   setKillSwitch: (on: boolean) => call<number>("set_kill_switch", { on }),
   claudeTelemetryPlan: () => call<{ path: string; exists: boolean; statusline_conflict?: boolean; changed_keys: string[]; conflicts: { key: string; existing: string; wanted: string }[]; token_persisted: boolean }>("claude_telemetry_plan"),
   claudeTelemetryApply: (force: boolean) => call<{ backup: string | null; changed_keys: string[]; statusline_conflict?: boolean }>("claude_telemetry_apply", { force }),

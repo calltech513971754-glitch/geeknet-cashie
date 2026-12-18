@@ -210,6 +210,17 @@ pub fn gate_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}/hooks/claude/gate")
 }
 
+/// Is the app's gate hook in this settings.json for every gate event? (Needed for per-conversation
+/// stop / pause / hand-off.)
+pub fn gate_installed(settings: &Value) -> bool {
+    GATE_EVENTS.iter().all(|ev| {
+        settings
+            .pointer(&format!("/hooks/{ev}"))
+            .and_then(|g| g.as_array())
+            .is_some_and(|groups| groups.iter().any(|g| g.get("hooks").and_then(|h| h.as_array()).is_some_and(|l| l.iter().any(is_our_gate))))
+    })
+}
+
 fn is_our_gate(h: &Value) -> bool {
     h.get("type").and_then(|t| t.as_str()) == Some("http")
         && h.get("url").and_then(|u| u.as_str()).is_some_and(|u| u.starts_with("http://127.0.0.1:") && u.ends_with("/hooks/claude/gate"))
