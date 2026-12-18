@@ -1,6 +1,10 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-18 — update check every 30 minutes
+### Changed
+- Automatic update check every 30 minutes (was every hour), at the owner's request. Unit-tested.
+
 ## [Unreleased] - 2026-12-17 — ChatGPT / Codex conversation names and source
 ### Added
 - Codex (app, CLI, VS Code): rows get the conversation name (the name given in Codex, `session_index.jsonl`, else the start of
