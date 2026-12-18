@@ -103,6 +103,11 @@ async fn claude_session_start_hook_sets_project_from_repo_folder() {
     let rows = s.list_requests(&Filter::default()).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].project.as_deref(), Some("my-repo"));
+    // the session start hook starts the conversation's hour-bank timer right away (the old sample
+    // telemetry before it is a replay and starts nothing)
+    let timers = s.list_conv_timers(10).unwrap();
+    assert_eq!(timers.len(), 1);
+    assert_eq!((timers[0].session_id.as_str(), timers[0].state.as_str(), timers[0].folder.as_deref()), ("s-42", "running", Some("my-repo")));
 }
 
 #[test]
@@ -160,7 +165,7 @@ async fn statusline_reports_plan_windows_names_and_account_labels() {
     for _ in 0..100 {
         let s = Store::open(&db).unwrap();
         usage = s.plan_usage(chrono::Utc::now()).unwrap();
-        if usage.first().is_some_and(|u| u.account_label.is_some()) {
+        if usage.first().is_some_and(|u| u.account_label.is_some() && u.windows.first().is_some_and(|w| w.tokens_in_window.is_some())) {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -361,6 +366,34 @@ async fn claude_gate_hook_blocks_prompts_of_an_off_subscription_only() {
     assert_eq!(body, "{}", "unknown session is not guessed while another Claude subscription is ON");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn claude_gate_hook_stops_pauses_and_closes_one_conversation() {
+    use geeknet_core::session_ctl::SessionCtl;
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("c.sqlite");
+    let stats = Arc::new(Stats::default());
+    let tx = spawn_writer(db.clone(), stats.clone(), None);
+    let app = router("tok".into(), tx, stats, "BOX".into());
+    let ask = |sid: &str, ev: &str| format!(r#"{{"session_id":"{sid}","hook_event_name":"{ev}"}}"#);
+    // the app writes the control through its own connection to the same file
+    let s = Store::open(&db).unwrap();
+    s.set_session_ctl("s-pause", Some(SessionCtl::Pause), "user").unwrap();
+    s.set_session_ctl("s-stop", Some(SessionCtl::Stop), "user").unwrap();
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-pause", "UserPromptSubmit")).await;
+    assert!(body.contains("\"decision\":\"block\"") && body.contains("paused"), "{body}");
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-pause", "PreToolUse")).await;
+    assert!(body.contains("\"continue\":false") && body.contains("\"permissionDecision\":\"deny\""), "{body}");
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-stop", "UserPromptSubmit")).await;
+    assert_eq!(body, "{}", "stop now never blocks a new prompt");
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-stop", "PreToolUse")).await;
+    assert!(body.contains("\"continue\":false"), "{body}");
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-stop", "PreToolUse")).await;
+    assert_eq!(body, "{}", "stop now ends one turn only");
+    s.set_session_ctl("s-pause", None, "user").unwrap();
+    let (_, body) = post_text(&app, "/hooks/claude/gate", "tok", ask("s-pause", "PreToolUse")).await;
+    assert_eq!(body, "{}", "resumed");
+}
+
 #[tokio::test]
 async fn first_prompt_names_an_unnamed_conversation_redacted_and_only_once() {
     let d = tempfile::tempdir().unwrap();
@@ -380,4 +413,30 @@ async fn first_prompt_names_an_unnamed_conversation_redacted_and_only_once() {
     assert_eq!(t.1, "first_message");
     assert!(t.0.starts_with("Fix the export button"), "{}", t.0);
     assert!(!t.0.contains("sk-ant-api03-AAAA"), "secret leaked into title: {}", t.0);
+}
+
+#[test]
+fn antigravity_report_becomes_a_subscription_card_with_tokens() {
+    use geeknet_collector::{antigravity_cli, record_antigravity};
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Store::open(&d.path().join("c.sqlite")).unwrap();
+    let reset = (chrono::Utc::now() + chrono::Duration::days(2)).to_rfc3339();
+    let mk = |i: u64, o: u64| {
+        serde_json::json!({"conversation_id": "conv-9", "conversation_title": "Refactor", "email": "me@example.com", "model": {"id": "gemini-3-pro"},
+            "context_window": {"total_input_tokens": i, "total_output_tokens": o},
+            "quota": {"pro-weekly": {"remaining_fraction": 0.75, "reset_time": reset}}})
+    };
+    for (i, o) in [(1000, 100), (1000, 100), (1500, 160)] {
+        let r = antigravity_cli::parse(&mk(i, o), true, chrono::Utc::now()).unwrap();
+        record_antigravity(&mut s, &r, "pc").unwrap();
+    }
+    let plans = s.plan_usage(chrono::Utc::now()).unwrap();
+    let g = plans.iter().find(|p| p.provider == "google").expect("google card");
+    assert_eq!(g.account_label.as_deref(), Some("me@example.com"));
+    assert_eq!(g.last_session_name.as_deref(), Some("Refactor"));
+    assert_eq!(g.windows.len(), 1);
+    assert_eq!(g.windows[0].window, "seven_day:pro-weekly");
+    assert_eq!(g.windows[0].used_percentage, Some(25.0));
+    assert_eq!(g.tokens_7d, 1660, "1100 then +560, the repeated report adds nothing");
+    assert_eq!(g.requests_7d, 2);
 }

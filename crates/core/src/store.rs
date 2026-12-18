@@ -519,6 +519,29 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (number, version, kind)
     );
     "#,
+    // v8: one automatic timer per AI conversation (starts on the first live signal, ends after
+    // idle time or by hand); assigning a project turns the measured time into a draft time entry.
+    r#"
+    CREATE TABLE conversation_timers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL DEFAULT '',
+        session_id TEXT NOT NULL,
+        tool TEXT,
+        started_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        ended_at TEXT,
+        state TEXT NOT NULL CHECK (state IN ('running','ended','recorded','dismissed')),
+        end_reason TEXT,
+        project_id INTEGER REFERENCES biz_projects(id),
+        work_item_id INTEGER REFERENCES work_items(id),
+        time_entry_id INTEGER REFERENCES time_entries(id),
+        notified_start INTEGER NOT NULL DEFAULT 0,
+        notified_end INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX conversation_timers_session ON conversation_timers(provider, session_id, id);
+    CREATE INDEX conversation_timers_state ON conversation_timers(state);
+    "#,
 ];
 
 pub struct Store {
@@ -533,16 +556,10 @@ fn dec_opt(s: Option<String>) -> Option<Decimal> {
     s.and_then(|v| Decimal::from_str(&v).ok())
 }
 
-/// Providers the owner asked to remove from the app (2026-12-16: Gemini). Their data is neither
-/// recorded nor shown; rows stored before that stay in the database untouched.
-pub const REMOVED_PROVIDERS: &[&str] = &["google"];
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "request_id", rename_all = "snake_case")]
 pub enum IngestOutcome {
     Duplicate,
-    /// From a provider the owner removed from the app (Gemini, 2026-12-16): not stored.
-    Ignored,
     New(String),
     Merged(String),
 }
@@ -581,6 +598,13 @@ pub struct RequestRow {
     /// Sign-in e-mail of the account, from Claude Code telemetry (None = not known).
     #[serde(default)]
     pub account_label: Option<String>,
+    /// Name the user gave the project folder (None = show the folder name as detected).
+    #[serde(default)]
+    pub project_label: Option<String>,
+    /// Conversation this request is shown under: its session id ("req:<id>" without one), or the
+    /// conversation the user merged it into.
+    #[serde(default)]
+    pub group_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -815,6 +839,57 @@ impl Store {
         Ok(())
     }
 
+    /// Display name for a project folder, kept apart from the detected folder name so automatic
+    /// detection never overwrites it and folder mappings keep working. Empty clears it.
+    pub fn set_project_alias(&self, folder: &str, name: Option<&str>, actor: &str) -> Result<()> {
+        let folder = folder.trim();
+        if folder.is_empty() || folder.chars().count() > 200 {
+            return Err(StoreError::Invalid("folder must be 1-200 chars".into()));
+        }
+        let key = format!("project_alias:{folder}");
+        let name = name.map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().filter(|c| !c.is_control()).take(120).collect::<String>());
+        match name {
+            Some(n) => self.set_setting(&key, &n)?,
+            None => {
+                self.conn.execute("DELETE FROM settings WHERE key=?1", [&key])?;
+            }
+        }
+        self.audit(actor, "project_alias", folder, "ok", None)
+    }
+
+    /// Show the conversation `from` (a session id, or "req:<request id>") under the conversation `into`
+    /// of the same provider; `None` undoes it. Only the display grouping changes, never usage.
+    pub fn link_conversation(&self, provider: Option<&str>, from: &str, into: Option<&str>, actor: &str) -> Result<()> {
+        let from = from.trim();
+        let ok = |v: &str| !v.is_empty() && v.chars().count() <= 200;
+        if !ok(from) {
+            return Err(StoreError::Invalid("conversation key must be 1-200 chars".into()));
+        }
+        let p = provider.unwrap_or("");
+        let key = |k: &str| format!("session_link:{p}|{k}");
+        match into.map(str::trim) {
+            Some(to) if to != from => {
+                if !ok(to) {
+                    return Err(StoreError::Invalid("conversation key must be 1-200 chars".into()));
+                }
+                // follow one existing link so groups stay flat, and move whatever was merged into `from`
+                let to = self.get_setting(&key(to))?.unwrap_or_else(|| to.to_string());
+                if to == from {
+                    return Err(StoreError::Invalid("cannot merge a conversation into itself".into()));
+                }
+                self.set_setting(&key(from), &to)?;
+                self.conn.execute(
+                    "UPDATE settings SET value=?2 WHERE key LIKE ?3 ESCAPE '\\' AND value=?1",
+                    params![from, to, format!("session\\_link:{}|%", p.replace('%', "\\%").replace('_', "\\_"))],
+                )?;
+            }
+            _ => {
+                self.conn.execute("DELETE FROM settings WHERE key=?1", [key(from)])?;
+            }
+        }
+        self.audit(actor, "conversation_link", from, "ok", into)
+    }
+
     pub fn kill_switch(&self) -> Result<bool> {
         Ok(self.get_setting("kill_switch")?.as_deref() == Some("on"))
     }
@@ -925,9 +1000,6 @@ impl Store {
     pub fn ingest(&mut self, obs: &Observation) -> Result<IngestOutcome> {
         if obs.source.is_empty() || obs.source_event_id.is_empty() {
             return Err(StoreError::Invalid("source and source_event_id are required".into()));
-        }
-        if obs.provider.as_deref().is_some_and(|p| REMOVED_PROVIDERS.contains(&p)) {
-            return Ok(IngestOutcome::Ignored);
         }
         let catalog = self.price_catalog()?;
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1061,7 +1133,7 @@ impl Store {
         };
         let rid = match &outcome {
             IngestOutcome::New(i) | IngestOutcome::Merged(i) => i.clone(),
-            IngestOutcome::Duplicate | IngestOutcome::Ignored => unreachable!(),
+            IngestOutcome::Duplicate => unreachable!(),
         };
         // A request without its own project inherits the project its session was started in.
         tx.execute(
@@ -1187,10 +1259,13 @@ impl Store {
                     input_total,cache_read,cache_write,output_total,reasoning,cost_amount,cost_currency,cost_state,cost_source,match_certainty,destination_host,
                     first_seen_at,last_seen_at,observation_count,demo,parent_agent,
                     COALESCE((SELECT COALESCE(NULLIF(trim(c.manual_title),''), NULLIF(trim(c.source_title),''), NULLIF(trim(c.first_message_title),''))
-                                FROM conversations c WHERE c.source_session_id = requests.session_id AND c.provider IS requests.provider),
+                                FROM conversations c WHERE c.source_session_id = COALESCE(requests.session_id, 'req:' || requests.id) AND c.provider IS requests.provider),
                              (SELECT NULLIF(trim(session_name),'') FROM session_meta m WHERE m.session_id = requests.session_id)),
-                    (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id)
-               FROM requests WHERE status IS NOT 'observed' AND provider IS NOT 'google'",
+                    (SELECT email FROM account_labels a WHERE a.account_id = requests.account_id),
+                    (SELECT NULLIF(trim(value),'') FROM settings st WHERE st.key = 'project_alias:' || requests.project),
+                    COALESCE((SELECT value FROM settings st WHERE st.key = 'session_link:' || COALESCE(requests.provider,'') || '|' || COALESCE(requests.session_id, 'req:' || requests.id)),
+                             COALESCE(requests.session_id, 'req:' || requests.id))
+               FROM requests WHERE status IS NOT 'observed'",
         );
         let mut args: Vec<String> = vec![];
         let mut push = |cond: &str, v: &Option<String>| {
@@ -1239,6 +1314,8 @@ impl Store {
                 parent_agent: r.get(28)?,
                 session_name: r.get(29)?,
                 account_label: r.get(30)?,
+                project_label: r.get(31)?,
+                group_key: r.get(32)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -1247,7 +1324,7 @@ impl Store {
     /// Dashboard summary. Reading it never creates or counts anything.
     pub fn summary(&self, since: &str) -> Result<Summary> {
         let mut by: std::collections::BTreeMap<String, ProviderSummary> = Default::default();
-        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1 AND status IS NOT 'observed' AND provider IS NOT 'google'")?;
+        let mut st = self.conn.prepare("SELECT COALESCE(provider,'unknown'), cost_amount, input_total, output_total FROM requests WHERE first_seen_at >= ?1 AND status IS NOT 'observed'")?;
         let mut total = Summary { since: since.into(), ..Default::default() };
         let mut cost_sum: Option<Decimal> = None;
         let mut tok_sum: Option<i64> = None;
@@ -1858,7 +1935,7 @@ mod page_view_tests {
     fn page_view_is_not_counted_as_request() {
         let dir = tempfile::tempdir().unwrap();
         let mut s = Store::open(&dir.path().join("c.sqlite")).unwrap();
-        let base = Observation { provider: Some("xai".into()), channel: Some("browser".into()), destination_host: Some("grok.com".into()), ..Default::default() };
+        let base = Observation { provider: Some("google".into()), channel: Some("browser".into()), destination_host: Some("gemini.google.com".into()), ..Default::default() };
         s.ingest(&Observation { source: "chrome_ext".into(), source_event_id: "page1".into(), status: Some("observed".into()), ..base.clone() }).unwrap();
         assert_eq!(s.summary("2000").unwrap().requests, 0);
         assert!(s.list_requests(&Filter::default()).unwrap().is_empty());
@@ -1867,16 +1944,5 @@ mod page_view_tests {
         assert_eq!(s.list_requests(&Filter::default()).unwrap().len(), 1);
         // the extension still shows as working (its observations are kept)
         assert!(s.source_activity().unwrap().iter().any(|(src, n, _)| src == "chrome_ext" && *n == 1));
-    }
-
-    /// Gemini was removed from the app at the owner's request: nothing is stored or shown.
-    #[test]
-    fn removed_provider_is_not_recorded() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut s = Store::open(&dir.path().join("c.sqlite")).unwrap();
-        let o = Observation { source: "chrome_ext_message".into(), source_event_id: "msg:gemini01".into(), provider: Some("google".into()), status: Some("ok".into()), ..Default::default() };
-        assert_eq!(s.ingest(&o).unwrap(), IngestOutcome::Ignored);
-        assert_eq!(s.summary("2000").unwrap().requests, 0);
-        assert!(s.source_activity().unwrap().is_empty());
     }
 }

@@ -27,15 +27,16 @@
     return null;
   };
 
-  // Conversation id from the address (chatgpt.com/c/<id>, claude.ai/chat/<id>, grok.com/c/<id>).
+  // Conversation id from the address (chatgpt.com/c/<id>, claude.ai/chat/<id>, grok.com/c/<id>,
+  // gemini.google.com/app/<id>).
   const conversation = () => {
-    const m = location.pathname.match(/\/(?:c|chat)\/([A-Za-z0-9-]{8,64})(?:[/?#]|$)/);
+    const m = location.pathname.match(/\/(?:c|chat|app)\/([A-Za-z0-9-]{8,64})(?:[/?#]|$)/);
     return m ? m[1] : null;
   };
   // Tab title without the site's own suffix; the bare site name means "no name yet".
-  const GENERIC = /^(chatgpt|claude|grok|new chat|שיחה חדשה)$/i;
+  const GENERIC = /^(chatgpt|claude|grok|gemini|google gemini|new chat|שיחה חדשה)$/i;
   const tabTitle = () => {
-    const t = (document.title || "").replace(/\s+[-|–]\s+(ChatGPT|Claude|Grok)\s*$/i, "").replace(/\s+/g, " ").trim().slice(0, 120);
+    const t = (document.title || "").replace(/\s+[-|–]\s+(ChatGPT|Claude|Grok|Gemini)\s*$/i, "").replace(/\s+/g, " ").trim().slice(0, 120);
     return t && !GENERIC.test(t) ? t : null;
   };
   const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);

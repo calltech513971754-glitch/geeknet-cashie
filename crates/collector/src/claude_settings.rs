@@ -123,7 +123,11 @@ pub fn statusline_command(script: &Path, windows: bool) -> String {
 /// the collector token) and prints the short text it answers. Never blocks Claude Code for more
 /// than ~2 s; when the app is not running it prints a short notice instead.
 pub fn statusline_script(port: u16, token: &str, windows: bool) -> String {
-    let url = format!("http://127.0.0.1:{port}/hooks/claude/statusline");
+    statusline_script_to(&format!("http://127.0.0.1:{port}/hooks/claude/statusline"), token, windows)
+}
+
+/// The same relay script for any loopback URL (Antigravity CLI uses its own route).
+pub fn statusline_script_to(url: &str, token: &str, windows: bool) -> String {
     if windows {
         format!(
             "# GeekNet_Cashier status line relay. Written by the app; deleting it only turns plan tracking off.\r\n\
@@ -204,6 +208,17 @@ pub const GATE_EVENTS: [&str; 2] = ["UserPromptSubmit", "PreToolUse"];
 
 pub fn gate_url(port: u16) -> String {
     format!("http://127.0.0.1:{port}/hooks/claude/gate")
+}
+
+/// Is the app's gate hook in this settings.json for every gate event? (Needed for per-conversation
+/// stop / pause / hand-off.)
+pub fn gate_installed(settings: &Value) -> bool {
+    GATE_EVENTS.iter().all(|ev| {
+        settings
+            .pointer(&format!("/hooks/{ev}"))
+            .and_then(|g| g.as_array())
+            .is_some_and(|groups| groups.iter().any(|g| g.get("hooks").and_then(|h| h.as_array()).is_some_and(|l| l.iter().any(is_our_gate))))
+    })
 }
 
 fn is_our_gate(h: &Value) -> bool {

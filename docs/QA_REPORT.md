@@ -256,3 +256,41 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 - Two invocations in the log have no token line; no count was invented for them: **passed**.
 - **Not run** (did not occur in this log): two chats calling the model at the same moment; a log that shrinks or rotates.
 - Codex: still no `~/.codex` on the PC → nothing to read (not a bug).
+
+## 2026-12-17 — all subscriptions, read time/live, monthly + extensions, reset alerts, Gemini · Antigravity
+- Cloud: `cargo test --workspace --release` 164 passed; clippy -D warnings clean; tsc clean; vitest 44 passed (new: subscriptions-all).
+- Antigravity CLI status line: fixture-tested only (payload shape from antigravity.google/docs/cli/statusline). Not run against a real Antigravity CLI.
+- Windows toast (tauri-plugin-notification): not run on a real Windows PC. Gemini revert: not run on the PC.
+
+## 2026-12-17 — one line per session, rename, manual merge (PR 20)
+- Round A (cloud container, Ubuntu 24.04): `cargo test --workspace --release` all passed; `cargo clippy --workspace --all-targets -D warnings`
+  clean; `npx tsc` clean; `npx vitest run` 45/45 (twice). New tests: core `rename_from_activity_…`, `conversations_merge_by_hand_…`;
+  UI fold/open/rename/merge in the preview backend.
+- Found and fixed: two clock-dependent tests (subscriptions-all "live" fixture at 20:22 failed after 20:37 UTC; collector
+  `statusline_reports_plan_windows…` raced about 1 in 4 runs); paging counted requests instead of shown lines; split missed a key
+  when the merge target was off screen.
+- Browser preview at 1960×924 (Playwright): merge a request without a session id into a session → one line with 4 requests, split →
+  back to separate lines. Screens checked by eye.
+- Round B: CI on the PR head (Windows + Ubuntu tests, Windows installer). Round C (owner's PC after self-update): **not run yet**.
+- PC check 2026-12-18 00:27 local (DESKTOP-3ADK3D0, computer use, app 0.1.28 self-updated): quota panel shows the Claude card
+  (5h 4%, weekly 25%, Fable 31%, "חי · נקרא בשעה 00:26"), month line = 7-day line (209.36M / 1358) — correct, data on this PC
+  starts 11.12 (charts page); ChatGPT · Codex, Gemini · Antigravity, Grok Bot cards show "לא ידוע" + reason. Price/extension
+  dialog: price 20 + extension 80 → "$100 החודש"; deleting both cleared the card (test values removed). Settings: Gemini CLI and
+  Gemini · Antigravity CLI cards present ("not found on this PC"). Gemini tab back. Not run: reset toast (no ≥20% window resets
+  soon; weekly 25% resets Sat 19.12 12:00, toast expected 11:30), Antigravity CLI with real data (not installed here).
+
+# QA — automatic conversation timers (PR 19, 2026-12-18)
+
+## Round A — automated (Linux container)
+- `cargo test --workspace --release` pass (6 `convtimer` tests + SessionStart hook → running timer in the collector server test),
+  `cargo clippy -D warnings` clean, `npx tsc` + `npx vitest run` 47 passed. CI on the PR: Windows/Ubuntu tests and the Windows installer smoke start pass.
+
+## Round B — owner's real data (copy), before release
+- RC on the owner's PC (read-only): app 0.1.30 running, collector listening on 127.0.0.1:47821, Claude Code hooks SessionStart / UserPromptSubmit /
+  PreToolUse point at the collector. DB + WAL copied to Documents\GeekNet_Cashier\qa-pr19.
+- On the copy: migration v7 → v8 with a pre-migration backup; 16 conversations still listed; 3 parallel timers (Claude Code, Codex, Grok) started at once
+  and reported once to the pop-up; assign while running → stop → draft time entry (no project existed in the real data, so that step was checked by the
+  unit tests); dismiss → no entry. Finding: the owner has no clients/projects yet → pop-up now says how to add them (fixed in 9420a93).
+
+## Round C — after release on the owner's PC
+- Not run yet.

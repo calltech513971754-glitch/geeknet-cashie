@@ -16,6 +16,7 @@ const kinds: Record<string, string> = {
 const allowedKinds: Record<string, string[]> = {
   anthropic: ["api", "admin", "cli", "subscription"],
   openai: ["api", "admin", "subscription"],
+  google: ["api", "subscription"],
   xai: ["api", "subscription"],
 };
 const help: Record<string, string> = {

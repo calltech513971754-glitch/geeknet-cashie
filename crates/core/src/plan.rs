@@ -309,6 +309,38 @@ pub struct PlanAccountUsage {
     pub requests_7d: i64,
     #[serde(default)]
     pub requests_without_tokens_7d: i64,
+    /// Our own count since the 1st of this month (local time). None when the account is unknown.
+    #[serde(default)]
+    pub tokens_month: Option<i64>,
+    #[serde(default)]
+    pub requests_month: Option<i64>,
+    /// Plan price and extensions the user entered for this subscription (none = not entered).
+    #[serde(default)]
+    pub extra: Option<PlanExtra>,
+}
+
+/// What the user told us about a subscription's money side: the monthly price and any extension /
+/// upgrade bought on top (counted in the month it was bought). Entered by hand: no provider reports it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct PlanExtra {
+    /// Decimal string, e.g. "20" or "100".
+    pub monthly_price: Option<String>,
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub extensions: Vec<PlanExtension>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PlanExtension {
+    /// RFC 3339 date the extension was bought.
+    pub at: String,
+    /// Decimal string in the plan's currency.
+    pub amount: String,
+    pub note: Option<String>,
+}
+
+pub fn plan_extra_key(provider: &str, account_id: Option<&str>) -> String {
+    format!("plan_extra:{provider}:{}", account_id.unwrap_or("unknown"))
 }
 
 /// Accounts with usage but no quota report are still listed (one card per Claude account) when
@@ -511,6 +543,9 @@ impl Store {
                 tokens_7d: t7,
                 requests_7d: n7,
                 requests_without_tokens_7d: m7,
+                tokens_month: None,
+                requests_month: None,
+                extra: None,
             });
         }
 
@@ -551,9 +586,43 @@ impl Store {
                 tokens_7d: t7,
                 requests_7d: n7,
                 requests_without_tokens_7d: m7,
+                tokens_month: None,
+                requests_month: None,
+                extra: None,
             });
         }
+        let month_start = {
+            use chrono::Datelike;
+            let l = at.with_timezone(&Local);
+            Local.with_ymd_and_hms(l.year(), l.month(), 1, 0, 0, 0).earliest().map(|d| d.with_timezone(&Utc).to_rfc3339())
+        };
+        for a in &mut out {
+            if let (Some(acc), Some(ms)) = (a.account_id.as_deref(), month_start.as_deref()) {
+                let (t, n, _) = self.tokens_since(Some(acc), &[], ms)?;
+                a.tokens_month = Some(t);
+                a.requests_month = Some(n);
+            }
+            a.extra = self.get_setting(&plan_extra_key(&a.provider, a.account_id.as_deref()))?.and_then(|v| serde_json::from_str(&v).ok());
+        }
         Ok(out)
+    }
+
+    /// Save (or clear, with None) the price / extensions the user entered for one subscription.
+    pub fn set_plan_extra(&self, provider: &str, account_id: Option<&str>, extra: Option<&PlanExtra>) -> Result<()> {
+        let key = plan_extra_key(provider, account_id);
+        match extra {
+            Some(e) => {
+                let ok = |v: &str| rust_decimal::Decimal::from_str_exact(v.trim()).is_ok_and(|d| d >= rust_decimal::Decimal::ZERO);
+                if e.monthly_price.as_deref().is_some_and(|p| !ok(p)) || e.extensions.iter().any(|x| !ok(&x.amount) || DateTime::parse_from_rfc3339(&x.at).is_err()) || e.extensions.len() > 200 {
+                    return Err(StoreError::Invalid("price/extension must be a non-negative number with a valid date".into()));
+                }
+                self.set_setting(&key, &serde_json::to_string(e).map_err(|x| StoreError::Invalid(x.to_string()))?)
+            }
+            None => {
+                self.conn.execute("DELETE FROM settings WHERE key=?1", [&key])?;
+                Ok(())
+            }
+        }
     }
 
     /// (tokens, requests, requests without tokens) since `start` for an account, or — when the
@@ -742,5 +811,20 @@ mod tests {
         let t = status_line_text(&r);
         assert!(t.is_ascii(), "{t}");
         assert!(t.contains("5h 24%") && t.contains("7d 41%") && t.contains("reset"), "{t}");
+    }
+
+    #[test]
+    fn plan_extra_round_trip_and_validation() {
+        let d = tempfile::tempdir().unwrap();
+        let s = Store::open(&d.path().join("x.sqlite")).unwrap();
+        let e = PlanExtra { monthly_price: Some("20".into()), currency: Some("USD".into()), extensions: vec![PlanExtension { at: "2026-12-17T10:00:00Z".into(), amount: "80".into(), note: Some("Max".into()) }] };
+        s.set_plan_extra("google", Some("acc"), Some(&e)).unwrap();
+        assert_eq!(s.get_setting(&plan_extra_key("google", Some("acc"))).unwrap().and_then(|v| serde_json::from_str::<PlanExtra>(&v).ok()), Some(e.clone()));
+        let bad = PlanExtra { monthly_price: Some("-1".into()), ..e.clone() };
+        assert!(s.set_plan_extra("google", Some("acc"), Some(&bad)).is_err());
+        let bad_date = PlanExtra { extensions: vec![PlanExtension { at: "yesterday".into(), amount: "1".into(), note: None }], ..e };
+        assert!(s.set_plan_extra("google", Some("acc"), Some(&bad_date)).is_err());
+        s.set_plan_extra("google", Some("acc"), None).unwrap();
+        assert!(s.get_setting(&plan_extra_key("google", Some("acc"))).unwrap().is_none());
     }
 }

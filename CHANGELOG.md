@@ -6,7 +6,7 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 - Codex (app, CLI, VS Code): rows get the conversation name (the name given in Codex, `session_index.jsonl`, else the start of
   the first message, the same rule Codex uses for its own titles) and the project (working folder's name). Obeys the
   conversation-names switch. Fixture-tested.
-- Browser extension 0.2.3: a sent message carries the conversation id from the address and the tab title (= the conversation's
+- Browser extension 0.2.5: a sent message carries the conversation id from the address and the tab title (= the conversation's
   name on chatgpt.com / claude.ai / grok.com) and which browser (Chrome / Edge). New `/ingest/conversation` (authenticated).
 - ChatGPT desktop app, "Work" mode: it writes Codex session files (`~/.codex`, originator `codex_work_desktop`), so its
   chats are counted with real tokens and named from `session_index.jsonl`; shown as "ChatGPT (אפליקציה)". Its per-chat
@@ -17,6 +17,49 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   Undocumented table, seen on the owner's PC 2026-12-18.
 - Not possible: tokens or model of ChatGPT "Chat" mode (no local record); Visual Studio (not VS Code) has no
   Codex integration that writes session files.
+## [Unreleased] - 2026-12-18 — conversation timer pop-up redesign
+### Changed
+- "טיימר שיחה" pop-up: proper RTL header (title right, small open/hide buttons left, no longer floating over the content),
+  each row shows title · clock · state on one line, client/project pickers side by side at full width (no more cut-off
+  "לק…"/"פ…"), action buttons in an even grid, shorter texts, readable row background in the dark theme. Checked in the
+  browser preview at 420 and 340 px wide, light and dark.
+### Added
+- Timer pop-up "אנונימי" button (owner's request): no client and no project. The timer keeps measuring, never asks again
+  (also for the next segments of the same conversation), closes without a time entry, and the pop-up hides itself once
+  nothing waits for an answer. A project can still be chosen later from the hour bank page. Unit-tested (core + UI).
+
+## [Unreleased] - 2026-12-18 — Gemini · Antigravity quota from the app itself (opt-in)
+### Added
+- Settings → "Gemini · Antigravity (התוכנה עצמה)": a switch (off by default) that reads the quota % and reset time of each model
+  group from the Antigravity app's own local server on 127.0.0.1 every 5 minutes, the way other quota tools do. Owner's decision
+  after being told Google does not permit third-party access. Read-only; the CSRF token is never stored or logged. Fixture-tested.
+
+## [Unreleased] - 2026-12-17 — one line per session, rename conversation and project
+### Added
+- Live activity: requests of the same session (same provider + session id) fold into one line with summed tokens, the most
+  used model (+N others, full list on hover) and a count badge; a click opens the requests under it. Rows without a session
+  id are never merged. Fixture-tested (vitest).
+- Rename from the activity line (pencil on hover): conversation name is stored as the manual title (wins over names detected
+  later, empty restores the detected one); project name is a display alias for the detected folder, so folder mappings keep
+  working. Tested (cargo + vitest); unverified on the owner's PC.
+- Merge conversations by hand from the same dialog ("צרף אל" another conversation of the same provider, or split again).
+  Display only: usage and cost rows are untouched. Rows without a session id (e.g. ChatGPT web messages) can now be named
+  and merged too, keyed as `req:<request id>`. Tested (cargo + vitest).
+
+## [Unreleased] - 2026-12-17 — all subscriptions, read time / live, monthly + extensions, reset alerts, Gemini back
+### Added
+- "מנויים ומכסות" shows a card for every subscription: Claude, ChatGPT · Codex, Gemini · Antigravity and Grok Bot. One with no
+  quota source yet says "לא ידוע" and why (never 0).
+- Each card shows when the quota was last read and whether it is live ("חי · נקרא בשעה 20:22" = read in the last 15 minutes).
+- Monthly line: this app's own token count since the 1st of the month (no provider publishes a monthly quota), plus the plan price
+  and any extension/upgrade the user enters on the card; extensions count in the month they were bought.
+- Windows toast ~30 minutes before a quota that is at least 20% used resets, and again when it has reset (tauri-plugin-notification).
+- Gemini · Antigravity: quota per model group (% + reset), conversation name, model and tokens from the Antigravity CLI's documented
+  status line (Settings → "Gemini · Antigravity CLI" writes our relay as `statusLine`, with a backup, never replacing the user's own).
+  Fixture-tested only. The Antigravity IDE and Gemini app/site are not measurable (Google allows no third-party access).
+### Changed
+- Gemini is back in the app (owner's request 2026-12-17): reverts the 2026-12-16 removal (tab, Gemini CLI telemetry, site counting
+  in the extension 0.2.4, desktop-app detection).
 
 ## [Unreleased] - 2026-12-17 — weekly history, start with Windows, second Claude account, mini panel
 ### Added

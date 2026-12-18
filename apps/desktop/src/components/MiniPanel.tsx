@@ -7,10 +7,11 @@ import { tokens } from "../format";
 import { providerName } from "../i18n";
 import type { ManagedRun, PlanAccountUsage, Summary } from "../types";
 import { ProviderGlyph } from "./common";
+import { FableWatch } from "./FableWatch";
 import { accountTitle, untilText, windowLabel } from "./PlanUsage";
 import { startOfTodayIso } from "../format";
 
-const OTHERS = ["openai", "xai"] as const;
+const OTHERS = ["openai", "google", "xai"] as const;
 
 function resetAt(iso: string): string {
   const d = new Date(iso);
@@ -73,6 +74,7 @@ export function MiniPanel() {
         <Square size={14} /> עצור את כל הפעילות המנוהלת{active ? ` (${active})` : ""}
       </button>
       {msg && <div className="hint">{msg}</div>}
+      <FableWatch compact />
 
       <section className="mini-provider">
         <div className="mini-title"><ProviderGlyph p="anthropic" /> Claude <span className="hint">· היום {tokens(sum?.by_provider.find((x) => x.provider === "anthropic")?.tokens_known ?? null)} טוקנים</span></div>

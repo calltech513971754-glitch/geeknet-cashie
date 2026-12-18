@@ -8,12 +8,14 @@ mod browser_ext;
 pub fn native_host_main(origin: &str) -> i32 {
     browser_ext::native_host_main(origin)
 }
+mod antigravity_local;
 mod claude_usage;
 mod demo;
 mod env_probe;
 mod providers;
+mod session_cmds;
 
-use geeknet_collector::{claude_settings, codex_logs, codex_settings, gemini_settings, grok_daemon_log, grok_desktop, grok_settings};
+use geeknet_collector::{antigravity_cli, claude_settings, codex_logs, codex_settings, gemini_desktop, gemini_settings, grok_daemon_log, grok_desktop, grok_settings};
 use geeknet_core::model::RunState;
 use geeknet_core::store::{Budget, Filter, Store};
 use geeknet_launcher::runtime::Runtime;
@@ -480,6 +482,33 @@ fn show_mini(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Small always-on-top pop-up for conversation timers (`#timers` route), bottom corner of the main
+/// screen. It does not take the keyboard focus, so typing in the AI tool is not interrupted.
+pub(crate) fn show_timers(app: &AppHandle) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window("timers") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        return Ok(());
+    }
+    let (w, h) = (420.0, 520.0);
+    let mut b = tauri::WebviewWindowBuilder::new(app, "timers", tauri::WebviewUrl::App("index.html#timers".into()))
+        .title("GeekNet_Cashier — טיימרים")
+        .inner_size(w, h)
+        .min_inner_size(340.0, 260.0)
+        .always_on_top(true)
+        .focused(false)
+        .resizable(true);
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let sf = m.scale_factor();
+        let size = m.size().to_logical::<f64>(sf);
+        let pos = m.position().to_logical::<f64>(sf);
+        // bottom-left (RTL app), above the taskbar
+        b = b.position(pos.x + 16.0, pos.y + (size.height - h - 72.0).max(0.0));
+    }
+    b.build()?;
+    Ok(())
+}
+
 #[tauri::command]
 fn focus_main_window(app: tauri::AppHandle) -> CmdResult<()> {
     show_main(&app)
@@ -795,6 +824,21 @@ fn statusline_parts(settings: &std::path::Path, port: u16, token: &str) -> (std:
 
 // ------------------------------------------------------------------ subscription plans
 
+/// Windows toast for an in-app alert (quota reset). Text is built by the app, never by a page.
+#[tauri::command]
+fn notify_user(app: tauri::AppHandle, title: String, body: String) -> CmdResult<()> {
+    use tauri_plugin_notification::NotificationExt;
+    let t: String = title.chars().take(80).collect();
+    let b: String = body.chars().take(300).collect();
+    app.notification().builder().title(t).body(b).show().map_err(err)
+}
+
+/// Price and extensions the user entered for one subscription card (None clears them).
+#[tauri::command]
+fn set_plan_extra(state: State<AppState>, provider: String, account_id: Option<String>, extra: Option<geeknet_core::plan::PlanExtra>) -> CmdResult<()> {
+    state.store(|s| s.set_plan_extra(&provider, account_id.as_deref(), extra.as_ref()))
+}
+
 #[tauri::command]
 fn plan_usage(state: State<AppState>) -> CmdResult<Vec<geeknet_core::plan::PlanAccountUsage>> {
     state.store(|s| s.plan_usage(chrono::Utc::now()))
@@ -879,6 +923,67 @@ fn gemini_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
     let backup = if plan.changed { gemini_settings::apply(&path, &plan).map_err(err)? } else { None };
     state.store(|s| s.audit("user", "gemini_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
+}
+
+/// Antigravity CLI: our relay script as its `statusLine` (quota, conversation name, tokens).
+fn antigravity_parts(port: u16, token: &str) -> CmdResult<(std::path::PathBuf, std::path::PathBuf, String, String)> {
+    let path = antigravity_cli::default_settings_path().ok_or("home directory not found")?;
+    let win = cfg!(windows);
+    let script = claude_settings::statusline_script_path(&path, win);
+    let cmd = claude_settings::statusline_command(&script, win);
+    let content = claude_settings::statusline_script_to(&antigravity_cli::statusline_url(port), token, win);
+    Ok((path, script, cmd, content))
+}
+
+#[tauri::command]
+fn antigravity_plan(state: State<AppState>) -> CmdResult<Value> {
+    let c = state.collector.lock().map_err(err)?.clone();
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let (path, _, cmd, _) = antigravity_parts(c.port, &token)?;
+    let plan = antigravity_cli::plan(&antigravity_cli::read(&path)?, &cmd, false)?;
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "exists": path.exists(),
+        "cli_folder": antigravity_cli::present(),
+        "changed": plan.changed,
+        "conflict": plan.conflict,
+        "token_persisted": c.token_persisted,
+    }))
+}
+
+#[tauri::command]
+fn antigravity_apply(state: State<AppState>, force: bool) -> CmdResult<Value> {
+    let c = state.collector.lock().map_err(err)?.clone();
+    if !c.token_persisted {
+        return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
+    }
+    let token = state.collector_token.lock().map_err(err)?.clone();
+    let (path, script, cmd, content) = antigravity_parts(c.port, &token)?;
+    let plan = antigravity_cli::plan(&antigravity_cli::read(&path)?, &cmd, force)?;
+    if plan.conflict.is_some() {
+        return Err("ב־Antigravity CLI כבר מוגדרת שורת סטטוס אחרת. לא בוצע שינוי".into());
+    }
+    if let Some(d) = script.parent() {
+        std::fs::create_dir_all(d).map_err(err)?;
+    }
+    claude_settings::write_statusline_script(&script, &content).map_err(err)?;
+    let backup = if plan.changed { antigravity_cli::apply(&path, &plan).map_err(err)? } else { None };
+    state.store(|s| s.audit("user", "antigravity_statusline_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
+}
+
+/// Keep our Antigravity relay script current (new port/token) once the user has set it up.
+fn refresh_antigravity_script(state: &AppState) {
+    let Ok(c) = state.collector.lock().map(|c| c.clone()) else { return };
+    if !c.token_persisted || !c.running {
+        return;
+    }
+    let Ok(token) = state.collector_token.lock().map(|t| t.clone()) else { return };
+    let Ok((path, script, cmd, content)) = antigravity_parts(c.port, &token) else { return };
+    let ours = antigravity_cli::read(&path).ok().and_then(|v| v.pointer("/statusLine/command").and_then(|x| x.as_str()).map(|x| x == cmd)).unwrap_or(false);
+    if ours {
+        let _ = claude_settings::write_statusline_script(&script, &content);
+    }
 }
 
 /// Grok Build: `[telemetry]` table of `~/.grok/config.toml` (CLI). The desktop app needs no setup.
@@ -970,6 +1075,71 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
     v
 }
 
+/// One read of Antigravity's own quota (only when the owner switched it on). Returns the state shown in Settings.
+async fn antigravity_local_run(app: &AppHandle) -> Value {
+    let out = antigravity_local::check().await;
+    let st = app.state::<AppState>();
+    let v = match out {
+        antigravity_local::Outcome::Report { windows, email } => {
+            let n = windows.len();
+            let r = antigravity_local::report(email.as_deref(), windows);
+            let saved = st.store(|s| {
+                let mut changed = false;
+                if let Some(e) = &email {
+                    changed |= s.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
+                    s.set_session_email(&r.session_id, e)?;
+                }
+                changed |= s.record_status(&r, antigravity_cli::PROVIDER, antigravity_local::SOURCE)?;
+                Ok(changed)
+            });
+            if saved.as_ref().is_ok_and(|c| *c) {
+                let _ = app.emit("data-changed", ());
+            }
+            match saved {
+                Ok(_) => json!({"state": if n > 0 { "ok" } else { "no_quota" }, "quotas": n}),
+                Err(e) => json!({"state": "error", "detail": e}),
+            }
+        }
+        antigravity_local::Outcome::NotRunning => json!({"state": "not_running"}),
+        antigravity_local::Outcome::NoAnswer => json!({"state": "no_answer"}),
+    };
+    let mut v = v;
+    v["at"] = json!(chrono::Utc::now().to_rfc3339());
+    let _ = st.store(|s| s.set_setting("antigravity_local_last", &v.to_string()));
+    v
+}
+
+fn antigravity_local_on(state: &AppState) -> bool {
+    state.live_store().ok().and_then(|s| s.get_setting(antigravity_local::SETTING_ON).ok()).flatten().as_deref() == Some("1")
+}
+
+#[tauri::command]
+fn antigravity_local_state(state: State<AppState>) -> CmdResult<Value> {
+    let s = state.live_store()?;
+    let mut v: Value = s.get_setting("antigravity_local_last").map_err(err)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({"state": "never"}));
+    v["on"] = json!(s.get_setting(antigravity_local::SETTING_ON).map_err(err)?.as_deref() == Some("1"));
+    Ok(v)
+}
+
+#[tauri::command]
+async fn set_antigravity_local(app: AppHandle, on: bool) -> CmdResult<Value> {
+    {
+        let st = app.state::<AppState>();
+        let s = st.live_store()?;
+        s.set_setting(antigravity_local::SETTING_ON, if on { "1" } else { "0" }).map_err(err)?;
+        s.audit("user", "antigravity_local", if on { "on" } else { "off" }, "ok", None).map_err(err)?;
+    }
+    Ok(if on { antigravity_local_run(&app).await } else { json!({"state": "off", "on": false}) })
+}
+
+#[tauri::command]
+async fn antigravity_local_refresh(app: AppHandle) -> CmdResult<Value> {
+    if !antigravity_local_on(&app.state::<AppState>()) {
+        return Err("הקריאה מ־Antigravity כבויה".into());
+    }
+    Ok(antigravity_local_run(&app).await)
+}
+
 #[tauri::command]
 fn claude_usage_state(state: State<AppState>) -> CmdResult<Value> {
     let mut v = state.claude_usage.lock().map_err(err)?.clone();
@@ -1040,6 +1210,15 @@ fn tool_status(state: State<AppState>) -> CmdResult<Value> {
         .is_some_and(|p| p.conflicts.is_empty() && p.changed_keys.is_empty());
     let codex_ok = codex_logs::sessions_dir().is_some_and(|d| d.is_dir())
         || codex_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| codex_settings::points_here(&t, c.port, &token));
+    let gemini_ok = gemini_settings::default_settings_path()
+        .and_then(|p| gemini_settings::read(&p).ok())
+        .filter(|v| !v.is_null())
+        .and_then(|v| gemini_settings::plan(&v, c.port, &token, false).ok())
+        .is_some_and(|p| p.conflict.is_none() && !p.changed);
+    let antigravity_ok = antigravity_parts(c.port, &token)
+        .ok()
+        .and_then(|(p, _, cmd, _)| antigravity_cli::read(&p).ok().and_then(|v| v.pointer("/statusLine/command").and_then(|x| x.as_str()).map(|x| x == cmd)))
+        .unwrap_or(false);
     let grok_ok = grok_desktop::present()
         || grok_daemon_log::present()
         || grok_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| grok_settings::points_here(&t, c.port, &token));
@@ -1047,6 +1226,10 @@ fn tool_status(state: State<AppState>) -> CmdResult<Value> {
         entry("grok_build", grok_ok, &[grok_daemon_log::SOURCE, grok_desktop::SOURCE, "grok_build_otel"]),
         entry("claude_code", claude_ok, &["claude_code_otel"]),
         entry("codex", codex_ok, &[codex_logs::SOURCE, "codex_otel"]),
+        entry("gemini_cli", gemini_ok, &["gemini_cli_otel"]),
+        entry("antigravity_cli", antigravity_ok, &[antigravity_cli::SOURCE]),
+        // installed but never measurable: no local record, no telemetry (see gemini_desktop.rs)
+        json!({"tool": "gemini_app", "state": if gemini_desktop::present() { "unsupported" } else { "not_connected" }, "observations": 0, "last_at": null}),
         entry("gateway", state.gateway.lock().map_err(err)?.running, &["gateway"]),
         entry("browser", browser_ext::installed(), &["chrome_ext", "chrome_ext_message"]),
     ]))
@@ -1062,12 +1245,18 @@ fn provider_diagnostics(state: State<AppState>) -> CmdResult<Value> {
     let ext = browser_ext::installed();
     let c = state.collector.lock().map_err(err)?.clone();
     let token = state.collector_token.lock().map_err(err)?.clone();
+    let gemini_cfg = gemini_settings::default_settings_path()
+        .and_then(|p| gemini_settings::read(&p).ok())
+        .filter(|v| !v.is_null())
+        .and_then(|v| gemini_settings::plan(&v, c.port, &token, false).ok())
+        .is_some_and(|p| p.conflict.is_none() && !p.changed);
     let grok_cli_cfg = grok_settings::default_config_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| grok_settings::points_here(&t, c.port, &token));
     let web = |prov: &str| json!({ "extension_installed": ext, "pages": get(prov, "chrome_ext"), "messages": get(prov, "chrome_ext_message") });
     Ok(json!({
         "collector_running": c.running,
         "anthropic": { "web": web("anthropic"), "otel": get("anthropic", "claude_code_otel") },
         "openai": { "web": web("openai"), "codex_files": get("openai", codex_logs::SOURCE), "otel": get("openai", "codex_otel") },
+        "google": { "web": web("google"), "desktop_app_present": gemini_desktop::present(), "cli_configured": gemini_cfg, "otel": get("google", "gemini_cli_otel") },
         "xai": { "web": web("xai"), "desktop_present": grok_desktop::present() || grok_daemon_log::present(), "desktop": get("xai", grok_desktop::SOURCE), "desktop_log": get("xai", grok_daemon_log::SOURCE), "cli_configured": grok_cli_cfg, "otel": get("xai", "grok_build_otel") },
     }))
 }
@@ -1190,6 +1379,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     // Start with Windows (current user's Run key; no admin rights, no service).
+    builder = builder.plugin(tauri_plugin_notification::init());
     builder = builder.plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![AUTOSTART_ARG])));
     builder
         .setup(|app| {
@@ -1230,6 +1420,20 @@ pub fn run() {
                         std::thread::sleep(std::time::Duration::from_secs(600));
                     }
                 })?;
+            }
+
+            // Antigravity's own quota (only when switched on): every 5 minutes
+            {
+                let h = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(40)).await;
+                    loop {
+                        if antigravity_local_on(&h.state::<AppState>()) {
+                            antigravity_local_run(&h).await;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+                    }
+                });
             }
 
             // collector
@@ -1292,6 +1496,7 @@ pub fn run() {
 
             // the collector state lock is released here: bring our Claude Code hooks up to date
             refresh_claude_settings(&handle.state::<AppState>());
+            refresh_antigravity_script(&handle.state::<AppState>());
 
             // supervise managed processes: mark exits as completed/failed
             let h3 = handle.clone();
@@ -1383,6 +1588,13 @@ pub fn run() {
             codex_telemetry_apply,
             gemini_telemetry_plan,
             gemini_telemetry_apply,
+            antigravity_plan,
+            set_plan_extra,
+            antigravity_local_state,
+            set_antigravity_local,
+            antigravity_local_refresh,
+            notify_user,
+            antigravity_apply,
             grok_telemetry_plan,
             grok_telemetry_apply,
             tool_status,
@@ -1391,6 +1603,14 @@ pub fn run() {
             set_claude_usage_auto,
             probe_environment,
             provider_diagnostics,
+            session_cmds::session_controls,
+            session_cmds::session_control,
+            session_cmds::session_handoff,
+            biz_cmds::conv_timers,
+            biz_cmds::conv_timer_action,
+            biz_cmds::set_conv_timer_settings,
+            biz_cmds::open_timers_window,
+            biz_cmds::hide_timers_window,
             biz_cmds::subscriptions_overview,
             biz_cmds::add_subscription,
             biz_cmds::update_subscription,
@@ -1399,6 +1619,9 @@ pub fn run() {
             biz_cmds::set_subscription_power,
             biz_cmds::list_conversations,
             biz_cmds::rename_conversation,
+            biz_cmds::rename_session,
+            biz_cmds::set_project_alias,
+            biz_cmds::link_conversation,
             biz_cmds::assign_conversation,
             biz_cmds::open_safe_url,
             biz_cmds::get_titles_from_content,

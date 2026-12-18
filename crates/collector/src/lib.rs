@@ -6,11 +6,13 @@
 //! * Bounded queue to a single writer thread: when full we answer 503 so OTLP exporters retry
 //!   (backpressure) instead of growing memory without bound.
 
+pub mod antigravity_cli;
 pub mod claude_settings;
 pub mod claude_transcripts;
 pub mod codex_catalog;
 pub mod codex_logs;
 pub mod codex_settings;
+pub mod gemini_desktop;
 pub mod gemini_settings;
 pub mod grok_daemon_log;
 pub mod grok_desktop;
@@ -51,11 +53,22 @@ pub enum WriterMsg {
     Status(Box<geeknet_core::plan::StatusReport>),
     /// Plan windows of another provider's tool, read from that tool's own local files.
     ProviderStatus { report: Box<geeknet_core::plan::StatusReport>, provider: &'static str, source: &'static str },
+    /// Antigravity CLI status line: quota buckets, conversation name and running token totals.
+    Antigravity { report: Box<antigravity_cli::AgReport>, machine: String },
     /// From Claude Code telemetry: sign-in e-mail / organization of an account uuid.
     AccountLabel { account_id: String, email: Option<String>, organization_id: Option<String> },
     /// Claude Code gate hook: is this session's subscription switched OFF? Answered in queue order,
     /// so telemetry that arrived earlier is already stored when the question is answered.
-    Gate { session_id: String, first_prompt: Option<String>, reply: SyncSender<Option<String>> },
+    Gate { session_id: String, event: String, first_prompt: Option<String>, reply: SyncSender<Option<GateVerdict>> },
+}
+
+/// Why the gate hook blocks a Claude Code session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GateVerdict {
+    /// The session's subscription is switched OFF (subscription id).
+    SubscriptionOff(String),
+    /// The user stopped, paused or handed off this conversation in the app.
+    Session(geeknet_core::session_ctl::SessionCtl),
 }
 
 /// Setting key: keep conversation names reported by Claude Code (default on; "0" turns it off).
@@ -265,23 +278,35 @@ async fn claude_gate(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> R
     let first_prompt = (event == "UserPromptSubmit")
         .then(|| v.get("prompt").and_then(|x| x.as_str()).map(|p| p.chars().take(400).collect::<String>()))
         .flatten();
-    let (rtx, rrx) = sync_channel::<Option<String>>(1);
-    enqueue_msgs(&st, [WriterMsg::Gate { session_id: sid, first_prompt, reply: rtx }])?;
+    let (rtx, rrx) = sync_channel::<Option<GateVerdict>>(1);
+    enqueue_msgs(&st, [WriterMsg::Gate { session_id: sid, event: event.clone(), first_prompt, reply: rtx }])?;
     let blocked = tokio::task::spawn_blocking(move || rrx.recv_timeout(std::time::Duration::from_secs(3)).ok().flatten())
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(gate_answer(&event, blocked.is_some())))
+    Ok(Json(gate_answer(&event, blocked.as_ref())))
 }
 
-pub fn gate_answer(event: &str, blocked: bool) -> Value {
-    if !blocked {
-        return json!({});
-    }
-    let reason = "GeekNet_Cashier: this subscription is switched OFF. Turn it ON in the app to continue.";
-    match event {
+/// The hook's answer. A subscription OFF denies the step; a stop / pause / hand-off also ends the
+/// turn (`continue: false`, documented at code.claude.com/docs/en/hooks), so Claude stops spending
+/// tokens at that step instead of trying again.
+pub fn gate_answer(event: &str, verdict: Option<&GateVerdict>) -> Value {
+    use geeknet_core::session_ctl::SessionCtl;
+    let Some(v) = verdict else { return json!({}) };
+    let (reason, end_turn) = match v {
+        GateVerdict::SubscriptionOff(_) => ("GeekNet_Cashier: this subscription is switched OFF. Turn it ON in the app to continue.", false),
+        GateVerdict::Session(SessionCtl::Stop) => ("GeekNet_Cashier: stopped by the user from the app. Type a new prompt to go on.", true),
+        GateVerdict::Session(SessionCtl::Pause) => ("GeekNet_Cashier: this conversation is paused. Press Resume in the app to continue.", true),
+        GateVerdict::Session(SessionCtl::HandedOff) => ("GeekNet_Cashier: this conversation was handed off to a new session. Continue in the new session.", true),
+    };
+    let mut out = match event {
         "PreToolUse" => json!({ "hookSpecificOutput": { "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason } }),
         _ => json!({ "decision": "block", "reason": reason }),
+    };
+    if end_turn && event == "PreToolUse" {
+        out["continue"] = json!(false);
+        out["stopReason"] = json!(reason);
     }
+    out
 }
 
 /// Claude Code status line command (our small script posts its stdin JSON here). Only the plan
@@ -293,6 +318,16 @@ async fn claude_statusline(State(st): State<AppState>, h: HeaderMap, body: Bytes
     let r = geeknet_core::plan::parse_statusline(&v, true).ok_or(StatusCode::BAD_REQUEST)?;
     let text = geeknet_core::plan::status_line_text(&r);
     enqueue_msgs(&st, [WriterMsg::Status(Box::new(r))])?;
+    Ok(text)
+}
+
+/// Antigravity CLI status line (same relay script as Claude Code, its own route).
+async fn antigravity_statusline(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<String, StatusCode> {
+    authorized(&st, &h)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let r = antigravity_cli::parse(&v, true, chrono::Utc::now()).ok_or(StatusCode::BAD_REQUEST)?;
+    let text = geeknet_core::plan::status_line_text(&r.status);
+    enqueue_msgs(&st, [WriterMsg::Antigravity { report: Box::new(r), machine: st.machine.to_string() }])?;
     Ok(text)
 }
 
@@ -326,12 +361,52 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .route("/hooks/claude", post(claude_hook))
         .route("/hooks/claude/statusline", post(claude_statusline))
         .route("/hooks/claude/gate", post(claude_gate))
+        .route("/hooks/antigravity/statusline", post(antigravity_statusline))
         .route("/health", get(health))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(st)
 }
 
+/// A live signal of a conversation for its automatic hour-bank timer (see `geeknet_core::convtimer`).
+/// A new timer wakes the UI so the pop-up appears at once. Errors never stop ingest.
+fn conv_timer_touch(store: &Store, provider: Option<&str>, session_id: &str, tool: Option<&str>, at: Option<&str>, on_ingest: &Option<Box<dyn Fn() + Send>>) {
+    match store.touch_conv_timer(provider, session_id, tool, at) {
+        Ok(Some(_)) => {
+            if let Some(cb) = on_ingest {
+                cb();
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!("conversation timer failed: {}", geeknet_core::redact::redact(&e.to_string())),
+    }
+}
+
 /// Spawn the writer thread that owns the SQLite connection.
+/// Store one Antigravity status line report: account label, quota windows, and the tokens added
+/// since the last report of the same conversation (running totals kept in settings).
+pub fn record_antigravity(store: &mut Store, r: &antigravity_cli::AgReport, machine: &str) -> geeknet_core::store::Result<bool> {
+    let mut changed = false;
+    if let Some(e) = &r.email {
+        changed |= store.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
+        store.set_session_email(&r.status.session_id, e)?;
+    }
+    changed |= store.record_status(&r.status, antigravity_cli::PROVIDER, antigravity_cli::SOURCE)?;
+    if let Some((i, o)) = r.totals {
+        let key = format!("antigravity_totals:{}", r.status.session_id);
+        let prev = store.get_setting(&key)?.and_then(|v| {
+            let (a, b) = v.split_once(',')?;
+            Some((a.parse().ok()?, b.parse().ok()?))
+        });
+        if let Some(obs) = antigravity_cli::delta_observation(r, prev, machine, chrono::Utc::now()) {
+            if matches!(store.ingest(&obs)?, geeknet_core::store::IngestOutcome::New(_) | geeknet_core::store::IngestOutcome::Merged(_)) {
+                changed = true;
+            }
+        }
+        store.set_setting(&key, &format!("{i},{o}"))?;
+    }
+    Ok(changed)
+}
+
 pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn() + Send>>) -> SyncSender<WriterMsg> {
     let (tx, rx) = sync_channel::<WriterMsg>(QUEUE_CAPACITY);
     std::thread::Builder::new()
@@ -381,6 +456,24 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         }
                         continue;
                     }
+                    WriterMsg::Antigravity { mut report, machine } => {
+                        if store.get_setting(SETTING_SESSION_NAMES).ok().flatten().as_deref() == Some("0") {
+                            report.status.session_name = None;
+                        }
+                        match record_antigravity(&mut store, &report, &machine) {
+                            Ok(true) => {
+                                if let Some(cb) = &on_ingest {
+                                    cb();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("antigravity status failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
+                        continue;
+                    }
                     WriterMsg::AccountLabel { account_id, email, organization_id } => {
                         match store.set_account_label(&account_id, email.as_deref(), organization_id.as_deref()) {
                             Ok(true) => {
@@ -396,13 +489,19 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         }
                         continue;
                     }
-                    WriterMsg::Gate { session_id, first_prompt, reply } => {
-                        let blocked = store.claude_session_gate(&session_id).ok().flatten();
+                    WriterMsg::Gate { session_id, event, first_prompt, reply } => {
+                        let blocked = match store.session_gate(&session_id, &event).ok().flatten() {
+                            Some(c) => Some(GateVerdict::Session(c)),
+                            None => store.claude_session_gate(&session_id).ok().flatten().map(GateVerdict::SubscriptionOff),
+                        };
+                        if blocked.is_none() {
+                            conv_timer_touch(&store, Some("anthropic"), &session_id, Some("Claude Code"), None, &on_ingest);
+                        }
                         if let Some(p) = first_prompt.filter(|_| blocked.is_none()) {
                             let _ = store.ensure_conversation("anthropic", &session_id, "Claude Code");
                             let _ = store.set_conversation_first_message("anthropic", &session_id, &p);
                         }
-                        if let Some(sub) = &blocked {
+                        if let Some(GateVerdict::SubscriptionOff(sub)) = &blocked {
                             let _ = store.record_power_result(sub, "claude_code_hooks", &session_id, "blocked_new", None);
                         }
                         let _ = reply.try_send(blocked);
@@ -426,7 +525,11 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         continue;
                     }
                     WriterMsg::SessionProject { session_id, project } => {
-                        match store.set_session_project(&session_id, &project, "claude_hook") {
+                        let r = store.set_session_project(&session_id, &project, "claude_hook");
+                        // SessionStart: the conversation's timer starts now (after the folder is known,
+                        // so an approved folder mapping can pre-assign the project)
+                        conv_timer_touch(&store, Some("anthropic"), &session_id, Some("Claude Code"), None, &on_ingest);
+                        match r {
                             Ok(n) => {
                                 stats.sessions_mapped.fetch_add(1, Ordering::Relaxed);
                                 if n > 0 {
@@ -448,8 +551,14 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                     stats.duplicates.fetch_add(1, Ordering::Relaxed);
                     continue;
                 }
+                if !o.demo {
+                    if let Some(sid) = o.session_id.as_deref() {
+                        let at = o.event_time.as_deref().or(o.started_at.as_deref());
+                        conv_timer_touch(&store, o.provider.as_deref(), sid, o.agent.as_deref(), at, &on_ingest);
+                    }
+                }
                 match store.ingest(&o) {
-                    Ok(geeknet_core::store::IngestOutcome::Duplicate | geeknet_core::store::IngestOutcome::Ignored) => {
+                    Ok(geeknet_core::store::IngestOutcome::Duplicate) => {
                         stats.duplicates.fetch_add(1, Ordering::Relaxed);
                     }
                     Ok(_) => {
