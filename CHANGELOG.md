@@ -12,7 +12,10 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   chats are counted with real tokens and named from `session_index.jsonl`; shown as "ChatGPT (אפליקציה)". Its per-chat
   scratch folder (`Documents\Codex\<date>\<slug>`) is not taken as a project. Format checked on the owner's PC 2026-12-18.
 - Home activity rows show the source (e.g. "Codex (app)", "chatgpt.com (Chrome)") beside the account.
-- Not possible: the ChatGPT desktop app's "Chat" mode (not Work) keeps no readable local record; Visual Studio (not VS Code) has no
+- ChatGPT desktop app, "Chat" mode: no session file, but the app lists each chat in `~/.codex/sqlite/codex.db`
+  (`local_thread_catalog`, read-only). Each exchange counts as one request with its name; model and tokens stay unknown.
+  Undocumented table, seen on the owner's PC 2026-12-18.
+- Not possible: tokens or model of ChatGPT "Chat" mode (no local record); Visual Studio (not VS Code) has no
   Codex integration that writes session files.
 
 ## [Unreleased] - 2026-12-17 — weekly history, start with Windows, second Claude account, mini panel

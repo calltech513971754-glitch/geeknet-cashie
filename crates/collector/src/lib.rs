@@ -8,6 +8,7 @@
 
 pub mod claude_settings;
 pub mod claude_transcripts;
+pub mod codex_catalog;
 pub mod codex_logs;
 pub mod codex_settings;
 pub mod gemini_settings;
