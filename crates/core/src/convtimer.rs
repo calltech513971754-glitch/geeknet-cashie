@@ -94,7 +94,7 @@ impl Store {
         let last: Option<(i64, String, String, Option<i64>, Option<i64>, Option<String>)> = self
             .conn
             .query_row(
-                "SELECT id, state, last_activity_at, project_id, work_item_id, end_reason FROM conversation_timers WHERE provider=?1 AND session_id=?2 ORDER BY id DESC LIMIT 1",
+                "SELECT id, state, MAX(COALESCE(ended_at, last_activity_at), last_activity_at), project_id, work_item_id, end_reason FROM conversation_timers WHERE provider=?1 AND session_id=?2 ORDER BY id DESC LIMIT 1",
                 params![provider, sid],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
             )
@@ -108,6 +108,14 @@ impl Store {
             }
             // activity that belongs to a segment that already ended is not a new start
             if parse(last_at).is_some_and(|l| at_t <= l) {
+                return Ok(None);
+            }
+            // the owner said "not billable" while the conversation was still going: its further
+            // activity (until it goes idle) belongs to that answer, not to a new timer and pop-up
+            let idle = Duration::minutes(self.conv_timer_idle_min()?);
+            let recent = parse(last_at).is_some_and(|l| at_t - l < idle);
+            if state == "dismissed" && last.as_ref().and_then(|l| l.5.as_deref()) == Some("dismissed") && recent {
+                self.conn.execute("UPDATE conversation_timers SET last_activity_at=?2 WHERE id=?1", params![id, at_s])?;
                 return Ok(None);
             }
         }
@@ -124,11 +132,15 @@ impl Store {
         };
         // an anonymous conversation stays anonymous (and quiet) in its next segments
         let anon = project_id.is_none() && last.as_ref().is_some_and(|l| l.5.as_deref() == Some(ANON));
+        let idle_d = Duration::minutes(self.conv_timer_idle_min()?);
+        // stopped by hand but still working on the same project: carry on measuring without asking again
+        let resumed_assigned = project_id.is_some()
+            && last.as_ref().is_some_and(|l| l.5.as_deref() == Some("manual") && parse(&l.2).is_some_and(|e| at_t - e < idle_d));
         let tool = tool.map(str::trim).filter(|t| !t.is_empty()).map(|t| t.chars().take(60).collect::<String>());
         self.conn.execute(
             "INSERT INTO conversation_timers(provider,session_id,tool,started_at,last_activity_at,state,project_id,work_item_id,end_reason,notified_start,notified_end,created_at)
              VALUES(?1,?2,?3,?4,?4,'running',?5,?6,?7,?8,?8,?9)",
-            params![provider, sid, tool, at_s, project_id, work_item_id, anon.then_some(ANON), anon as i64, now()],
+            params![provider, sid, tool, at_s, project_id, work_item_id, anon.then_some(ANON), (anon || resumed_assigned) as i64, now()],
         )?;
         Ok(Some(self.conn.last_insert_rowid()))
     }
@@ -434,6 +446,30 @@ mod tests {
         let t = s.assign_conv_timer(id2, p, None, "owner").unwrap();
         assert_eq!((t.end_reason, t.project_id), (None, Some(p)));
         assert!(s.list_time_entries(None, None, None, None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn not_billable_while_running_does_not_pop_up_again() {
+        let (mut s, p) = store_with_project();
+        let id = s.touch_conv_timer(Some("anthropic"), "s1", None, None).unwrap().unwrap();
+        s.take_conv_timer_news().unwrap();
+        s.dismiss_conv_timer(id, "owner").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        // the agent keeps working: no new timer, no pop-up
+        assert_eq!(s.touch_conv_timer(Some("anthropic"), "s1", None, None).unwrap(), None);
+        assert!(s.take_conv_timer_news().unwrap().started.is_empty());
+        // much later the conversation comes back: that is new work, asked again
+        s.conn.execute("UPDATE conversation_timers SET ended_at=?2, last_activity_at=?2 WHERE id=?1", params![id, ago(40)]).unwrap();
+        assert!(s.touch_conv_timer(Some("anthropic"), "s1", None, None).unwrap().is_some());
+        // stopped by hand on a project, then more activity: measured on, quietly
+        let id2 = s.list_conv_timers(1).unwrap()[0].id;
+        s.assign_conv_timer(id2, p, None, "owner").unwrap();
+        s.stop_conv_timer(id2, "owner").unwrap();
+        s.take_conv_timer_news().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let id3 = s.touch_conv_timer(Some("anthropic"), "s1", None, None).unwrap().unwrap();
+        assert_eq!(s.get_conv_timer(id3).unwrap().unwrap().project_id, Some(p));
+        assert!(s.take_conv_timer_news().unwrap().started.is_empty());
     }
 
     #[test]
