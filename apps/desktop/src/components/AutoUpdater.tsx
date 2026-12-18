@@ -1,4 +1,4 @@
-// Automatic updates: check on start and every hour (owner's request, 2026-12-12); when a signed update exists and no managed
+// Automatic updates: check on start and every 30 minutes (owner's request 2026-12-12, every 30 min since 2026-12-18); when a signed update exists and no managed
 // agent is running, install it over the existing app (data, accounts and keys are kept).
 import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -8,7 +8,7 @@ import type { AppInfo } from "../types";
 export const autoUpdateOn = () => localStorage.getItem("autoUpdate") !== "off";
 export const setAutoUpdate = (on: boolean) => localStorage.setItem("autoUpdate", on ? "on" : "off");
 
-export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 3600_000 }: { info: AppInfo | null; firstDelayMs?: number; everyMs?: number }) {
+export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 1800_000 }: { info: AppInfo | null; firstDelayMs?: number; everyMs?: number }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [phase, setPhase] = useState<"idle" | "checking" | "installing">("idle");
   const [lastCheck, setLastCheck] = useState<{ at: number; ok: boolean; next: number } | null>(null);
@@ -47,7 +47,7 @@ export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 3600_000 }:
     <>
       {configured && autoUpdateOn() && (
         <div className={`update-chip ${phase !== "idle" ? "busy" : ""}`} role="status" aria-live="polite" data-testid="update-chip"
-          title="האפליקציה בודקת עדכונים בכל שעה ומתקינה אותם לבד כשאין סוכן מנוהל פעיל">
+          title="האפליקציה בודקת עדכונים כל חצי שעה ומתקינה אותם לבד כשאין סוכן מנוהל פעיל">
           <RefreshCw size={13} className={phase !== "idle" ? "spin" : ""} />
           {phase === "checking" ? "בודק עדכונים…" : phase === "installing" ? "מתקין עדכון…"
             : lastCheck ? `${lastCheck.ok ? "נבדק" : "הבדיקה נכשלה"} ב־${hm(lastCheck.at)} · הבאה ב־${hm(lastCheck.next)}` : "בדיקת עדכונים בעוד רגע"}

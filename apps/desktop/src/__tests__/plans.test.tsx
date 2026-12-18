@@ -90,7 +90,7 @@ describe("weekly percent per model", () => {
 });
 
 describe("auto-update indicator", () => {
-  it("checks hourly and shows checking, then last/next check time", async () => {
+  it("checks every 30 minutes and shows checking, then last/next check time", async () => {
     const { AutoUpdater } = await import("../components/AutoUpdater");
     const { act } = await import("@testing-library/react");
     vi.useFakeTimers();
@@ -103,7 +103,7 @@ describe("auto-update indicator", () => {
     expect(screen.getByTestId("update-chip").textContent).toContain("בודק עדכונים");
     await act(async () => { resolve({ configured: true, available: false }); });
     expect(screen.getByTestId("update-chip").textContent).toMatch(/נבדק ב.* · הבאה ב/);
-    await act(async () => { vi.advanceTimersByTime(3600_000); });
+    await act(async () => { vi.advanceTimersByTime(1800_000); });
     expect(spy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
