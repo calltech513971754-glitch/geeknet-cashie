@@ -519,6 +519,29 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (number, version, kind)
     );
     "#,
+    // v8: one automatic timer per AI conversation (starts on the first live signal, ends after
+    // idle time or by hand); assigning a project turns the measured time into a draft time entry.
+    r#"
+    CREATE TABLE conversation_timers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL DEFAULT '',
+        session_id TEXT NOT NULL,
+        tool TEXT,
+        started_at TEXT NOT NULL,
+        last_activity_at TEXT NOT NULL,
+        ended_at TEXT,
+        state TEXT NOT NULL CHECK (state IN ('running','ended','recorded','dismissed')),
+        end_reason TEXT,
+        project_id INTEGER REFERENCES biz_projects(id),
+        work_item_id INTEGER REFERENCES work_items(id),
+        time_entry_id INTEGER REFERENCES time_entries(id),
+        notified_start INTEGER NOT NULL DEFAULT 0,
+        notified_end INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX conversation_timers_session ON conversation_timers(provider, session_id, id);
+    CREATE INDEX conversation_timers_state ON conversation_timers(state);
+    "#,
 ];
 
 pub struct Store {

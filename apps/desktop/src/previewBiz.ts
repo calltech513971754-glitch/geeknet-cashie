@@ -1,10 +1,14 @@
 // Browser-preview answers for the business commands. Everything here is DEMO data (labelled in the UI).
-import type { BizOverview, Conversation, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
+import type { BizOverview, Conversation, ConvTimer, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
 
 const now = Date.now();
 const iso = (minsAgo: number) => new Date(now - minsAgo * 60000).toISOString();
 const day = (n: number) => new Date(now - n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
 
+const convTimers: ConvTimer[] = [
+  { id: 2, provider: "anthropic", session_id: "demo-s2", tool: "Claude Code", title: "תיקון טופס יצירת קשר (הדגמה)", folder: "acme-site", started_at: iso(23), last_activity_at: iso(1), ended_at: null, state: "running", end_reason: null, project_id: null, project_name: null, client_id: null, client_name: null, work_item_id: null, time_entry_id: null, seconds: 23 * 60 },
+  { id: 1, provider: "openai", session_id: "demo-s1", tool: "Codex", title: null, folder: "billing", started_at: iso(95), last_activity_at: iso(40), ended_at: iso(40), state: "ended", end_reason: "idle", project_id: null, project_name: null, client_id: null, client_name: null, work_item_id: null, time_entry_id: null, seconds: 55 * 60 },
+];
 const power = (id: string, on: boolean) => ({
   subscription_id: id, power: on ? "on" : "off", changed_at: on ? null : iso(20), changed_by: on ? null : "owner", reason: on ? null : "כיבוי ידני",
   control: on ? "active" : "blocked_new", enforced_channels: ["managed_runs", "gateway", "claude_code_hooks"], monitor_only_channels: ["claude_web", "claude_desktop", "ide_extensions"],
@@ -83,6 +87,15 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
     case "list_work_items": return ok(items.filter((w) => args.projectId == null || w.item.project_id === args.projectId));
     case "work_item_history": return ok({ events: [{ at: iso(3000), actor: "owner", event: "status", from_status: "in_progress", to_status: "done", note: null, evidence: null }], decisions: [] });
     case "list_time_entries": return ok(entries);
+    case "conv_timers": return ok({ items: convTimers, enabled: true, popup: true, idle_min: 15 });
+    case "conv_timer_action": {
+      const t = convTimers.find((x) => x.id === args.id);
+      if (t && args.action === "assign") { const p = overview.projects.find((x) => x.id === args.projectId); Object.assign(t, { project_id: p?.id ?? null, project_name: p?.name ?? null, client_id: p?.client_id ?? null, client_name: p?.client_name ?? null }); if (t.state === "ended") t.state = "recorded"; }
+      if (t && args.action === "stop") Object.assign(t, { state: t.project_id ? "recorded" : "ended", ended_at: new Date().toISOString(), seconds: Math.round((Date.now() - Date.parse(t.started_at)) / 1000) });
+      if (t && args.action === "dismiss") t.state = "dismissed";
+      return ok();
+    }
+    case "set_conv_timer_settings": case "open_timers_window": case "hide_timers_window": return ok();
     case "bank_ledger": return ok({ ledger: [{ id: 1, kind: "purchase", minutes: 600, time_entry_id: null, at: iso(20000), actor: "owner", note: "רכישה (הדגמה)" }], balance: overview.balances[1] });
     case "project_timeline": return ok({ days: [{ day: day(3), events: [{ code: "W-0002", title: "טופס", event: "status", from: "ready", to: "in_progress", actor: "owner", note: null }], notes: [{ kind: "note", text: "הלקוח אישר עיצוב (הדגמה)", actor: "owner" }], usage: point(3) }, { day: day(1), usage: point(1) }], progress: overview.progress[1] });
     case "daily_series": {

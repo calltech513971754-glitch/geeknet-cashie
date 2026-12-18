@@ -7,6 +7,7 @@ import {
   type Balance, type BizOverview, type BizProject, type ReportRequest, type ReportRow, type TimeEntry, type WorkRow,
 } from "../bizApi";
 import { Card, Empty, More, Pager, SubTabs, usePaged } from "../components/common";
+import { ConversationTimers } from "../components/ConversationTimers";
 
 type Tab = "clients" | "items" | "time" | "timeline" | "reports";
 const tabs: [Tab, string][] = [["clients", "לקוחות ופרויקטים"], ["items", "משימות"], ["time", "שעות ובנק שעות"], ["timeline", "ציר זמן יומי"], ["reports", "דוחות ללקוח"]];
@@ -262,6 +263,9 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
   const toMin = (s: string) => { const m = /^(\d+)(?::(\d{1,2}))?$/.exec(s.trim()); return m ? Number(m[1]) * (m[2] != null ? 60 : 1) + Number(m[2] ?? 0) : NaN; };
   return (
     <>
+      <Card title="טיימרים לשיחות AI" extra={<More iconOnly title="איך זה עובד"><p>כל שיחה חדשה עם AI (Claude Code, Codex, Grok ועוד) מקבלת טיימר משלה ברגע שהאפליקציה רואה אותה, וקופץ חלון קטן. כמה שיחות במקביל נמדדות כל אחת בנפרד.</p><p>אפשר לשייך לקוח ופרויקט מיד או אחרי שהשיחה הסתיימה. שיחה מסתיימת לבד אחרי זמן בלי פעילות (ברירת מחדל 15 דקות), והזמן הנמדד הוא מההתחלה עד הפעילות האחרונה. אחרי סיום ושיוך נוצרת רשומת זמן כטיוטה שממתינה לאישור, ורק אחרי אישור היא יורדת מהבנק.</p></More>}>
+        <ConversationTimers />
+      </Card>
       <div className="split">
         <Card title="דיווח שעות" extra={<More iconOnly title="איך שעות יורדות מהבנק"><p>שעה יורדת מבנק השעות רק כשרשומת הזמן מאושרת, ופעם אחת בלבד. אם אין מספיק יתרה, היתרה יורדת והשאר נרשם כחריגה. חריגה לא מחויבת ולא נמחלת אוטומטית: מחליטים עליה במשימה.</p><p>תיקון של רשומה מאושרת לא מוחק אותה: נוצרת רשומה חדשה ותנועת התאמה בבנק, עם סיבה ושם המאשר.</p><p>זמן AI (זמן הריצה של סוכנים) מוצג בנפרד ואינו נחשב שעות עבודה ואינו יורד מהבנק.</p></More>}>
           <div className="mini-form">

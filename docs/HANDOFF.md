@@ -1,3 +1,14 @@
+# Handoff — 2026-12-17 (automatic conversation timers, schema v8)
+
+Hour bank: every AI conversation gets its own timer the moment the app first sees it live (`crates/core/src/convtimer.rs`,
+table `conversation_timers`, migration v8). Signals: Claude Code SessionStart hook and prompt/tool gate hook, and any live
+observation with a session id (`collector/src/lib.rs::conv_timer_touch`); replayed activity older than 10 min starts nothing.
+The background loop (`biz_cmds.rs::spawn_background`) ends idle timers (setting `conv_timer_idle_min`, default 15) and opens
+the always-on-top pop-up `#timers` (`lib.rs::show_timers`, does not take focus) for new timers and ended unassigned ones.
+Assigning a project (pop-up or Clients → שעות ובנק שעות) works while running or after the end; ended + assigned → one
+draft time entry (approval → bank as before). "לא לחיוב" closes without an entry; <30 s unassigned timers are dropped.
+Open: not yet run on the owner's PC (pop-up position/focus on Windows, real Claude Code/Codex/Grok sessions in parallel).
+
 # Handoff — 2026-12-17 (v0.1.23, Grok Build tokens)
 
 Grok Build desktop app is counted with real tokens, model, chat name and cost: `crates/collector/src/grok_daemon_log.rs`

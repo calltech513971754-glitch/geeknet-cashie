@@ -417,3 +417,14 @@ dl.kv dd { margin: 0; }
 .plan-ext-list .btn { height: 22px; padding: 0 8px; font-size: 11px; }
 [data-theme="dark"] .plan-account.missing { background: #211d3d; }
 [data-theme="dark"] .plan-live { color: #4ade80; }
+
+/* automatic conversation timers (hour bank + pop-up) */
+.ct { display: flex; flex-direction: column; gap: 8px; }
+.ct-row { border: 1px solid #ece9f7; border-radius: 12px; padding: 8px 10px; background: rgba(255,255,255,.7); }
+.ct-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ct-clock { font-variant-numeric: tabular-nums; font-size: 1.05em; }
+.ct-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-actions { margin-top: 6px; }
+.ct-actions select { min-width: 0; flex: 1; }
+.ct-done { display: flex; flex-direction: column; gap: 6px; opacity: .8; }
+.ct-cfg { border-top: 1px solid #ece9f7; padding-top: 8px; }

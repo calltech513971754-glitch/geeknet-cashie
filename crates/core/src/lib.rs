@@ -2,6 +2,7 @@
 pub mod anomaly;
 pub mod biz;
 pub mod brand;
+pub mod convtimer;
 pub mod export;
 pub mod fx;
 pub mod guard;

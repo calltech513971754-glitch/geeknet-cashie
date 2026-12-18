@@ -103,6 +103,11 @@ async fn claude_session_start_hook_sets_project_from_repo_folder() {
     let rows = s.list_requests(&Filter::default()).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].project.as_deref(), Some("my-repo"));
+    // the session start hook starts the conversation's hour-bank timer right away (the old sample
+    // telemetry before it is a replay and starts nothing)
+    let timers = s.list_conv_timers(10).unwrap();
+    assert_eq!(timers.len(), 1);
+    assert_eq!((timers[0].session_id.as_str(), timers[0].state.as_str(), timers[0].folder.as_deref()), ("s-42", "running", Some("my-repo")));
 }
 
 #[test]

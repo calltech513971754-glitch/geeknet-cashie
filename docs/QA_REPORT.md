@@ -278,3 +278,19 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
   dialog: price 20 + extension 80 → "$100 החודש"; deleting both cleared the card (test values removed). Settings: Gemini CLI and
   Gemini · Antigravity CLI cards present ("not found on this PC"). Gemini tab back. Not run: reset toast (no ≥20% window resets
   soon; weekly 25% resets Sat 19.12 12:00, toast expected 11:30), Antigravity CLI with real data (not installed here).
+
+# QA — automatic conversation timers (PR 19, 2026-12-18)
+
+## Round A — automated (Linux container)
+- `cargo test --workspace --release` pass (6 `convtimer` tests + SessionStart hook → running timer in the collector server test),
+  `cargo clippy -D warnings` clean, `npx tsc` + `npx vitest run` 47 passed. CI on the PR: Windows/Ubuntu tests and the Windows installer smoke start pass.
+
+## Round B — owner's real data (copy), before release
+- RC on the owner's PC (read-only): app 0.1.30 running, collector listening on 127.0.0.1:47821, Claude Code hooks SessionStart / UserPromptSubmit /
+  PreToolUse point at the collector. DB + WAL copied to Documents\GeekNet_Cashier\qa-pr19.
+- On the copy: migration v7 → v8 with a pre-migration backup; 16 conversations still listed; 3 parallel timers (Claude Code, Codex, Grok) started at once
+  and reported once to the pop-up; assign while running → stop → draft time entry (no project existed in the real data, so that step was checked by the
+  unit tests); dismiss → no entry. Finding: the owner has no clients/projects yet → pop-up now says how to add them (fixed in 9420a93).
+
+## Round C — after release on the owner's PC
+- Not run yet.
