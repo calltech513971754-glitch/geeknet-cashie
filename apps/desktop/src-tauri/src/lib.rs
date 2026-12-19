@@ -8,6 +8,7 @@ mod browser_ext;
 pub fn native_host_main(origin: &str) -> i32 {
     browser_ext::native_host_main(origin)
 }
+mod agy_usage;
 mod antigravity_local;
 mod claude_usage;
 mod demo;
@@ -1460,6 +1461,8 @@ pub fn run() {
                         codex_logs::spawn_scanner(h.tx.clone(), machine_name(), h.addr.port(), st.collector_token.lock().unwrap().clone());
                         // ChatGPT desktop app, Chat mode: conversation names and activity (tokens unknown)
                         geeknet_collector::codex_catalog::spawn_scanner(h.tx.clone(), machine_name());
+                        // Antigravity CLI: its own `agy usage --json` every 5 min (quota only, no turns)
+                        agy_usage::spawn(h.tx.clone(), machine_name());
                         browser_ext::refresh_if_installed();
                         browser_ext::write_collector_port(h.addr.port());
                         // Claude Code session files: conversation names + project folder, read-only

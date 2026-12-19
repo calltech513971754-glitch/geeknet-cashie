@@ -1,6 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-19 — Antigravity quota without an open CLI
+### Added
+- Gemini · Antigravity: every 5 minutes, when the Antigravity CLI is installed, the app runs its documented
+  `agy usage --json` (no model turn, no tokens) and stores the quota buckets (Gemini and Claude/GPT groups, 5 hours and
+  weekly, with reset times). The status line only fires inside an interactive `agy` session. Parser tested against the
+  real output of CLI 1.6.1.
+
 ## [Unreleased] - 2026-12-18 — updates every 30 minutes
 ### Changed
 - Automatic update check runs every 30 minutes instead of every hour (owner's request).

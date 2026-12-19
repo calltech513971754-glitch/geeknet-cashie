@@ -108,6 +108,27 @@ pub fn parse(v: &Value, keep_name: bool, now: DateTime<Utc>) -> Option<AgReport>
     })
 }
 
+/// Parse the documented `agy usage --json` output (checked on a real CLI 1.6.1, 2026-12-19):
+/// `command.data.groups[].buckets[]` with `id`, `remaining_fraction`, `reset_time`. The command uses no
+/// model turns. The buckets become the same quota windows the status line gives, under the account's
+/// quota session (no conversation, no tokens).
+pub fn parse_usage(v: &Value, now: DateTime<Utc>) -> Option<AgReport> {
+    let groups = v.pointer("/command/data/groups")?.as_array()?;
+    let mut quota = Map::new();
+    for g in groups {
+        for b in g.get("buckets").and_then(|b| b.as_array()).into_iter().flatten() {
+            let Some(id) = b.get("id").and_then(|i| i.as_str()) else { continue };
+            quota.insert(id.to_string(), json!({"remaining_fraction": b.get("remaining_fraction"), "reset_time": b.get("reset_time")}));
+        }
+    }
+    if quota.is_empty() {
+        return None;
+    }
+    let mut r = parse(&json!({ "quota": quota }), false, now)?;
+    r.status.client_version = Some("agy usage".into());
+    Some(r)
+}
+
 /// Local id of an Antigravity sign-in (no e-mail inside the id).
 pub fn account_id(email: &str) -> String {
     use sha2::{Digest, Sha256};
@@ -292,4 +313,20 @@ mod tests {
         assert_eq!(c.new_settings, mine);
         assert!(plan(&mine, "x geeknet-statusline", true).unwrap().changed);
     }
+    #[test]
+    fn agy_usage_json_becomes_quota_windows() {
+        let v: Value = serde_json::from_str(r#"{"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.9996845126152039,"reset_time":"2026-12-26T15:39:06Z"},
+                {"id":"gemini-5h","window":"5h","remaining_fraction":0.75,"reset_time":"2026-12-19T20:39:06Z"}]},
+            {"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","remaining_fraction":1},{"id":"3p-5h","remaining_fraction":1}]}]}}}"#).unwrap();
+        let r = parse_usage(&v, Utc::now()).unwrap();
+        assert_eq!(r.status.session_id, "antigravity:quota:default");
+        assert!(r.totals.is_none() && r.status.session_name.is_none());
+        let w: Vec<(&str, f64)> = r.status.windows.iter().map(|w| (w.window.as_str(), w.used_percentage)).collect();
+        assert_eq!(w, vec![("five_hour:3p-5h", 0.0), ("five_hour:gemini-5h", 25.0), ("seven_day:3p-weekly", 0.0), ("seven_day:gemini-weekly", 0.0)]);
+        assert!(r.status.windows[1].resets_at.as_deref().unwrap().starts_with("2026-12-19T20:39:06"));
+        assert!(parse_usage(&serde_json::json!({"status":"ERROR"}), Utc::now()).is_none());
+    }
+
 }
