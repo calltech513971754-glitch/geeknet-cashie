@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { accountTitle, fitAccounts, ModelUsageLine, PlanUsage, untilText, windowLabel } from "../components/PlanUsage";
+import { accountTitle, fitAccounts, ModelUsageLine, PlanUsage, tidyPlan, untilText, windowLabel } from "../components/PlanUsage";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(cleanup);
@@ -138,5 +138,31 @@ describe("per-model split inside a plan window", () => {
     expect(byModelText(w)).toBe("לפי מודל (ספירה כאן): claude-opus-x 80%, לא ידוע 20%");
     expect(byModelText({ ...w, by_model: [] })).toBeNull();
     expect(byModelText({ ...w, by_model: undefined })).toBeNull();
+  });
+});
+
+describe("Antigravity quota is readable", () => {
+  const w = (window: string, used: number, observed_at: string) => ({ window, used_percentage: used, remaining_percentage: 100 - used, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at, tokens_in_window: null, requests_in_window: null, requests_without_tokens: null });
+  const plan = base({ provider: "google", account_id: null, windows: [
+    w("five_hour:3p-5h", 0, "2026-12-20T06:26:00Z"), w("five_hour:gemini-5h", 2, "2026-12-20T06:26:00Z"), w("five_hour:gemini_5h", 9, "2026-12-19T15:39:58Z"),
+    w("seven_day:3p-weekly", 0, "2026-12-20T06:26:00Z"), w("seven_day:gemini-weekly", 1, "2026-12-20T06:26:00Z"),
+  ] });
+
+  it("names the model group instead of the bucket id", () => {
+    expect(windowLabel("five_hour:gemini-5h", true)).toBe("5 שעות · Gemini");
+    expect(windowLabel("seven_day:3p-weekly", true)).toBe("שבועי · Claude / GPT");
+    expect(windowLabel("five_hour:Gemini 5 hours", true)).toBe("5 שעות · Gemini");
+    expect(windowLabel("seven_day:gemini-pro-weekly", true)).toBe("שבועי · Gemini Pro");
+    expect(windowLabel("seven_day:gpt-55-mini", true)).toBe("שבועי · gpt-55-mini");
+    expect(accountTitle(plan)).toBe("Gemini · Antigravity");
+  });
+
+  it("one row per quota, newest reading, Gemini first; other providers stay as they are", () => {
+    expect(tidyPlan(plan).windows.map((x) => [x.window, x.used_percentage])).toEqual([["five_hour:gemini-5h", 2], ["seven_day:gemini-weekly", 1], ["five_hour:3p-5h", 0], ["seven_day:3p-weekly", 0]]);
+    const codex = base({ provider: "openai", windows: [w("codex_primary", 1, "a"), w("codex_secondary", 2, "a")] });
+    expect(tidyPlan(codex)).toBe(codex);
+    render(<PlanUsage provider="google" plans={[plan]} />);
+    expect(screen.queryByTestId("plan-five_hour:gemini_5h")).toBeNull();
+    expect(screen.getByTestId("plan-five_hour:gemini-5h").textContent).toContain("5 שעות · Gemini");
   });
 });
