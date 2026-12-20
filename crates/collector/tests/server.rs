@@ -47,7 +47,8 @@ async fn auth_origin_replay_and_ingest() {
     assert_eq!(post(&app, "/v1/logs", Some("secret-token"), None, sample()).await, StatusCode::OK);
     assert_eq!(post(&app, "/v1/logs", Some("secret-token"), None, "not json".into()).await, StatusCode::BAD_REQUEST);
 
-    for _ in 0..50 {
+    // the writer thread can be slow on a busy CI runner (Windows): wait up to 10 s
+    for _ in 0..500 {
         if stats.accepted.load(Ordering::Relaxed) + stats.duplicates.load(Ordering::Relaxed) >= 2 {
             break;
         }
