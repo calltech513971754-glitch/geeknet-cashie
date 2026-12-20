@@ -61,6 +61,11 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="hint" style={{ padding: 16, textAlign: "center" }}>{children}</div>;
 }
 
+/** Shown until the first answer arrives, so an empty table is never mistaken for "no data". */
+export function Loading() {
+  return <div className="hint" role="status" style={{ padding: 16, textAlign: "center" }}>טוען נתונים…</div>;
+}
+
 /** Long explanations open in a dialog, so every screen fits the minimum window (1024x680) without scrolling.
  *  Portal: .card has backdrop-filter, which would trap a fixed-position dialog inside the card. */
 export function More({ title, children, iconOnly = false, label, className = "" }: { title: string; children: ReactNode; iconOnly?: boolean; label?: ReactNode; className?: string }) {

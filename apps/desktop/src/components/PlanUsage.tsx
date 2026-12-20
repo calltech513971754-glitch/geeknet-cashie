@@ -3,7 +3,7 @@ import { api, inTauri, type ClaudeUsageState } from "../api";
 import { useEffect, useState } from "react";
 import { cleanName, tokens } from "../format";
 import type { PlanAccountUsage, PlanExtra, PlanWindow } from "../types";
-import { Card, Empty, More, Pager, ProviderGlyph, useSize } from "./common";
+import { Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "./common";
 
 const WINDOW_LABEL: Record<string, string> = {
   five_hour: "חלון 5 שעות",
@@ -26,6 +26,7 @@ const MISSING_WHY: Record<string, string> = {
 const MISSING = "missing";
 /** A card with requests but no quota read yet: what brings the percentage (Claude has its own text). */
 const NO_QUOTA: Record<string, string> = { xai: "פתח בדפדפן את דף Usage & Billing של Grok (התוסף קורא ממנו רק את האחוז ומועד האיפוס)." };
+const NO_QUOTA_SHORT: Record<string, string> = { xai: "פתח בדפדפן את Usage & Billing של Grok" };
 
 /** A quota read in the last 15 minutes counts as live. */
 export const LIVE_MS = 15 * 60_000;
@@ -263,13 +264,18 @@ function UsageAuto() {
 }
 
 /** Read time + live state, and this month's count / money. */
-function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSaved: () => void }) {
+function PlanFoot({ a, now, compact, onSaved }: { a: PlanAccountUsage; now: number; compact: boolean; onSaved: () => void }) {
   const r = readText(a, now);
-  const month = a.tokens_month != null ? `החודש: ${tokens(a.tokens_month)} טוקנים` : null;
+  const month = a.tokens_month != null ? `החודש: ${tokens(a.tokens_month)} טוקנים`
+    : compact && a.requests_7d ? `7 ימים: ${tokens(a.tokens_7d ?? 0)} טוקנים` : null;
+  const counted = [
+    a.tokens_month != null ? `מתחילת החודש: ${tokens(a.tokens_month)} טוקנים ב־${(a.requests_month ?? 0).toLocaleString("en-US")} בקשות` : null,
+    a.requests_7d ? `7 ימים אחרונים: ${tokens(a.tokens_7d ?? 0)} טוקנים ב־${a.requests_7d.toLocaleString("en-US")} בקשות` : null,
+  ].filter(Boolean).join(" · ");
   return (
     <div className="hint plan-foot" data-testid="plan-foot">
       {r && <span className={r.live ? "plan-live" : "plan-stale"} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{r.text}</span>}
-      {month && <span className="plan-month" title={`נספרו באפליקציה מתחילת החודש, ב־${(a.requests_month ?? 0).toLocaleString("en-US")} בקשות`}>{month}</span>}
+      {month && <span className="plan-month" title={`נספר באפליקציה הזאת. ${counted}`}>{month}</span>}
       {inTauri ? <PlanMoney a={a} onSaved={onSaved} /> : (() => { const c = monthCost(a.extra, new Date(now)); return c ? <span>{money(c.total, c.cur)} החודש</span> : null; })()}
     </div>
   );
@@ -280,7 +286,9 @@ const ACCOUNT_H = { roomy: 64, compact: 52 };
 const WINDOW_H = { roomy: 42, compact: 24 };
 const GAP = 8;
 const MISSING_H = { roomy: 106, compact: 84 };
-const accountHeight = (a: PlanAccountUsage, compact: boolean) => a.source === MISSING ? MISSING_H[compact ? "compact" : "roomy"] : (compact ? ACCOUNT_H.compact : ACCOUNT_H.roomy) + Math.max(1, a.windows.length) * (compact ? WINDOW_H.compact : WINDOW_H.roomy);
+const WEEK_H = 20; // the "7 days" line; in a compact card it moves into the foot
+const accountHeight = (a: PlanAccountUsage, compact: boolean) => a.source === MISSING ? MISSING_H[compact ? "compact" : "roomy"]
+  : (compact ? ACCOUNT_H.compact : ACCOUNT_H.roomy) + Math.max(1, a.windows.length) * (compact ? WINDOW_H.compact : WINDOW_H.roomy) + (!compact && a.requests_7d ? WEEK_H : 0);
 
 /** Split accounts into pages that fit a box, filling `cols` columns row by row. */
 export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: number } | null): { pages: PlanAccountUsage[][]; compact: boolean; cols: number } {
@@ -305,7 +313,7 @@ export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: numbe
   return fits ? { pages: roomy, compact: false, cols } : { pages: split(true), compact: true, cols };
 }
 
-export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUsage[]; provider: string | null; onChanged?: () => void }) {
+export function PlanUsage({ plans, provider, loading = false, onChanged }: { plans: PlanAccountUsage[]; provider: string | null; loading?: boolean; onChanged?: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   const [page, setPage] = useState(0);
   const [box, size] = useSize<HTMLDivElement>();
@@ -332,7 +340,7 @@ export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUs
         </More>
       </div>}>
       <div className="fit" ref={box}>
-        {list.length === 0 ? (
+        {loading ? <Loading /> : list.length === 0 ? (
           <Empty>
             {provider === "google" || provider === "xai"
               ? `ל־${provider === "google" ? "Gemini" : "Grok"} אין מקור רשמי למכסת מנוי (לא באתר, לא באפליקציה למחשב), ולכן אי אפשר להציג כמה נשאר.`
@@ -347,15 +355,15 @@ export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUs
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
                   {a.source !== MISSING && (a.sessions > 0 || cleanName(a.last_session_name)) && <span className="hint plan-conv" title={cleanName(a.last_session_name) ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{cleanName(a.last_session_name) ? <> · אחרונה: <strong>{cleanName(a.last_session_name)}</strong></> : null}</span>}
                 </div>
-                {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-missing" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA[a.provider]}</div> : <div className="plan-window hint" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: לא ידוע לחשבון הזה (Claude Code שמחובר אליו עוד לא דיווח)</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
-                {a.source !== MISSING && <PlanFoot a={a} now={now} onSaved={() => onChanged?.()} />}
-                {a.requests_7d ? <div className="hint plan-week" data-testid="plan-week" title="נספר באפליקציה הזאת, לא נמסר מהספק">7 ימים אחרונים: {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d.toLocaleString("en-US")} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
+                {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-noquota" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA_SHORT[a.provider] ?? NO_QUOTA[a.provider]}</div> : <div className="plan-window hint" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: לא ידוע לחשבון הזה (Claude Code שמחובר אליו עוד לא דיווח)</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
+                {a.source !== MISSING && <PlanFoot a={a} now={now} compact={compact} onSaved={() => onChanged?.()} />}
+                {!compact && a.requests_7d ? <div className="hint plan-week" data-testid="plan-week" title="נספר באפליקציה הזאת, לא נמסר מהספק">7 ימים אחרונים: {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d.toLocaleString("en-US")} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
               </div>
             ))}
           </div>
         )}
       </div>
-      <Pager page={at} pages={pages.length} label={`עמוד ${at + 1} מתוך ${pages.length}`} onPage={setPage} />
+      <Pager page={at} pages={loading ? 1 : pages.length} label={`עמוד ${at + 1} מתוך ${pages.length}`} onPage={setPage} />
     </Card>
   );
 }

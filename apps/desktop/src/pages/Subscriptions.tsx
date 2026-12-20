@@ -4,7 +4,7 @@ import { Power } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { biz, channelHe, controlHe, type PendingAccount, type SubItem, type Subscription } from "../bizApi";
-import { Bidi, Card, Empty, More, Pager, ProviderGlyph, usePaged } from "../components/common";
+import { Bidi, Card, Empty, Loading, More, Pager, ProviderGlyph, usePaged } from "../components/common";
 import { stamp } from "../format";
 import { providerTab } from "../i18n";
 import type { Account } from "../types";
@@ -22,6 +22,7 @@ const when = (s: string | null) => (s ? new Date(s).toLocaleString("he-IL", { da
 
 export function Subscriptions({ provider }: { provider: string | null }) {
   const [items, setItems] = useState<SubItem[]>([]);
+  const [ready, setReady] = useState(false);
   const [pending, setPending] = useState<PendingAccount[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
@@ -32,7 +33,7 @@ export function Subscriptions({ provider }: { provider: string | null }) {
   const [confirmDel, setConfirmDel] = useState<SubItem | null>(null);
 
   const load = useCallback(() => {
-    biz.subscriptions().then((r) => { setItems(r.items); setPending(r.pending); }).catch((e) => setMsg(String(e)));
+    biz.subscriptions().then((r) => { setItems(r.items); setPending(r.pending); setReady(true); }).catch((e) => setMsg(String(e)));
     api.listAccounts().then(setAccounts).catch(() => setAccounts([]));
   }, []);
   useEffect(() => { load(); const iv = window.setInterval(load, 5000); return () => window.clearInterval(iv); }, [load]);
@@ -82,9 +83,10 @@ export function Subscriptions({ provider }: { provider: string | null }) {
       </Card>
 
       <div className="split wide-left grow">
-        <Card className="fit-card" title={`מנויים (${shown.length})`}>
+        <Card className="fit-card" title={ready ? `מנויים (${shown.length})` : "מנויים"}>
           <div className="fit" ref={paged.ref}>
-            {shown.length === 0 && <Empty>אין מנויים. הוסף מנוי לכל חשבון שיש לך אצל ספק, ואז שייך אליו את המזהים שלו.</Empty>}
+            {!ready && <Loading />}
+            {ready && shown.length === 0 && <Empty>אין מנויים. הוסף מנוי לכל חשבון שיש לך אצל ספק, ואז שייך אליו את המזהים שלו.</Empty>}
             <div className="sub-grid">
               {paged.slice.map((it) => {
                 const s = it.subscription; const pw = it.power;
@@ -138,8 +140,8 @@ export function Subscriptions({ provider }: { provider: string | null }) {
           <Pager page={paged.page} pages={paged.pages} label={`עמוד ${paged.page + 1} מתוך ${paged.pages}`} onPage={paged.setPage} />
         </Card>
 
-        <Card className="fit-card" title={`ממתין לשיוך (${pending.length})`}>
-          <PendingList pending={pending} items={items} onLink={(subId, kind, value) => run(() => biz.linkSubscription(subId, kind, value), "שויך. הבקשות הקודמות של המזהה הזה עברו למנוי.")} />
+        <Card className="fit-card" title={ready ? `ממתין לשיוך (${pending.length})` : "ממתין לשיוך"}>
+          {!ready ? <Loading /> : <PendingList pending={pending} items={items} onLink={(subId, kind, value) => run(() => biz.linkSubscription(subId, kind, value), "שויך. הבקשות הקודמות של המזהה הזה עברו למנוי.")} />}
         </Card>
       </div>
 
@@ -206,14 +208,16 @@ function PendingList({ pending, items, onLink }: { pending: PendingAccount[]; it
           // no account and no e-mail (Grok Build, browser sites): link that provider's unnamed activity
           const kind = p.account_id ? "account_id" : p.email ? "email" : "provider";
           const value = (p.account_id ?? p.email ?? p.provider ?? "") as string;
-          const name = p.email ?? (p.account_id ? p.account_id : `פעילות ${providerTab[p.provider ?? ""] ?? p.provider ?? ""} בלי שם חשבון`);
+          const provName = providerTab[p.provider ?? ""] ?? p.provider ?? "";
+          // a bare account id is long and unreadable: provider + its first part, the whole id in the tooltip
+          const name = p.email ? <Bidi>{p.email}</Bidi> : p.account_id ? <>חשבון <bdi>{provName}</bdi> · <bdi>{p.account_id.slice(0, 8)}</bdi></> : `פעילות ${provName} בלי שם חשבון`;
           const key = `${kind}:${value}`;
           const options = items.filter((i) => !p.provider || i.subscription.provider === p.provider);
           return (
             <div key={key} className="sub-card" style={{ marginBottom: 6 }}>
               <div className="row space">
-                <span className="row" style={{ gap: 6, minWidth: 0 }}>{p.provider && <ProviderGlyph p={p.provider} size={16} />}<span className="label"><Bidi>{name}</Bidi></span></span>
-                <span className="hint" style={{ margin: 0 }}>{p.requests} בקשות</span>
+                <span className="row" style={{ gap: 6, minWidth: 0 }}>{p.provider && <ProviderGlyph p={p.provider} size={16} />}<span className="label" title={p.email ?? p.account_id ?? undefined}>{name}</span></span>
+                <span className="hint" style={{ margin: 0, whiteSpace: "nowrap" }}>{p.requests} בקשות</span>
               </div>
               <div className="mini-form">
                 <select aria-label="בחר מנוי" value={pick[key] ?? ""} onChange={(e) => setPick({ ...pick, [key]: e.target.value })}>

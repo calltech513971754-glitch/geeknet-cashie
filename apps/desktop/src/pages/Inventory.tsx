@@ -1,7 +1,7 @@
 // Computers and Projects: aggregated from collected activity (read-only views).
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { Card, Empty } from "../components/common";
+import { Card, Empty, Loading } from "../components/common";
 import { money, stamp, tokens } from "../format";
 import type { EnvComponent, RequestRow } from "../types";
 
@@ -19,7 +19,8 @@ function aggregate(rows: RequestRow[], key: (r: RequestRow) => string | null) {
   return [...m.entries()];
 }
 
-function AggTable({ rows, keyFn, title }: { rows: RequestRow[]; keyFn: (r: RequestRow) => string | null; title: string }) {
+function AggTable({ rows, keyFn, title }: { rows: RequestRow[] | null; keyFn: (r: RequestRow) => string | null; title: string }) {
+  if (rows == null) return <Loading />;
   const agg = aggregate(rows, keyFn);
   return agg.length === 0 ? <Empty>אין נתונים</Empty> : (
     <div className="table-wrap" style={{ maxHeight: 420 }}>
@@ -34,7 +35,7 @@ function AggTable({ rows, keyFn, title }: { rows: RequestRow[]; keyFn: (r: Reque
 }
 
 export function Computers() {
-  const [rows, setRows] = useState<RequestRow[]>([]);
+  const [rows, setRows] = useState<RequestRow[] | null>(null);
   const [env, setEnv] = useState<EnvComponent[] | null>(null);
   useEffect(() => { api.listRequests({ limit: 1000 }).then(setRows); }, []);
   return (
@@ -54,7 +55,7 @@ export function Computers() {
 }
 
 export function Projects() {
-  const [rows, setRows] = useState<RequestRow[]>([]);
+  const [rows, setRows] = useState<RequestRow[] | null>(null);
   useEffect(() => { api.listRequests({ limit: 1000 }).then(setRows); }, []);
   return (
     <>
