@@ -324,6 +324,13 @@ pub struct PlanAccountUsage {
     /// Plan price and extensions the user entered for this subscription (none = not entered).
     #[serde(default)]
     pub extra: Option<PlanExtra>,
+    /// Whose subscription this is, by what the user entered in Subscriptions (its name and e-mail):
+    /// the subscription linked to this account (or to the provider's unnamed activity), else the only
+    /// active subscription of that provider. None when no subscription says so.
+    #[serde(default)]
+    pub owner_name: Option<String>,
+    #[serde(default)]
+    pub owner_email: Option<String>,
 }
 
 /// What the user told us about a subscription's money side: the monthly price and any extension /
@@ -553,6 +560,8 @@ impl Store {
                 tokens_month: None,
                 requests_month: None,
                 extra: None,
+                owner_name: None,
+                owner_email: None,
             });
         }
 
@@ -596,6 +605,8 @@ impl Store {
                 tokens_month: None,
                 requests_month: None,
                 extra: None,
+                owner_name: None,
+                owner_email: None,
             });
         }
         // Grok has no sign-in id in its requests (Grok Build, grok.com): its one subscription card counts every
@@ -606,7 +617,7 @@ impl Store {
                 out.push(PlanAccountUsage {
                     provider: "xai".into(), account_id: None, account_label: None, organization_id: None, sessions: 0, last_session_name: None,
                     windows: vec![], source: "requests".into(), tokens_7d: 0, requests_7d: 0, requests_without_tokens_7d: 0,
-                    tokens_month: None, requests_month: None, extra: None,
+                    tokens_month: None, requests_month: None, extra: None, owner_name: None, owner_email: None,
                 });
             }
         }
@@ -648,8 +659,26 @@ impl Store {
                 a.requests_month = Some(n);
             }
             a.extra = self.get_setting(&plan_extra_key(&a.provider, a.account_id.as_deref()))?.and_then(|v| serde_json::from_str(&v).ok());
+            if let Some(sub) = self.owner_subscription(&a.provider, a.account_id.as_deref())? {
+                a.owner_name = Some(sub.label).filter(|l| !l.trim().is_empty());
+                a.owner_email = sub.account_email.filter(|e| !e.trim().is_empty());
+            }
         }
         Ok(out)
+    }
+
+    /// The subscription a plan card belongs to: through a link, else the provider's only active one.
+    fn owner_subscription(&self, provider: &str, account_id: Option<&str>) -> Result<Option<crate::subs::Subscription>> {
+        if let Some(id) = self.subscription_for(Some(provider), account_id)? {
+            if let Some(s) = self.get_subscription(&id)?.filter(|s| !s.archived) {
+                return Ok(Some(s));
+            }
+        }
+        let mut subs = self.list_subscriptions(false)?.into_iter().filter(|s| s.provider == provider && !s.archived);
+        Ok(match (subs.next(), subs.next()) {
+            (Some(one), None) => Some(one),
+            _ => None,
+        })
     }
 
     /// Save (or clear, with None) the price / extensions the user entered for one subscription.
@@ -861,6 +890,17 @@ mod tests {
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].windows[0].used_percentage, Some(4.0));
         assert_eq!((g[0].windows[0].tokens_in_window, g[0].tokens_7d, g[0].sessions), (Some(105), 105, 2));
+        assert_eq!(g[0].owner_name, None, "no subscription entered: no owner shown");
+        // the user's only Grok subscription names the card's owner
+        let sub = |label: &str, email: Option<&str>| crate::subs::Subscription { provider: "xai".into(), label: label.into(), account_email: email.map(Into::into), ..Default::default() };
+        s.add_subscription(&sub("joseph grok", Some("j@example.com"))).unwrap();
+        let g = s.plan_usage(now).unwrap().into_iter().find(|p| p.provider == "xai").unwrap();
+        assert_eq!((g.owner_name.as_deref(), g.owner_email.as_deref()), (Some("joseph grok"), Some("j@example.com")));
+        // two Grok subscriptions: only the one linked to Grok's unnamed activity is the owner
+        let two = s.add_subscription(&sub("other grok", None)).unwrap();
+        assert_eq!(s.plan_usage(now).unwrap().into_iter().find(|p| p.provider == "xai").unwrap().owner_name, None);
+        s.link_subscription(&two.id, "provider", "xai").unwrap();
+        assert_eq!(s.plan_usage(now).unwrap().into_iter().find(|p| p.provider == "xai").unwrap().owner_name.as_deref(), Some("other grok"));
     }
 
     #[test]
