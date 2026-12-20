@@ -1619,6 +1619,7 @@ pub fn run() {
             biz_cmds::update_subscription,
             biz_cmds::link_subscription,
             biz_cmds::unlink_subscription,
+            biz_cmds::delete_subscription,
             biz_cmds::set_subscription_power,
             biz_cmds::list_conversations,
             biz_cmds::rename_conversation,
