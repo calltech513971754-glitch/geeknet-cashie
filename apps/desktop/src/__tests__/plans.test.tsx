@@ -39,8 +39,9 @@ describe("subscription plans", () => {
   });
 
   it("labels and relative times", () => {
-    expect(accountTitle(base({}))).toBe("חשבון acct-123…");
-    expect(accountTitle(base({ account_id: null }))).toBe("מנוי שעוד לא זוהה");
+    expect(accountTitle(base({ provider: "unknown" }))).toBe("חשבון acct-123…");
+    expect(accountTitle(base({ provider: "openai" }))).toBe("ChatGPT · acct-123");
+    expect(accountTitle(base({ provider: "google", account_id: null }))).toBe("Gemini · Antigravity");
     const n = Date.now();
     expect(untilText(new Date(n + 10 * 60000).toISOString(), n)).toBe("בעוד 10 דק׳");
     expect(untilText(new Date(n + 3 * 86400000).toISOString(), n)).toBe("בעוד 3 ימים");
@@ -67,6 +68,9 @@ describe("weekly percent per model", () => {
     expect(windowLabel("seven_day:Fable")).toBe("שבועי (7 ימים) · Fable");
     expect(windowLabel("seven_day:Fable", true)).toBe("שבועי · Fable");
     expect(windowLabel("codex_primary")).toBe("מכסה");
+    expect(windowLabel("codex_primary", true, { observed_at: "2026-12-18T13:17:00Z", resets_at: "2027-01-17T13:17:00Z" })).toBe("חודשי");
+    expect(windowLabel("five_hour:gemini-5h", true)).toBe("5 שעות · Gemini");
+    expect(windowLabel("seven_day:3p-weekly", true)).toBe("שבועי · Claude/GPT");
     vi.spyOn(api, "claudeUsageState").mockResolvedValue({ state: "login_needed", auto: true });
     const refresh = vi.spyOn(api, "claudeUsageRefresh").mockResolvedValue({ state: "ok", at: "2026-12-13T05:00:00Z", windows: 3 });
     render(<ModelUsageLine />);
