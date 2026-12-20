@@ -757,6 +757,25 @@ impl Store {
         Ok(())
     }
 
+    /// A conversation row for a session found in its own session file, with that file's times.
+    /// Never moves `updated_at` back; a row that already exists keeps its tool and channel.
+    /// Returns true when a row was added or its last activity moved.
+    pub fn ensure_conversation_seen(&self, provider: &str, session_id: &str, tool: &str, channel: &str, started_at: &str, last_at: &str) -> Result<bool> {
+        let sid = session_id.trim();
+        if sid.is_empty() || sid.len() > 200 {
+            return Err(StoreError::Invalid("session_id must be 1-200 chars".into()));
+        }
+        let added = self.conn.execute(
+            "INSERT OR IGNORE INTO conversations(id,provider,source_session_id,tool,channel,created_at,updated_at) VALUES('conv-' || lower(hex(randomblob(8))),?1,?2,?3,?4,?5,?6)",
+            params![provider, sid, tool, channel, started_at, last_at],
+        )?;
+        let moved = self.conn.execute(
+            "UPDATE conversations SET updated_at=?3 WHERE provider=?1 AND source_session_id=?2 AND updated_at < ?3",
+            params![provider, sid, last_at],
+        )?;
+        Ok(added + moved > 0)
+    }
+
     pub fn set_conversation_first_message(&self, provider: &str, session_id: &str, text: &str) -> Result<bool> {
         if self.get_setting("titles_from_content")?.as_deref() == Some("off") {
             return Ok(false);
@@ -924,6 +943,19 @@ mod tests {
 
     fn sub(s: &Store, label: &str) -> Subscription {
         s.add_subscription(&Subscription { provider: "anthropic".into(), label: label.into(), ..Default::default() }).unwrap()
+    }
+
+    #[test]
+    fn a_session_seen_only_in_its_file_is_listed_and_never_moves_back() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(s.ensure_conversation_seen("anthropic", "7676fdbc-f936", "Claude Code", "vscode", "2026-12-20T11:40:00+00:00", "2026-12-20T11:45:00+00:00").unwrap());
+        assert!(!s.ensure_conversation_seen("anthropic", "7676fdbc-f936", "Claude Code", "cli", "2026-12-20T11:40:00+00:00", "2026-12-20T11:44:00+00:00").unwrap());
+        assert!(s.ensure_conversation_seen("anthropic", "7676fdbc-f936", "Claude Code", "cli", "2026-12-20T11:40:00+00:00", "2026-12-20T11:50:00+00:00").unwrap());
+        let (list, total) = s.list_conversations(&ConversationQuery { provider: Some("anthropic".into()), ..Default::default() }).unwrap();
+        assert_eq!(total, 1);
+        assert_eq!(list[0].channel.as_deref(), Some("vscode"));
+        assert_eq!(list[0].updated_at, "2026-12-20T11:50:00+00:00");
+        assert_eq!(list[0].requests, 0);
     }
 
     #[test]

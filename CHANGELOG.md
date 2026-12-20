@@ -1,6 +1,14 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — Claude Code sessions in VS Code show up without hooks
+### Fixed
+- A Claude Code session (VS Code extension, CLI, desktop) that sent no hook or telemetry to the app never appeared in
+  Conversations. The app now also creates the conversation from Claude Code's own session file
+  (`~/.claude/projects/<folder>/<id>.jsonl`): start time, last activity, name, project folder and where it ran
+  (`entrypoint`, e.g. VS Code). Tokens stay "unknown" until telemetry arrives; prompts are still not read or kept.
+
+
 ## [Unreleased] - 2026-12-20 — new client and project straight from the timer pop-up
 ### Added
 - Timer pop-up: the client list ends with "+ new client" and the project list with "+ new project for <client>".
