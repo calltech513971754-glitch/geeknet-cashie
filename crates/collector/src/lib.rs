@@ -49,6 +49,9 @@ pub enum WriterMsg {
     /// From Claude Code's own session file: its title (the user's rename or Claude Code's summary)
     /// and project folder name. The hook's project wins when both exist.
     TranscriptMeta { session_id: String, title: Option<String>, project: Option<String> },
+    /// A Claude Code session seen in its own session file (`~/.claude/projects`): creates its
+    /// conversation row even when no hook or telemetry from it arrived. Times are RFC 3339.
+    ClaudeSession { session_id: String, channel: &'static str, started_at: String, last_at: String },
     /// From Claude Code's status line command: plan windows (% used, reset time) and conversation name.
     Status(Box<geeknet_core::plan::StatusReport>),
     /// Plan windows of another provider's tool, read from that tool's own local files.
@@ -538,6 +541,21 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                             let _ = store.record_power_result(sub, "claude_code_hooks", &session_id, "blocked_new", None);
                         }
                         let _ = reply.try_send(blocked);
+                        continue;
+                    }
+                    WriterMsg::ClaudeSession { session_id, channel, started_at, last_at } => {
+                        match store.ensure_conversation_seen("anthropic", &session_id, "Claude Code", channel, &started_at, &last_at) {
+                            Ok(true) => {
+                                if let Some(cb) = &on_ingest {
+                                    cb();
+                                }
+                            }
+                            Ok(false) => {}
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("transcript session failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
                         continue;
                     }
                     WriterMsg::TranscriptMeta { session_id, title, project } => {
