@@ -16,6 +16,7 @@ const TOOL: Record<string, string> = { anthropic: "Claude Code", openai: "Codex"
 /** Every subscription the app knows about gets a card, even before any quota arrived (unknown, with the reason). */
 const ALL_PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
 const PROVIDER_NAME: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT · Codex", google: "Gemini · Antigravity", xai: "Grok Bot" };
+const SHORT_NAME: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT", google: "Gemini · Antigravity", xai: "Grok" };
 const MISSING_WHY: Record<string, string> = {
   anthropic: "עוד לא התקבל נתון מכסה. הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code (הגדרות).",
   openai: "המכסה (5 שעות ושבועית) תופיע לבד אחרי הבקשה הראשונה ב־Codex במחשב הזה. ChatGPT באתר ובאפליקציה לא מדווח מכסה.",
@@ -91,11 +92,24 @@ function PlanMoney({ a, onSaved }: { a: PlanAccountUsage; onSaved: () => void })
 }
 
 /** Window name → label. A separate quota (e.g. per model) arrives as `window:name`. */
-export function windowLabel(w: string, short = false): string {
-  const [base, extra] = w.split(":");
+export function windowLabel(w: string, short = false, win?: Pick<PlanWindow, "resets_at" | "observed_at">): string {
+  const [base, raw] = w.split(":");
   const known = short ? ({ five_hour: "5 שעות", seven_day: "שבועי", spend_limit: "הוצאה" } as Record<string, string>)[base] : WINDOW_LABEL[base];
-  const label = known ?? (base.startsWith("codex_") ? "מכסה" : base);
+  // Codex without a window length: a reset about a month after the reading is the monthly quota (Free / Go plans)
+  const days = win?.resets_at && win.observed_at ? (new Date(win.resets_at).getTime() - new Date(win.observed_at).getTime()) / 86400000 : NaN;
+  const label = known ?? (base.startsWith("codex_") ? (days > 20 ? "חודשי" : days > 3 ? "שבועי" : "מכסה") : base);
+  const extra = raw ? quotaGroup(raw) : "";
   return extra ? `${label} · ${extra}` : label;
+}
+
+/** Quota bucket id → readable model group: Antigravity's "gemini-5h" / "3p-weekly", Codex limit ids. */
+export function quotaGroup(id: string): string {
+  const l = id.toLowerCase();
+  if (l.startsWith("gemini")) return "Gemini";
+  if (l.startsWith("3p")) return "Claude/GPT";
+  // drop the window part that the label already says
+  const rest = id.replace(/[-_ ]?(5h|five[-_ ]?hours?|weekly|week|7d|seven[-_ ]?days?)$/i, "").replace(/^codex[-_]?/i, "");
+  return rest;
 }
 
 /** "בעוד 1:25 ש׳" / "בעוד 3 ימים" — relative to `now`. */
@@ -121,8 +135,9 @@ function when(iso: string): string {
 
 export function accountTitle(a: PlanAccountUsage): string {
   if (a.account_label) return a.account_label;
-  if (a.account_id) return `חשבון ${a.account_id.slice(0, 8)}…`;
-  return "מנוי שעוד לא זוהה";
+  const name = SHORT_NAME[a.provider];
+  if (a.account_id) return name ? `${name} · ${a.account_id.slice(0, 8)}` : `חשבון ${a.account_id.slice(0, 8)}…`;
+  return name ?? "מנוי שעוד לא זוהה";
 }
 
 /** Tokens counted here inside the window, split by model (our own count: the plan reports one % per window). */
@@ -153,7 +168,7 @@ function WindowRow({ w, now, tool, compact }: { w: PlanWindow; now: number; tool
   return (
     <div className="plan-window" data-testid={`plan-${w.window}`} title={[reset, more].filter(Boolean).join(" · ")}>
       <div className="plan-line">
-        <span className="plan-label">{windowLabel(w.window, true)}</span>
+        <span className="plan-label">{windowLabel(w.window, true, w)}</span>
         <span className="progress"><span style={{ width: `${Math.min(100, pct ?? 0)}%`, background: tone }} /></span>
         {pct == null ? <span className="muted plan-pct">לא ידוע</span> : <strong className="ltr plan-pct" style={{ color: pct >= 90 ? tone : undefined }}>{Math.round(pct)}%</strong>}
         <span className="plan-reset">{compact ? (w.resets_at ? (w.reset_since_report ? "התאפס" : when(w.resets_at)) : idle ? "לא פעיל" : "לא ידוע") : reset}</span>
