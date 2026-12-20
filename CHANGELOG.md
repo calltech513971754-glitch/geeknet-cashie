@@ -1,6 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — readable quota cards
+### Changed
+- Antigravity card: one row per quota (newest reading), Gemini first; quota labels and the Grok Bot note are no longer cut.
+- Subscription cards: a card without a sign-in name shows the subscription ("Gemini · Antigravity", "ChatGPT · 13193d06")
+  instead of "unidentified subscription". Antigravity buckets read "5 hours · Gemini" / "weekly · Claude/GPT" instead of raw
+  ids; a Codex quota without a window length whose reset is a month away reads "monthly". Wider label column.
+
 ## [Unreleased] - 2026-12-19 — Antigravity quota without an open CLI
 ### Added
 - Gemini · Antigravity: every 5 minutes, when the Antigravity CLI is installed, the app runs its documented
@@ -10,8 +17,6 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-18 — updates every 30 minutes
 ### Changed
-- Antigravity quotas are readable: "5 hours / weekly" with the model group (Gemini, Claude / GPT) instead of bucket ids, Gemini first,
-  one row per quota (newest reading), and the card is named "Gemini · Antigravity". Labels and the Grok Bot note are no longer cut.
 - Automatic update check runs every 30 minutes instead of every hour (owner's request).
 
 ## [Unreleased] - 2026-12-17 — ChatGPT / Codex conversation names and source

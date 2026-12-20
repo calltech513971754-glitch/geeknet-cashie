@@ -16,6 +16,7 @@ const TOOL: Record<string, string> = { anthropic: "Claude Code", openai: "Codex"
 /** Every subscription the app knows about gets a card, even before any quota arrived (unknown, with the reason). */
 const ALL_PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
 const PROVIDER_NAME: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT · Codex", google: "Gemini · Antigravity", xai: "Grok Bot" };
+const SHORT_NAME: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT", google: "Gemini · Antigravity", xai: "Grok" };
 const MISSING_WHY: Record<string, string> = {
   anthropic: "עוד לא התקבל נתון מכסה. הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code (הגדרות).",
   openai: "המכסה (5 שעות ושבועית) תופיע לבד אחרי הבקשה הראשונה ב־Codex במחשב הזה. ChatGPT באתר ובאפליקציה לא מדווח מכסה.",
@@ -90,40 +91,43 @@ function PlanMoney({ a, onSaved }: { a: PlanAccountUsage; onSaved: () => void })
   );
 }
 
-/** Antigravity bucket ids repeat the window ("gemini-5h", "3p-weekly"): keep only the model group. null = not such an id. */
-function bucketGroup(id: string): string | null {
-  const m = /^(.+?)[-_ ](?:5[-_ ]?h(?:ours?)?|five[-_ ]hours?|week(?:ly)?|7d)$/i.exec(id.trim());
-  if (!m) return null;
-  if (/^3p$/i.test(m[1])) return "Claude / GPT";
-  return m[1].split(/[-_ ]+/).map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(" ");
+/** Window name → label. A separate quota (e.g. per model) arrives as `window:name`. */
+export function windowLabel(w: string, short = false, win?: Pick<PlanWindow, "resets_at" | "observed_at">): string {
+  const [base, raw] = w.split(":");
+  const known = short ? ({ five_hour: "5 שעות", seven_day: "שבועי", spend_limit: "הוצאה" } as Record<string, string>)[base] : WINDOW_LABEL[base];
+  // Codex without a window length: a reset about a month after the reading is the monthly quota (Free / Go plans)
+  const days = win?.resets_at && win.observed_at ? (new Date(win.resets_at).getTime() - new Date(win.observed_at).getTime()) / 86400000 : NaN;
+  const label = known ?? (base.startsWith("codex_") ? (days > 20 ? "חודשי" : days > 3 ? "שבועי" : "מכסה") : base);
+  const extra = raw ? quotaGroup(raw) : "";
+  return extra ? `${label} · ${extra}` : label;
 }
 
-/** Antigravity windows for display: grouped by model group (Gemini first), 5 hours before weekly, and one row per
- *  name — when the same quota arrived under two spellings, only the newest reading is shown. Other providers: unchanged. */
+/** Quota bucket id → readable model group: Antigravity's "gemini-5h" / "3p-weekly", Codex limit ids. */
+export function quotaGroup(id: string): string {
+  const l = id.toLowerCase();
+  if (l.startsWith("gemini")) return "Gemini";
+  if (l.startsWith("3p")) return "Claude/GPT";
+  // drop the window part that the label already says
+  const rest = id.replace(/[-_ ]?(5h|five[-_ ]?hours?|weekly|week|7d|seven[-_ ]?days?)$/i, "").replace(/^codex[-_]?/i, "");
+  return rest;
+}
+
+/** Antigravity windows for display: Gemini first, 5 hours before weekly. The status line and `agy usage` may spell one
+ *  bucket differently ("gemini_5h" / "gemini-5h"): only the newest reading is shown. Other providers: unchanged. */
 export function tidyPlan(a: PlanAccountUsage): PlanAccountUsage {
   if (a.provider !== "google") return a;
   const newest = new Map<string, PlanWindow>();
   for (const w of a.windows) {
-    const [base, extra] = w.window.split(":");
-    const g = extra ? bucketGroup(extra) : null;
-    const key = g ? `${base}:${g}` : w.window;
+    const key = w.window.toLowerCase().replace(/[-_ ]+/g, "-");
     const cur = newest.get(key);
     if (!cur || w.observed_at > cur.observed_at) newest.set(key, w);
   }
-  const rank = (key: string) => {
-    const [base, g = ""] = key.split(":");
-    return `${g.startsWith("Gemini") ? 0 : 1}:${g}:${base === "five_hour" ? 0 : base === "seven_day" ? 1 : 2}`;
+  const rank = (w: PlanWindow) => {
+    const [base, id = ""] = w.window.split(":");
+    const g = quotaGroup(id);
+    return `${g === "Gemini" ? 0 : 1}:${g}:${base === "five_hour" ? 0 : base === "seven_day" ? 1 : 2}`;
   };
-  const windows = [...newest].sort(([x], [y]) => rank(x).localeCompare(rank(y))).map(([, w]) => w);
-  return { ...a, windows };
-}
-
-/** Window name → label. A separate quota (e.g. per model) arrives as `window:name`. */
-export function windowLabel(w: string, short = false): string {
-  const [base, extra] = w.split(":");
-  const known = short ? ({ five_hour: "5 שעות", seven_day: "שבועי", spend_limit: "הוצאה" } as Record<string, string>)[base] : WINDOW_LABEL[base];
-  const label = known ?? (base.startsWith("codex_") ? "מכסה" : base);
-  return extra ? `${label} · ${bucketGroup(extra) ?? extra}` : label;
+  return { ...a, windows: [...newest.values()].sort((x, y) => rank(x).localeCompare(rank(y))) };
 }
 
 /** "בעוד 1:25 ש׳" / "בעוד 3 ימים" — relative to `now`. */
@@ -149,10 +153,9 @@ function when(iso: string): string {
 
 export function accountTitle(a: PlanAccountUsage): string {
   if (a.account_label) return a.account_label;
-  if (a.account_id) return `חשבון ${a.account_id.slice(0, 8)}…`;
-  // `agy usage` does not say which account is signed in, but the quota is Antigravity's
-  if (a.provider === "google") return PROVIDER_NAME.google;
-  return "מנוי שעוד לא זוהה";
+  const name = SHORT_NAME[a.provider];
+  if (a.account_id) return name ? `${name} · ${a.account_id.slice(0, 8)}` : `חשבון ${a.account_id.slice(0, 8)}…`;
+  return name ?? "מנוי שעוד לא זוהה";
 }
 
 /** Tokens counted here inside the window, split by model (our own count: the plan reports one % per window). */
@@ -183,7 +186,7 @@ function WindowRow({ w, now, tool, compact }: { w: PlanWindow; now: number; tool
   return (
     <div className="plan-window" data-testid={`plan-${w.window}`} title={[reset, more].filter(Boolean).join(" · ")}>
       <div className="plan-line">
-        <span className="plan-label">{windowLabel(w.window, true)}</span>
+        <span className="plan-label">{windowLabel(w.window, true, w)}</span>
         <span className="progress"><span style={{ width: `${Math.min(100, pct ?? 0)}%`, background: tone }} /></span>
         {pct == null ? <span className="muted plan-pct">לא ידוע</span> : <strong className="ltr plan-pct" style={{ color: pct >= 90 ? tone : undefined }}>{Math.round(pct)}%</strong>}
         <span className="plan-reset">{compact ? (w.resets_at ? (w.reset_since_report ? "התאפס" : when(w.resets_at)) : idle ? "לא פעיל" : "לא ידוע") : reset}</span>

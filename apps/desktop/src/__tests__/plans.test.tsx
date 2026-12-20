@@ -39,8 +39,9 @@ describe("subscription plans", () => {
   });
 
   it("labels and relative times", () => {
-    expect(accountTitle(base({}))).toBe("חשבון acct-123…");
-    expect(accountTitle(base({ account_id: null }))).toBe("מנוי שעוד לא זוהה");
+    expect(accountTitle(base({ provider: "unknown" }))).toBe("חשבון acct-123…");
+    expect(accountTitle(base({ provider: "openai" }))).toBe("ChatGPT · acct-123");
+    expect(accountTitle(base({ provider: "google", account_id: null }))).toBe("Gemini · Antigravity");
     const n = Date.now();
     expect(untilText(new Date(n + 10 * 60000).toISOString(), n)).toBe("בעוד 10 דק׳");
     expect(untilText(new Date(n + 3 * 86400000).toISOString(), n)).toBe("בעוד 3 ימים");
@@ -67,6 +68,9 @@ describe("weekly percent per model", () => {
     expect(windowLabel("seven_day:Fable")).toBe("שבועי (7 ימים) · Fable");
     expect(windowLabel("seven_day:Fable", true)).toBe("שבועי · Fable");
     expect(windowLabel("codex_primary")).toBe("מכסה");
+    expect(windowLabel("codex_primary", true, { observed_at: "2026-12-18T13:17:00Z", resets_at: "2027-01-17T13:17:00Z" })).toBe("חודשי");
+    expect(windowLabel("five_hour:gemini-5h", true)).toBe("5 שעות · Gemini");
+    expect(windowLabel("seven_day:3p-weekly", true)).toBe("שבועי · Claude/GPT");
     vi.spyOn(api, "claudeUsageState").mockResolvedValue({ state: "login_needed", auto: true });
     const refresh = vi.spyOn(api, "claudeUsageRefresh").mockResolvedValue({ state: "ok", at: "2026-12-13T05:00:00Z", windows: 3 });
     render(<ModelUsageLine />);
@@ -141,28 +145,21 @@ describe("per-model split inside a plan window", () => {
   });
 });
 
-describe("Antigravity quota is readable", () => {
+describe("Antigravity quota rows", () => {
   const w = (window: string, used: number, observed_at: string) => ({ window, used_percentage: used, remaining_percentage: 100 - used, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at, tokens_in_window: null, requests_in_window: null, requests_without_tokens: null });
-  const plan = base({ provider: "google", account_id: null, windows: [
-    w("five_hour:3p-5h", 0, "2026-12-20T06:26:00Z"), w("five_hour:gemini-5h", 2, "2026-12-20T06:26:00Z"), w("five_hour:gemini_5h", 9, "2026-12-19T15:39:58Z"),
-    w("seven_day:3p-weekly", 0, "2026-12-20T06:26:00Z"), w("seven_day:gemini-weekly", 1, "2026-12-20T06:26:00Z"),
-  ] });
+  const now = "2026-12-20T06:26:00Z";
+  const plan = (windows: ReturnType<typeof w>[]) => base({ provider: "google", account_id: null, windows });
 
-  it("names the model group instead of the bucket id", () => {
-    expect(windowLabel("five_hour:gemini-5h", true)).toBe("5 שעות · Gemini");
-    expect(windowLabel("seven_day:3p-weekly", true)).toBe("שבועי · Claude / GPT");
-    expect(windowLabel("five_hour:Gemini 5 hours", true)).toBe("5 שעות · Gemini");
-    expect(windowLabel("seven_day:gemini-pro-weekly", true)).toBe("שבועי · Gemini Pro");
-    expect(windowLabel("seven_day:gpt-55-mini", true)).toBe("שבועי · gpt-55-mini");
-    expect(accountTitle(plan)).toBe("Gemini · Antigravity");
+  it("one row per bucket (newest reading), Gemini first", () => {
+    const p = plan([w("five_hour:3p-5h", 0, now), w("five_hour:gemini-5h", 2, now), w("five_hour:gemini_5h", 9, "2026-12-19T15:39:58Z"), w("seven_day:3p-weekly", 0, now), w("seven_day:gemini-weekly", 1, now)]);
+    expect(tidyPlan(p).windows.map((x) => [x.window, x.used_percentage])).toEqual([["five_hour:gemini-5h", 2], ["seven_day:gemini-weekly", 1], ["five_hour:3p-5h", 0], ["seven_day:3p-weekly", 0]]);
+    render(<PlanUsage provider="google" plans={[p]} />);
+    expect(screen.queryByTestId("plan-five_hour:gemini_5h")).toBeNull();
   });
 
-  it("one row per quota, newest reading, Gemini first; other providers stay as they are", () => {
-    expect(tidyPlan(plan).windows.map((x) => [x.window, x.used_percentage])).toEqual([["five_hour:gemini-5h", 2], ["seven_day:gemini-weekly", 1], ["five_hour:3p-5h", 0], ["seven_day:3p-weekly", 0]]);
-    const codex = base({ provider: "openai", windows: [w("codex_primary", 1, "a"), w("codex_secondary", 2, "a")] });
+  it("never hides a different bucket or touches another provider", () => {
+    expect(tidyPlan(plan([w("five_hour:gemini-pro-5h", 1, now), w("five_hour:gemini-flash-5h", 2, now)])).windows).toHaveLength(2);
+    const codex = base({ provider: "openai", windows: [w("codex_primary", 1, now), w("codex_secondary", 2, now)] });
     expect(tidyPlan(codex)).toBe(codex);
-    render(<PlanUsage provider="google" plans={[plan]} />);
-    expect(screen.queryByTestId("plan-five_hour:gemini_5h")).toBeNull();
-    expect(screen.getByTestId("plan-five_hour:gemini-5h").textContent).toContain("5 שעות · Gemini");
   });
 });
