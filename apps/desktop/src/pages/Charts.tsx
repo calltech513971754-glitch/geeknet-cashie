@@ -2,7 +2,7 @@
 // Unknown is not zero: a day with activity but no known value is drawn as an outlined "לא ידוע" bar.
 import { useEffect, useMemo, useState } from "react";
 import { biz, daysAgo, hm, todayLocal, type BizOverview, type DayPoint, type Series, type SubItem } from "../bizApi";
-import { Card, Empty, Pager, SubTabs, usePaged, useSize } from "../components/common";
+import { Card, Empty, Loading, Pager, SubTabs, usePaged, useSize } from "../components/common";
 import { tokens } from "../format";
 import { providerTab } from "../i18n";
 import { weekLabel, weeklyPoints, weeksFrom } from "../weekly";
@@ -72,8 +72,8 @@ export function Charts() {
         <span className="hint" style={{ margin: 0 }}>אזור זמן: <bdi className="ltr">{data?.tz ?? "Asia/Jerusalem"}</bdi></span>
       </div>
       {err && <div className="banner">{err}</div>}
-      <Card className="fit-card grow" extra={!asTable && <div className="legend"><span><i style={{ background: "var(--primary-2)" }} />{weekly ? "שבוע" : "יום"} עם נתון חלקי</span><span><i style={{ border: "1px dashed var(--muted)" }} />פעילות בלי נתון (לא ידוע)</span></div>} title={<>{metrics.find(([k]) => k === metric)![1]} <small>סה״כ בתקופה: {fmt(metric, total)}{totalMissing ? ` · ${totalMissing} בקשות בלי נתון (לא נספרו כ־0)` : ""}</small></>}>
-        {days.every((d) => !d.has_activity && d.human_minutes_approved === 0) ? <Empty>אין פעילות בתקופה ובסינון שנבחרו.</Empty>
+      <Card className="fit-card grow" extra={!asTable && <div className="legend"><span><i style={{ background: "var(--primary-2)" }} />{weekly ? "שבוע" : "יום"} עם נתון חלקי</span><span><i style={{ border: "1px dashed var(--muted)" }} />פעילות בלי נתון (לא ידוע)</span></div>} title={<>{metrics.find(([k]) => k === metric)![1]} <small>סה״כ בתקופה: <bdi>{data ? fmt(metric, total) : "…"}</bdi>{totalMissing ? <> · ועוד <bdi>{totalMissing}</bdi> בקשות שאין להן נתון</> : ""}</small></>}>
+        {!data && !err ? <Loading /> : days.every((d) => !d.has_activity && d.human_minutes_approved === 0) ? <Empty>אין פעילות בתקופה ובסינון שנבחרו.</Empty>
           : asTable ? <DayTable days={days} metric={metric} wall={wall} weekly={weekly} /> : <BarChart days={days} metric={metric} wall={wall} weekly={weekly} />}
         {weekly && <p className="hint" style={{ margin: 0 }}>שבוע מתחיל ביום ראשון. השבוע הנוכחי כולל רק את הימים שעברו עד עכשיו.</p>}
         {metric === "ils" && <p className="hint" style={{ margin: 0 }}>כל יום מומר בשער היציג של בנק ישראל לאותו יום (או השער האחרון שפורסם לפניו). יום בלי שער מוצג "לא ידוע".</p>}

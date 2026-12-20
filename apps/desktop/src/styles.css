@@ -148,7 +148,7 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   /* the button keeps its icon and tooltip; its words leave the room to the conversation name */
   .c-act { width: 46px; } .activity tbody td.c-act { padding: 0 4px; text-overflow: clip; } .activity .btn-text, .activity .ghost-muted { display: none; } .activity td .btn { padding: 5px 8px; }
 }
-@container (max-width: 460px) { .c-time { width: 98px; } .c-tok { width: 70px; } .c-model { display: none; } .tiny-only { display: inline; } .c-act { width: 40px; } .activity tbody td, .activity thead th { padding: 0 5px; } .activity .btn { padding: 3px 7px !important; font-size: 12px !important; } }
+@container (max-width: 580px) { .c-time { width: 98px; } .c-tok { width: 80px; } .c-model { display: none; } .tiny-only { display: inline; } .c-act { width: 40px; } .activity tbody td, .activity thead th { padding: 0 5px; } .activity .btn { padding: 3px 7px !important; font-size: 12px !important; } }
 .providers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .provider { display: flex; align-items: center; gap: 8px; text-align: start; }
 .provider > svg { flex: none; }
@@ -248,7 +248,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 @container (max-width: 420px) { .plan-conv { display: none; } .plans.compact .plan-line { grid-template-columns: 112px minmax(16px, 1fr) 38px 106px; gap: 6px; } }
 .model-usage { display: inline-flex; align-items: center; gap: 8px; }
 .model-usage .hint { margin: 0; white-space: nowrap; }
-@container (max-width: 520px) { .wide-only { display: none; } }
+@container (max-width: 640px) { .wide-only { display: none; } }
 @container (max-width: 360px) { .not-tiny { display: none; } .fit-card h3 { font-size: 15px; gap: 5px; } .fit-card .model-usage .btn { padding: 4px 7px; font-size: 12px; } }
 .muted { color: var(--muted); }
 
@@ -430,6 +430,7 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .plan-account.missing { background: rgba(245,243,255,.5); border-style: dashed; }
 .plan-missing { white-space: normal; height: auto; min-height: 42px; font-size: 12px; line-height: 16px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .plans.compact .plan-missing { height: auto; min-height: 48px; }
+.plan-noquota { font-size: 12px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plan-ext-list { margin: 0 0 8px; padding-inline-start: 18px; font-size: 13px; }
 .plan-ext-list .btn { height: 22px; padding: 0 8px; font-size: 11px; }
 [data-theme="dark"] .plan-account.missing { background: #211d3d; }

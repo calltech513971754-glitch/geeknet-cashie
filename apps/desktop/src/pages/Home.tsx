@@ -1,7 +1,7 @@
 import { Activity, Bell, ChevronDown, ChevronLeft, Coins, Layers, Pause, Pencil, PieChart, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type ToolStatus } from "../api";
-import { Card, Empty, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
+import { Card, Empty, Loading, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
 import { agentName, cleanName, money, modelLabel, niceModel, stamp, startOfTodayIso, tokens } from "../format";
 import { providerName, useT } from "../i18n";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
@@ -85,6 +85,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
     } catch (e) { setMsg(String(e)); }
   };
 
+  const ready = sum !== null; // before the first answer nothing is known, so nothing may read as 0
   const ps = provider ? sum?.by_provider.find((p) => p.provider === provider) : null;
   const reqToday = provider ? ps?.requests ?? 0 : sum?.requests ?? 0;
   // nothing was observed today: a counted zero, not an unknown value (unknown stays "—")
@@ -134,13 +135,13 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
       {(!provider || provider === "anthropic") && <FableWatch compact />}
       <div className="kpis">
-        <Kpi label={t("kpi_cost")} value={money(cost)} note={`${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
-        <Kpi label={t("kpi_tokens")} value={tokens(tok)} note={sum && reqToday === 0 ? "לא נספרו בקשות היום" : t("kpi_tokens_note")} icon={<Layers color="#7c4dff" />} tint="#efe8ff" onClick={() => go("reports")} />
-        <Kpi label={t("monthly_budget")} value={monthly?.percent != null ? `${Math.round(monthly.percent)}%` : monthly ? "—" : "אין"}
-          note={monthly ? `${money(monthly.spent_known, monthly.budget.currency)} ${t("limit")} ${money(monthly.budget.limit_amount, monthly.budget.currency)}${monthly.requests_without_cost > 0 ? ` · ${monthly.requests_without_cost} ללא עלות` : ""}` : "לא הוגדר תקציב · לחץ להגדרה"}
+        <Kpi label={t("kpi_cost")} value={ready ? money(cost) : "…"} note={!ready ? "טוען…" : `${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
+        <Kpi label={t("kpi_tokens")} value={ready ? tokens(tok) : "…"} note={!ready ? "טוען…" : sum && reqToday === 0 ? "לא נספרו בקשות היום" : t("kpi_tokens_note")} icon={<Layers color="#7c4dff" />} tint="#efe8ff" onClick={() => go("reports")} />
+        <Kpi label={t("monthly_budget")} value={monthly?.percent != null ? `${Math.round(monthly.percent)}%` : monthly ? "—" : ready ? "אין" : "…"}
+          note={monthly ? `${money(monthly.spent_known, monthly.budget.currency)} ${t("limit")} ${money(monthly.budget.limit_amount, monthly.budget.currency)}${monthly.requests_without_cost > 0 ? ` · ${monthly.requests_without_cost} ללא עלות` : ""}` : ready ? "לא הוגדר תקציב · לחץ להגדרה" : "טוען…"}
           icon={<PieChart color="#d97706" />} tint="#fff4df" alert={(monthly?.percent ?? 0) >= 100} onClick={() => go("budgets")} />
-        <Kpi label={t("kpi_agents")} value={String(activeRuns.length)} note="מנוהלים על ידי המערכת" icon={<Users color="#3b82f6" />} tint="#e6f1ff" onClick={() => go("agents")} />
-        <Kpi label={t("kpi_alerts")} value={String(alerts.length)} note={alerts[0] ? `${alerts[0].title} · ${alerts[0].evidence}` : "אין התראות פתוחות"} icon={<Bell color="#e11d48" />} tint="#ffe4e6" alert={alerts.length > 0} onClick={() => go("alerts")} />
+        <Kpi label={t("kpi_agents")} value={ready ? String(activeRuns.length) : "…"} note="מנוהלים על ידי המערכת" icon={<Users color="#3b82f6" />} tint="#e6f1ff" onClick={() => go("agents")} />
+        <Kpi label={t("kpi_alerts")} value={ready ? String(alerts.length) : "…"} note={alerts[0] ? `${alerts[0].title} · ${alerts[0].evidence}` : ready ? "אין התראות פתוחות" : "טוען…"} icon={<Bell color="#e11d48" />} tint="#ffe4e6" alert={alerts.length > 0} onClick={() => go("alerts")} />
       </div>
 
       <SplitPane
@@ -148,7 +149,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         storageKey="homeSplit"
         defaultRatio={1 / 2.2}
         labels={{ divider: "גרור כדי להרחיב או לצמצם את העמודות (חצים במקלדת, לחיצה כפולה לאיפוס)", swap: "החלף צדדים בין העמודות" }}
-        first={<PlanUsage plans={plans} provider={provider} onChanged={() => api.planUsage().then(setPlans).catch(() => {})} />}
+        first={<PlanUsage plans={plans} provider={provider} loading={!ready} onChanged={() => api.planUsage().then(setPlans).catch(() => {})} />}
         second={<Card
           className="fit-card activity"
           title={<><Activity size={18} color="#7c4dff" /> {t("live_activity")}</>}
@@ -163,7 +164,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={7}><Empty>{t("empty_activity")}</Empty></td></tr>
+                  <tr><td colSpan={7}>{ready ? <Empty>{t("empty_activity")}</Empty> : <Loading />}</td></tr>
                 )}
                 {shown.map(({ g, r: child }) => {
                   const single = g.rows.length === 1;
@@ -257,7 +258,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
               <ProviderGlyph p={p} size={22} />
               <span className="provider-text">
                 <strong>{providerName[p]}</strong>
-                <span className="hint" data-testid={`counting-${p}`}>{n > 0 ? `נספרו היום ${n} בקשות` : geminiApp ? "האפליקציה למחשב לא ניתנת למדידה" : linked ? "נספר בעבר, היום עוד לא" : silent ? "התוסף עוד לא שלח נתונים" : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
+                <span className="hint" data-testid={`counting-${p}`}>{!ready ? "טוען…" : n > 0 ? `נספרו היום ${n} בקשות` : geminiApp ? "האפליקציה למחשב לא ניתנת למדידה" : linked ? "נספר בעבר, היום עוד לא" : silent ? "התוסף עוד לא שלח נתונים" : web ? "לספירה באתר: התקן תוסף דפדפן" : keyOk ? "מפתח תקין, לא נספר שימוש היום" : "לא נספר שימוש היום"}</span>
               </span>
               <span className={`dot-state ${n > 0 ? "ok" : keyOk || linked ? "warn" : ""}`} aria-hidden />
               <strong className="ltr">{n > 0 ? money(ps?.cost_known ?? null) : ""}</strong>

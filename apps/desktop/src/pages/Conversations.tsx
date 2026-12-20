@@ -3,7 +3,7 @@
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { biz, type BizProject, type Conversation, type WorkRow } from "../bizApi";
-import { Bidi, Card, Empty, More, Pager, ProviderGlyph, useSize } from "../components/common";
+import { Bidi, Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "../components/common";
 import { cleanName, stamp, tokens } from "../format";
 import { providerName, providerTab } from "../i18n";
 
@@ -25,6 +25,7 @@ export function Conversations() {
   const [project, setProject] = useState("");
   const [page, setPage] = useState(0);
   const [data, setData] = useState<{ items: Conversation[]; total: number }>({ items: [], total: 0 });
+  const [ready, setReady] = useState(false);
   const [projects, setProjects] = useState<BizProject[]>([]);
   const [sel, setSel] = useState<Conversation | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -33,7 +34,7 @@ export function Conversations() {
 
   const load = useCallback(() => {
     biz.conversations({ q: q.trim() || undefined, provider: prov || null, project_id: project ? Number(project) : null, limit: per, offset: page * per })
-      .then(setData).catch((e) => setMsg(String(e)));
+      .then((d) => { setData(d); setReady(true); }).catch((e) => setMsg(String(e)));
   }, [q, prov, project, page, per]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { biz.overview().then((o) => setProjects(o.projects)).catch(() => {}); }, []);
@@ -57,12 +58,12 @@ export function Conversations() {
           <option value="">כל הפרויקטים</option>
           {projects.map((p) => <option key={p.id} value={p.id}>{p.client_name} · {p.name}</option>)}
         </select>
-        <span className="hint" style={{ margin: 0 }}>{data.total} שיחות</span>
+        <span className="hint" style={{ margin: 0 }}>{ready ? `${data.total} שיחות` : ""}</span>
       </div>
       <div className={`grow ${sel ? "split wide-left" : ""}`} style={{ display: sel ? undefined : "flex" }}>
         <Card className="fit-card" title={null}>
           <div className="fit" ref={ref}>
-            {data.total === 0 ? <Empty>אין שיחות להצגה. שיחות מופיעות כשכלי מחובר מדווח על שיחה, למשל Claude Code,‏ Codex,‏ Antigravity CLI או Grok Build.</Empty> : (
+            {!ready ? <Loading /> : data.total === 0 ? <Empty>אין שיחות להצגה. שיחות מופיעות כשכלי מחובר מדווח על שיחה, למשל Claude Code,‏ Codex,‏ Antigravity CLI או Grok Build.</Empty> : (
               <table className="conv-table">
                 <thead><tr><th style={{ width: "38%" }}>שיחה</th>{!sel && <th>חשבון</th>}<th>פרויקט</th><th style={{ width: 80 }}>בקשות</th><th style={{ width: 90 }}>טוקנים</th><th style={{ width: 120 }}>עודכן</th></tr></thead>
                 <tbody>

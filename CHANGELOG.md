@@ -8,6 +8,14 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 ### Added
 - Subscription cards: edit (name, e-mail, plan, workspace), delete (archived; history kept, identities return to pending),
   and "unlink" per linked identity, shown in readable words.
+## [Unreleased] - 2026-12-20 — nothing cut, nothing that looks empty while loading
+### Fixed
+- Home, Conversations, Charts, Subscriptions, Computers and Projects say "loading" until the first answer, instead of 0 or "no data".
+- Pending identities: Hebrew word order, and a readable short name instead of a long account id (whole id in the tooltip).
+- Charts: the period total and the number of requests without data no longer mix.
+- Home: the Grok card and the small-window button are not cut; conversation names get the model column's room when the
+  column is narrow (the model moves under the name). In compact quota cards the 7-day count moved to the tooltip.
+
 ## [Unreleased] - 2026-12-20 — clearer data on every screen
 ### Fixed
 - Dark theme: the open-alerts card had light text on a light background; a long model name is cut at its end, not its start.
