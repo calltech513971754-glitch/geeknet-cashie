@@ -1,6 +1,14 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — subscriptions: edit, delete, link unnamed activity
+### Fixed
+- "Pending" identities without an account or e-mail (Grok Build, browser sites) failed to link ("invalid type: null").
+  They now link as "<provider> activity without an account name" (stored as account id `unnamed:<provider>`).
+### Added
+- Subscription cards: edit (name, e-mail, plan, workspace), delete (archived; history kept, identities return to pending),
+  and "unlink" per linked identity, shown in readable words.
+
 ## [Unreleased] - 2026-12-20 — Grok weekly quota and Grok card
 ### Added
 - Grok: the weekly included usage of the plan (% used, reset day, plan name) is read from the visible text of grok.com's own

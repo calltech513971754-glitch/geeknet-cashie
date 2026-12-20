@@ -3,7 +3,7 @@
 import { Power } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
-import { biz, channelHe, controlHe, type PendingAccount, type SubItem } from "../bizApi";
+import { biz, channelHe, controlHe, type PendingAccount, type SubItem, type Subscription } from "../bizApi";
 import { Bidi, Card, Empty, More, Pager, ProviderGlyph, usePaged } from "../components/common";
 import { providerTab } from "../i18n";
 import type { Account } from "../types";
@@ -11,6 +11,12 @@ import type { Account } from "../types";
 const providers = Object.keys(providerTab);
 const planKinds = ["Free", "Pro", "Plus", "Max", "Team", "Business", "Enterprise", "API"];
 const fmtTok = (n: number | null) => (n == null ? "לא ידוע" : n.toLocaleString("he-IL"));
+/** An identity as the user reads it. `unnamed:<provider>` = that provider's activity without any account name. */
+export function linkText(kind: string, value: string): string {
+  if (kind === "account_id" && value.startsWith("unnamed:")) return `פעילות ${providerTab[value.slice(8)] ?? value.slice(8)} בלי שם חשבון`;
+  const k: Record<string, string> = { account_id: "מזהה חשבון", email: "דוא״ל", api_account: "חשבון API", config_dir: "תיקיית הגדרות" };
+  return `${k[kind] ?? kind}: ${value}`;
+}
 const when = (s: string | null) => (s ? new Date(s).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
 
 export function Subscriptions({ provider }: { provider: string | null }) {
@@ -21,6 +27,8 @@ export function Subscriptions({ provider }: { provider: string | null }) {
   const [confirmOff, setConfirmOff] = useState<SubItem | null>(null);
   const [form, setForm] = useState({ provider: provider ?? "anthropic", label: "", email: "", plan: "", workspace: "" });
   const [linkFor, setLinkFor] = useState<Record<string, string>>({});
+  const [edit, setEdit] = useState<Subscription | null>(null);
+  const [confirmDel, setConfirmDel] = useState<SubItem | null>(null);
 
   const load = useCallback(() => {
     biz.subscriptions().then((r) => { setItems(r.items); setPending(r.pending); }).catch((e) => setMsg(String(e)));
@@ -96,11 +104,19 @@ export function Subscriptions({ provider }: { provider: string | null }) {
                     </div>
                     <div className="row space" style={{ gap: 6 }}>
                       <span className="hint" style={{ margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>פעילות אחרונה: {when(it.usage_30d.last_activity_at)} · {it.links.length} מזהים</span>
+                      <button className="btn" onClick={() => setEdit({ ...s })}>ערוך</button>
+                      <button className="btn danger" onClick={() => setConfirmDel(it)}>מחק</button>
                       <More iconOnly title={`שליטה במנוי ${s.label}`}>
                         <p><strong>נשלט בפועל (ON/OFF חוסם):</strong> {pw.enforced_channels.length ? pw.enforced_channels.map((c) => channelHe[c] ?? c).join(", ") : "אין"}</p>
                         <p><strong>ניטור בלבד (אין דרך רשמית לחסום):</strong> {pw.monitor_only_channels.map((c) => channelHe[c] ?? c).join(", ") || "—"}</p>
                         <p>ריצות מנוהלות פעילות: {pw.running_managed}. שינוי אחרון: {when(pw.changed_at)}{pw.reason ? ` (${pw.reason})` : ""}.</p>
-                        <p><strong>מזהים משויכים:</strong> {it.links.length ? it.links.map((l) => `${l.match_kind}: ${l.match_value}`).join(" · ") : "אין. בקשות לא ישויכו למנוי הזה עד שתשייך מזהה."}</p>
+                        <p><strong>מזהים משויכים:</strong> {it.links.length ? "" : "אין. בקשות לא ישויכו למנוי הזה עד שתשייך מזהה."}</p>
+                        {it.links.map((l) => (
+                          <p key={`${l.match_kind}:${l.match_value}`} className="row space" style={{ gap: 6 }}>
+                            <span><Bidi>{linkText(l.match_kind, l.match_value)}</Bidi></span>
+                            <button className="btn" onClick={() => run(() => biz.unlinkSubscription(l.match_kind, l.match_value), "השיוך בוטל. הבקשות של המזהה חזרו ל\"ממתין לשיוך\".")}>בטל שיוך</button>
+                          </p>
+                        ))}
                         {pw.last_results.length > 0 && <p><strong>תוצאות אחרונות:</strong> {pw.last_results.slice(0, 5).map((r) => `${when(r.at)} ${channelHe[r.channel] ?? r.channel}: ${r.outcome}${r.detail ? ` (${r.detail})` : ""}`).join(" · ")}</p>}
                         <p><strong>שיוך חשבון API (המפתח שלו נשמר במסך "חשבונות API"):</strong></p>
                     <div className="mini-form">
@@ -125,6 +141,41 @@ export function Subscriptions({ provider }: { provider: string | null }) {
           <PendingList pending={pending} items={items} onLink={(subId, kind, value) => run(() => biz.linkSubscription(subId, kind, value), "שויך. הבקשות הקודמות של המזהה הזה עברו למנוי.")} />
         </Card>
       </div>
+
+      {edit && (
+        <div className="drawer-bg" onClick={() => setEdit(null)}>
+          <div className="card drawer" role="dialog" aria-modal="true" aria-label="עריכת מנוי" onClick={(e) => e.stopPropagation()} style={{ width: "min(560px, 92vw)" }}>
+            <h3>עריכת מנוי</h3>
+            <div className="mini-form" style={{ flexWrap: "wrap" }}>
+              <input aria-label="שם המנוי" value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} />
+              <input aria-label="דוא״ל החשבון" className="ltr" placeholder="name@example.com" value={edit.account_email ?? ""} onChange={(e) => setEdit({ ...edit, account_email: e.target.value || null })} />
+              <select aria-label="סוג תוכנית" value={edit.plan_kind ?? ""} onChange={(e) => setEdit({ ...edit, plan_kind: e.target.value || null })}>
+                <option value="">תוכנית: לא ידוע</option>
+                {planKinds.map((k) => <option key={k} value={k}>{k}</option>)}
+              </select>
+              <input aria-label="Workspace או ארגון" placeholder="Workspace / ארגון (רשות)" value={edit.workspace ?? ""} onChange={(e) => setEdit({ ...edit, workspace: e.target.value || null })} />
+            </div>
+            <p className="hint">שינוי הדוא״ל כאן לא משייך בקשות. כדי לשייך, בחר מנוי ליד המזהה ב"ממתין לשיוך".</p>
+            <div className="row">
+              <button className="btn primary" disabled={!edit.label.trim()} onClick={() => { const e = edit; setEdit(null); run(() => biz.updateSubscription(e), "המנוי עודכן"); }}>שמור</button>
+              <button className="btn" onClick={() => setEdit(null)}>ביטול</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDel && (
+        <div className="drawer-bg" onClick={() => setConfirmDel(null)}>
+          <div className="card drawer" role="alertdialog" aria-modal="true" aria-label="אישור מחיקת מנוי" onClick={(e) => e.stopPropagation()} style={{ width: "min(520px, 92vw)" }}>
+            <h3>למחוק את {confirmDel.subscription.label}?</h3>
+            <p>המנוי יוסר מהרשימה, והמזהים שלו ({confirmDel.links.length}) יחזרו ל"ממתין לשיוך". הבקשות וההיסטוריה לא נמחקות.</p>
+            <div className="row">
+              <button className="btn danger" onClick={() => { const it = confirmDel; setConfirmDel(null); run(() => biz.deleteSubscription(it.subscription.id), "המנוי נמחק"); }}>מחק</button>
+              <button className="btn" onClick={() => setConfirmDel(null)}>ביטול</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmOff && (
         <div className="drawer-bg" onClick={() => setConfirmOff(null)}>
@@ -151,14 +202,16 @@ function PendingList({ pending, items, onLink }: { pending: PendingAccount[]; it
       <div className="fit" ref={paged.ref}>
         {pending.length === 0 && <Empty>כל הפעילות שזוהתה משויכת למנוי, או שעוד לא נאספה פעילות.</Empty>}
         {paged.slice.map((p) => {
-          const kind = p.account_id ? "account_id" : "email";
-          const value = (p.account_id ?? p.email) as string;
+          // no account and no e-mail (Grok Build, browser sites): link that provider's unnamed activity
+          const kind = p.account_id ? "account_id" : p.email ? "email" : "provider";
+          const value = (p.account_id ?? p.email ?? p.provider ?? "") as string;
+          const name = p.email ?? (p.account_id ? p.account_id : `פעילות ${providerTab[p.provider ?? ""] ?? p.provider ?? ""} בלי שם חשבון`);
           const key = `${kind}:${value}`;
           const options = items.filter((i) => !p.provider || i.subscription.provider === p.provider);
           return (
             <div key={key} className="sub-card" style={{ marginBottom: 6 }}>
               <div className="row space">
-                <span className="row" style={{ gap: 6, minWidth: 0 }}>{p.provider && <ProviderGlyph p={p.provider} size={16} />}<span className="label"><Bidi>{p.email ?? p.account_id}</Bidi></span></span>
+                <span className="row" style={{ gap: 6, minWidth: 0 }}>{p.provider && <ProviderGlyph p={p.provider} size={16} />}<span className="label"><Bidi>{name}</Bidi></span></span>
                 <span className="hint" style={{ margin: 0 }}>{p.requests} בקשות</span>
               </div>
               <div className="mini-form">
@@ -166,7 +219,7 @@ function PendingList({ pending, items, onLink }: { pending: PendingAccount[]; it
                   <option value="">בחר מנוי…</option>
                   {options.map((i) => <option key={i.subscription.id} value={i.subscription.id}>{i.subscription.label}</option>)}
                 </select>
-                <button className="btn" disabled={!pick[key]} onClick={() => onLink(pick[key], kind, value)}>שייך</button>
+                <button className="btn" disabled={!pick[key] || !value} onClick={() => onLink(pick[key], kind, value)}>שייך</button>
               </div>
             </div>
           );
