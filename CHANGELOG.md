@@ -1,6 +1,10 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — new client and project straight from the timer pop-up
+### Added
+- Timer pop-up: the client list ends with "+ new client" and the project list with "+ new project for <client>".
+  A small form opens in the row; the new project is created under the chosen client and selected, ready for "assign".
 ## [Unreleased] - 2026-12-20 — subscriptions: edit, delete, link unnamed activity
 ### Fixed
 - "Pending" identities without an account or e-mail (Grok Build, browser sites) failed to link ("invalid type: null").
