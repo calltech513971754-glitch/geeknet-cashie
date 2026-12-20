@@ -79,3 +79,24 @@ describe("new client and project from the pop-up", () => {
     await waitFor(() => expect(action).toHaveBeenCalledWith("assign", 4, 9));
   });
 });
+
+describe("jump back to the conversation", () => {
+  it("shows a jump button only when the app knows a link, and opens it by timer id", async () => {
+    vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 6, open_link: "codex://threads/019b2c3d-aaaa" }), t({ id: 7 })], enabled: true, popup: true, idle_min: 15 });
+    vi.spyOn(biz, "overview").mockResolvedValue({ clients: [], projects: [], progress: {}, contracts: [], balances: {}, unmapped_folders: [] });
+    const open = vi.spyOn(biz, "openConvTimerLink").mockResolvedValue();
+    render(<ConversationTimers compact />);
+    await waitFor(() => expect(screen.getAllByTestId("conv-timer")).toHaveLength(2));
+    expect(screen.getAllByTestId("ct-open")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("ct-open"));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(6));
+  });
+
+  it("the + next to the project list asks for a client first when none is chosen", async () => {
+    vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 8 })], enabled: true, popup: true, idle_min: 15 });
+    vi.spyOn(biz, "overview").mockResolvedValue({ clients: [], projects: [], progress: {}, contracts: [], balances: {}, unmapped_folders: [] });
+    render(<ConversationTimers compact />);
+    fireEvent.click(await screen.findByTestId("ct-add-project"));
+    expect(screen.getByTestId("ct-new-client")).toBeTruthy();
+  });
+});

@@ -1615,6 +1615,7 @@ pub fn run() {
             biz_cmds::set_conv_timer_settings,
             biz_cmds::open_timers_window,
             biz_cmds::hide_timers_window,
+            biz_cmds::open_conv_timer_link,
             biz_cmds::subscriptions_overview,
             biz_cmds::add_subscription,
             biz_cmds::update_subscription,
