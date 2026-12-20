@@ -619,6 +619,11 @@ pub struct Filter {
     pub until: Option<String>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
+    /// Keep only the newest N requests of each conversation (provider + session id), so one busy
+    /// conversation can't push the others out of a short list. A request without a session id is
+    /// its own conversation.
+    #[serde(default)]
+    pub per_session: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1282,6 +1287,13 @@ impl Store {
         push("agent =", &f.agent);
         push("first_seen_at >=", &f.since);
         push("first_seen_at <", &f.until);
+        if let Some(n) = f.per_session {
+            sql.push_str(&format!(
+                " AND id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY provider, COALESCE(session_id, 'req:' || id) ORDER BY first_seen_at DESC, id DESC) AS rn
+                               FROM requests WHERE status IS NOT 'observed') WHERE rn <= {})",
+                n.clamp(1, 1000)
+            ));
+        }
         sql.push_str(&format!(" ORDER BY first_seen_at DESC LIMIT {} OFFSET {}", f.limit.unwrap_or(200).min(1000), f.offset.unwrap_or(0)));
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map(rusqlite::params_from_iter(args.iter()), |r| {
@@ -1944,5 +1956,38 @@ mod page_view_tests {
         assert_eq!(s.list_requests(&Filter::default()).unwrap().len(), 1);
         // the extension still shows as working (its observations are kept)
         assert!(s.source_activity().unwrap().iter().any(|(src, n, _)| src == "chrome_ext" && *n == 1));
+    }
+
+    /// The home list: one busy conversation must not push the other recent conversations out.
+    #[test]
+    fn per_session_keeps_other_conversations_in_a_short_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&dir.path().join("c.sqlite")).unwrap();
+        let obs = |id: String, sess: Option<&str>, at: String| Observation {
+            source: "test".into(),
+            source_event_id: id,
+            provider: Some("anthropic".into()),
+            session_id: sess.map(Into::into),
+            status: Some("ok".into()),
+            event_time: Some(at.clone()),
+            started_at: Some(at),
+            is_final: true,
+            ..Default::default()
+        };
+        s.ingest(&obs("lone".into(), None, "2026-12-20T08:00:00Z".into())).unwrap();
+        for i in 0..3 {
+            s.ingest(&obs(format!("q{i}"), Some("quiet"), format!("2026-12-20T09:0{i}:00Z"))).unwrap();
+        }
+        for i in 0..15 {
+            s.ingest(&obs(format!("b{i}"), Some("busy"), format!("2026-12-20T10:{i:02}:00Z"))).unwrap();
+        }
+        let plain = s.list_requests(&Filter { limit: Some(10), ..Default::default() }).unwrap();
+        assert!(plain.iter().all(|r| r.session_id.as_deref() == Some("busy")));
+        let rows = s.list_requests(&Filter { limit: Some(10), per_session: Some(5), ..Default::default() }).unwrap();
+        let n = |sess: Option<&str>| rows.iter().filter(|r| r.session_id.as_deref() == sess).count();
+        assert_eq!((n(Some("busy")), n(Some("quiet")), n(None)), (5, 3, 1));
+        // newest first, and the busy rows kept are its newest ones
+        assert!(rows.windows(2).all(|w| w[0].first_seen_at >= w[1].first_seen_at));
+        assert!(rows[0].first_seen_at.starts_with("2026-12-20T10:14"), "{}", rows[0].first_seen_at);
     }
 }
