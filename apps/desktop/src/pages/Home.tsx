@@ -215,7 +215,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                           </div>
                         )}
                       </td>
-                      <td className="c-model" title={model}><bdi>{modelShort}</bdi></td>
+                      <td className="c-model" dir="auto" title={model}><bdi>{modelShort}</bdi></td>
                       <td className="ltr" title={tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.partial ? "+" : ""}</td>
                       <td className="c-proj" title={`${project ? `${t("col_project")}: ${project}${r.project_label && r.project ? ` (${r.project})` : ""} · ` : ""}${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{child ? "" : project ? <bdi>{project}</bdi> : <span className="muted">{t("unknown")}</span>}</td>
                       <td className="c-state">{held ? <span className="badge" title="לחץ על השורה לשליטה בשיחה">{held}</span> : managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>

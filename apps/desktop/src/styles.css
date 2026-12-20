@@ -474,3 +474,6 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .conv-cell > span { min-width: 0; flex: 1; }
 .conv-cell strong, .conv-cell .hint { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; }
 .conv-cell .hint { font-size: 12px; }
+[dir="rtl"] .activity td.c-model { text-align: right; }
+/* the light pink of an alert card hides light text */
+[data-theme="dark"] .card.kpi.alert, [data-theme="contrast"] .card.kpi.alert { background: #3a1a2c; border-color: #9f3a56; }

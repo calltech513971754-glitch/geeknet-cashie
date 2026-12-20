@@ -5,12 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { biz, channelHe, controlHe, type PendingAccount, type SubItem, type Subscription } from "../bizApi";
 import { Bidi, Card, Empty, More, Pager, ProviderGlyph, usePaged } from "../components/common";
+import { stamp } from "../format";
 import { providerTab } from "../i18n";
 import type { Account } from "../types";
 
 const providers = Object.keys(providerTab);
 const planKinds = ["Free", "Pro", "Plus", "Max", "Team", "Business", "Enterprise", "API"];
-const fmtTok = (n: number | null) => (n == null ? "לא ידוע" : n.toLocaleString("he-IL"));
+const fmtTok = (n: number | null) => (n == null ? "לא ידוע" : n.toLocaleString("en-US"));
 /** An identity as the user reads it. `unnamed:<provider>` = that provider's activity without any account name. */
 export function linkText(kind: string, value: string): string {
   if (kind === "account_id" && value.startsWith("unnamed:")) return `פעילות ${providerTab[value.slice(8)] ?? value.slice(8)} בלי שם חשבון`;
@@ -103,7 +104,7 @@ export function Subscriptions({ provider }: { provider: string | null }) {
                       24 שעות: {it.usage_24h.requests} בקשות · טוקנים {fmtTok(it.usage_24h.tokens_known)}{it.usage_24h.requests_without_tokens ? ` (+${it.usage_24h.requests_without_tokens} בלי נתון)` : ""} · עלות API {it.usage_24h.cost_known_usd ? `$${it.usage_24h.cost_known_usd}` : "לא ידוע"}
                     </div>
                     <div className="row space" style={{ gap: 6 }}>
-                      <span className="hint" style={{ margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>פעילות אחרונה: {when(it.usage_30d.last_activity_at)} · {it.links.length} מזהים</span>
+                      <span className="hint" style={{ margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>פעילות: {it.usage_30d.last_activity_at ? stamp(it.usage_30d.last_activity_at) : "—"} · {it.links.length} מזהים</span>
                       <button className="btn" onClick={() => setEdit({ ...s })}>ערוך</button>
                       <button className="btn danger" onClick={() => setConfirmDel(it)}>מחק</button>
                       <More iconOnly title={`שליטה במנוי ${s.label}`}>

@@ -10,6 +10,7 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   and "unlink" per linked identity, shown in readable words.
 ## [Unreleased] - 2026-12-20 — clearer data on every screen
 ### Fixed
+- Dark theme: the open-alerts card had light text on a light background; a long model name is cut at its end, not its start.
 - Daily and weekly token charts counted cache tokens twice (the input count already includes them), showing almost double.
 - Dark theme: the ChatGPT and Grok marks were black on a dark background; they now follow the text colour.
 - Computers and Projects: tokens and cost that are not known read "unknown" instead of 0; projects use the name you gave them.
