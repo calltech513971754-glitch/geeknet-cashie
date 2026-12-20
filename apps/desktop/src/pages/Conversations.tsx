@@ -4,10 +4,20 @@ import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { biz, type BizProject, type Conversation, type WorkRow } from "../bizApi";
 import { Bidi, Card, Empty, More, Pager, ProviderGlyph, useSize } from "../components/common";
-import { providerTab } from "../i18n";
+import { cleanName, stamp, tokens } from "../format";
+import { providerName, providerTab } from "../i18n";
 
 const srcHe: Record<Conversation["title_source"], string> = { manual: "שם ידני", source: "שם מהכלי", first_message: "מההודעה הראשונה", fallback: "שם זמני" };
 const ROW_H = 46;
+
+/** The shown name: a real one, else "project (or provider) · when it started" — never a file path or a bare id. */
+export function convTitle(c: Conversation): { text: string; real: boolean } {
+  const name = c.title_source === "fallback" ? null : cleanName(c.title);
+  return name ? { text: name, real: true } : { text: `${c.project_name ?? c.folder ?? providerName[c.provider ?? ""] ?? "שיחה"} · ${stamp(c.created_at)}`, real: false };
+}
+
+const TOOL: Record<string, string> = { claude_code: "Claude Code", codex: "Codex", gemini_cli: "Gemini CLI" };
+const toolName = (c: Conversation) => (c.tool ? TOOL[c.tool] ?? c.tool : providerName[c.provider ?? ""] ?? "כלי לא ידוע");
 
 export function Conversations() {
   const [q, setQ] = useState("");
@@ -52,17 +62,18 @@ export function Conversations() {
       <div className={`grow ${sel ? "split wide-left" : ""}`} style={{ display: sel ? undefined : "flex" }}>
         <Card className="fit-card" title={null}>
           <div className="fit" ref={ref}>
-            {data.total === 0 ? <Empty>אין שיחות להצגה. שיחות מופיעות כשכלי מדווח מזהה שיחה (Claude Code, Codex, Gemini CLI).</Empty> : (
-              <table>
-                <thead><tr><th style={{ width: "40%" }}>שיחה</th><th>חשבון</th><th>פרויקט</th><th style={{ width: 80 }}>בקשות</th><th style={{ width: 110 }}>עדכון</th></tr></thead>
+            {data.total === 0 ? <Empty>אין שיחות להצגה. שיחות מופיעות כשכלי מחובר מדווח על שיחה, למשל Claude Code,‏ Codex,‏ Antigravity CLI או Grok Build.</Empty> : (
+              <table className="conv-table">
+                <thead><tr><th style={{ width: "38%" }}>שיחה</th>{!sel && <th>חשבון</th>}<th>פרויקט</th><th style={{ width: 80 }}>בקשות</th><th style={{ width: 90 }}>טוקנים</th><th style={{ width: 120 }}>עודכן</th></tr></thead>
                 <tbody>
                   {data.items.map((c) => (
                     <tr key={c.id} onClick={() => setSel(c)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
-                      <td title={c.title}><span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>{c.provider && <ProviderGlyph p={c.provider} size={16} />}<span style={{ overflow: "hidden", textOverflow: "ellipsis" }} className={c.title_source === "fallback" ? "muted" : ""}>{c.title}</span></span></td>
-                      <td>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא משויך</span>}</td>
-                      <td>{c.project_name ? `${c.client_name ?? ""} · ${c.project_name}` : c.folder ? <span className="muted">{c.folder}</span> : <span className="muted">—</span>}</td>
-                      <td className="ltr">{c.requests}</td>
-                      <td className="ltr muted">{c.updated_at.slice(5, 16).replace("T", " ")}</td>
+                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto">{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
+                      {!sel && <td title={c.account_label ?? undefined}>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא ידוע</span>}</td>}
+                      <td>{c.project_name ? [c.client_name, c.project_name].filter(Boolean).join(" · ") : c.folder ? <bdi>{c.folder}</bdi> : <span className="muted">—</span>}</td>
+                      <td>{c.requests.toLocaleString("en-US")}</td>
+                      <td title={c.tokens_known == null ? "הכלי לא מסר מספר טוקנים" : c.tokens_known.toLocaleString("en-US")}>{c.tokens_known == null ? <span className="muted">לא ידוע</span> : <bdi>{tokens(c.tokens_known)}</bdi>}</td>
+                      <td className="muted">{stamp(c.updated_at)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -88,11 +99,12 @@ function ConversationDetails({ c, projects, onClose, onChanged }: { c: Conversat
   return (
     <Card className="fit-card" title="פרטי שיחה" extra={<button className="btn" onClick={onClose}>סגור</button>}>
       <dl className="kv" style={{ fontSize: 13 }}>
-        <dt>שם</dt><dd>{c.title} <span className="badge nodot muted">{srcHe[c.title_source]}</span></dd>
-        <dt>ספק / כלי</dt><dd>{c.provider ? providerTab[c.provider] ?? c.provider : "לא ידוע"}{c.tool ? <> · <Bidi>{c.tool}</Bidi></> : null}</dd>
+        <dt>שם</dt><dd><bdi>{convTitle(c).text}</bdi> <span className="badge nodot muted">{convTitle(c).real ? srcHe[c.title_source] : "אין שם, אפשר לתת כאן"}</span></dd>
+        <dt>ספק / כלי</dt><dd>{c.provider ? providerTab[c.provider] ?? c.provider : "לא ידוע"}{c.tool ? <> · <Bidi>{toolName(c)}</Bidi></> : null}</dd>
         <dt>מזהה</dt><dd><Bidi>{c.source_session_id}</Bidi> <button className="btn icon-only" aria-label="העתק מזהה" onClick={() => navigator.clipboard?.writeText(c.source_session_id).then(() => onChanged("המזהה הועתק")).catch(() => {})}><Copy size={13} /></button></dd>
-        <dt>טוקנים</dt><dd className="ltr">{c.tokens_known == null ? "לא ידוע" : c.tokens_known.toLocaleString("he-IL")}</dd>
-        <dt>נוצרה</dt><dd className="ltr">{c.created_at.slice(0, 16).replace("T", " ")}</dd>
+        <dt>טוקנים</dt><dd className="ltr">{c.tokens_known == null ? "לא ידוע" : c.tokens_known.toLocaleString("en-US")}</dd>
+        <dt>התחילה</dt><dd>{stamp(c.created_at)}</dd>
+        <dt>עודכנה</dt><dd>{stamp(c.updated_at)}</dd>
       </dl>
       <div className="mini-form" style={{ marginTop: 8 }}>
         <input aria-label="שם ידני" placeholder="שם ידני" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} style={{ flex: 1 }} />

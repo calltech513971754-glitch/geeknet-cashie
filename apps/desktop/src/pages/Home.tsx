@@ -2,7 +2,7 @@ import { Activity, Bell, ChevronDown, ChevronLeft, Coins, Layers, Pause, Pencil,
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type ToolStatus } from "../api";
 import { Card, Empty, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
-import { money, modelLabel, startOfTodayIso, time, tokens } from "../format";
+import { agentName, cleanName, money, modelLabel, niceModel, stamp, startOfTodayIso, tokens } from "../format";
 import { providerName, useT } from "../i18n";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
 import { PlanUsage } from "../components/PlanUsage";
@@ -158,7 +158,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
             <table>
               <thead>
                 <tr>
-                  <th className="c-time">שעה</th><th>שיחה / מנוי</th><th className="c-model">{t("col_model")}</th><th className="c-tok">טוקנים</th><th className="c-proj">{t("col_project")}</th><th className="c-state">{t("col_state")}</th>{actionCol && <th className="c-act">{t("col_action")}</th>}
+                  <th className="c-time">שעה</th><th>שיחה / מנוי</th><th className="c-model">{t("col_model")}</th><th className="c-tok">טוקנים</th><th className="c-proj">{t("col_project")}</th><th className="c-state">{t("col_state")}</th>{actionCol && <th className="c-act"><span className="btn-text">{t("col_action")}</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -176,7 +176,13 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                   const managed = run?.state === "running" || (many && g.rows.some(managedRow));
                   const partial = many ? g.rows.some((x) => x.usage.input_total == null && x.cost_amount == null) : r.usage.input_total == null && r.cost_amount == null;
                   const label = (x: RequestRow) => modelLabel(x, t("model_auto_unknown"), t("unknown"));
+                  const nice = (x: RequestRow) => niceModel(label(x));
                   const model = many ? groupModels(g, label) : label(r);
+                  // narrow column: the most used model, and how many others took part
+                  const modelShort = many ? groupModels(g, nice, true).replace(/ ×\d+/, "") : nice(r);
+                  const name = cleanName(r.session_name);
+                  const project = r.project_label ?? r.project;
+                  const held = r.session_id && ctl[r.session_id] && ctl[r.session_id] !== "stop" ? CTL_LABEL[ctl[r.session_id]] : null;
                   const tk = many ? groupTokens(g) : { total: rowTokens(r), partial: false };
                   const first = g.rows[g.rows.length - 1];
                   const onRow = () => (many ? toggle(g.key) : setSelected(r));
@@ -184,7 +190,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                     <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={onRow} tabIndex={0}
                       title={many ? (expanded ? "לחץ לסגירת הפירוט" : `לחץ לפירוט ${g.rows.length} הבקשות`) : "לחץ לפרטים"}
                       aria-expanded={many ? expanded : undefined} onKeyDown={(e) => e.key === "Enter" && onRow()}>
-                      <td className="ltr muted" title={many ? `${time(first.first_seen_at)}–${time(r.first_seen_at)}` : undefined}>{time(r.first_seen_at)}</td>
+                      <td className="muted" title={many ? `${stamp(first.first_seen_at)} – ${stamp(r.first_seen_at)}` : undefined}>{stamp(r.first_seen_at)}</td>
                       <td>
                         {child ? (
                           <div className="conv sub"><span className="muted">↳ בקשה {g.rows.indexOf(r) < 0 ? "" : g.rows.length - g.rows.indexOf(r)}</span></div>
@@ -193,28 +199,33 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                             {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
-                              <div className="conv-name" title={r.session_name ?? undefined}>
-                                {many && <span className="badge nodot count">{g.rows.length}</span>}
-                                {r.session_name ?? <span className="muted">{r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? t("unknown")}</span>}
+                              <div className="conv-name" dir="auto" title={name ?? (r.session_id ? fallbackTitle(first) : undefined)}>
+                                {held && <span className="badge nodot count narrow-only">{held}</span>}
+                                <bdi>{name ?? (r.session_id ? fallbackTitle(first) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}
                               </div>
-                              <div className="hint" title={r.account_label ?? r.account_id ?? undefined}>{[r.agent, r.account_label ?? (r.account_id ? `${r.account_id.slice(0, 8)}…` : null)].filter(Boolean).join(" · ")}</div>
+                              <div className="hint" title={[r.agent, r.account_label ?? r.account_id].filter(Boolean).join(" · ") || undefined}>
+                                {many && <span data-testid="conv-count">{g.rows.length} בקשות · </span>}
+                                <span className="tiny-only"><bdi>{modelShort}</bdi> · </span>
+                                {project && name && <span className="narrow-only"><bdi>{project}</bdi> · </span>}
+                                <bdi>{agentName(r.agent)}</bdi>{r.account_label ? <> · <bdi>{r.account_label}</bdi></> : null}
+                              </div>
                             </div>
                             <button className="btn icon-only rename" aria-label="שינוי שם ומיזוג שיחה" title="שינוי שם לשיחה ולפרויקט, מיזוג עם שיחה אחרת" onClick={(e) => { e.stopPropagation(); setRenaming(g); }}><Pencil size={13} /></button>
                           </div>
                         )}
                       </td>
-                      <td title={model}><span className={r.model_reported ? "ltr" : ""}>{many ? groupModels(g, label, true) : model}</span></td>
+                      <td className="c-model" title={model}><bdi>{modelShort}</bdi></td>
                       <td className="ltr" title={tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.partial ? "+" : ""}</td>
-                      <td className="c-proj" title={`${r.project_label ? `${t("col_project")}: ${r.project} · ` : ""}${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{child ? "" : r.project_label ?? r.project ?? <span className="muted">{t("unknown")}</span>}</td>
-                      <td className="c-state">{r.session_id && ctl[r.session_id] && ctl[r.session_id] !== "stop" ? <span className="badge" title="לחץ על השורה לשליטה בשיחה">{CTL_LABEL[ctl[r.session_id]]}</span> : managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
-                      {actionCol && <td onClick={(e) => e.stopPropagation()}>
+                      <td className="c-proj" title={`${project ? `${t("col_project")}: ${project}${r.project_label && r.project ? ` (${r.project})` : ""} · ` : ""}${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{child ? "" : project ? <bdi>{project}</bdi> : <span className="muted">{t("unknown")}</span>}</td>
+                      <td className="c-state">{held ? <span className="badge" title="לחץ על השורה לשליטה בשיחה">{held}</span> : managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
+                      {actionCol && <td className="c-act" onClick={(e) => e.stopPropagation()}>
                         {managed && run ? (
-                          <button className="btn danger" onClick={() => stopRun(run.id)} title={t("stop_now_hint")}><Square size={13} /> {t("stop")}</button>
+                          <button className="btn danger" onClick={() => stopRun(run.id)} title={t("stop_now_hint")}><Square size={13} /><span className="btn-text"> {t("stop")}</span></button>
                         ) : controllable(r) && !child ? (
-                          <button className="btn" onClick={() => setSelected(r)} title="עצור, השהה או העבר את השיחה לסשן חדש"><Pause size={13} /> שליטה</button>
+                          <button className="btn" onClick={() => setSelected(r)} title="שליטה: עצור, השהה או העבר את השיחה לסשן חדש" aria-label="שליטה בשיחה"><Pause size={13} /><span className="btn-text"> שליטה</span></button>
                         ) : (
-                          <button className="btn ghost-muted" disabled title={t("no_control_reason")}>{t("no_control")}</button>
+                          <button className="btn ghost-muted" disabled title={t("no_control_reason")}><span className="btn-text">{t("no_control")}</span></button>
                         )}
                       </td>}
                     </tr>
@@ -266,17 +277,17 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
 function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; groups: ActivityGroup[]; onClose: () => void; onSaved: (m: string) => void }) {
   const r = headRow(g);
   const key = convKey(r);
-  const [conv, setConv] = useState(r.session_name ?? "");
+  const [conv, setConv] = useState(cleanName(r.session_name) ?? "");
   const [proj, setProj] = useState(r.project_label ?? "");
   const [into, setInto] = useState("");
   const [err, setErr] = useState<string | null>(null);
   // other conversations of the same provider on screen, to merge this one into
   const others = groups.filter((x) => x !== g && x.rows[0].provider === r.provider);
   const merged = [...new Set(g.rows.map(convKey))].filter((k) => k !== key);
-  const nameOf = (x: ActivityGroup) => { const h = headRow(x); return `${h.session_name ?? (h.session_id ? fallbackTitle(h) : "ללא שם")} · ${time(h.first_seen_at)}`; };
+  const nameOf = (x: ActivityGroup) => { const h = headRow(x); return `${cleanName(h.session_name) ?? (h.session_id ? fallbackTitle(h) : "ללא שם")} · ${stamp(h.first_seen_at)}`; };
   const save = async () => {
     try {
-      if (conv.trim() !== (r.session_name ?? "")) await api.renameSession(r.provider, key, conv.trim() || null);
+      if (conv.trim() !== (cleanName(r.session_name) ?? "")) await api.renameSession(r.provider, key, conv.trim() || null);
       if (r.project && proj.trim() !== (r.project_label ?? "")) await api.setProjectAlias(r.project, proj.trim() || null);
       if (into === "split") for (const k of new Set(g.rows.map(convKey))) await api.linkConversation(r.provider, k, null);
       else if (into) {
@@ -311,8 +322,7 @@ function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; group
   );
 }
 
-/** Same fallback as the backend: provider · project · date · short id. Never "untitled". */
-function fallbackTitle(r: { provider: string | null; project: string | null; first_seen_at: string; session_id: string | null }) {
-  const short = (r.session_id ?? "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 6);
-  return [providerName[r.provider ?? ""] ?? "שיחה", r.project, r.first_seen_at.slice(0, 10), `#${short}`].filter(Boolean).join(" · ");
+/** A conversation without a name: "project (or provider) · when it started". Never "untitled"; the id is in the details. */
+function fallbackTitle(r: RequestRow) {
+  return `${r.project_label ?? r.project ?? providerName[r.provider ?? ""] ?? "שיחה"} · ${stamp(r.first_seen_at)}`;
 }

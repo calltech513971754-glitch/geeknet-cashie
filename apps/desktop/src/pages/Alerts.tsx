@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Card, Certainty, Empty } from "../components/common";
+import { stamp } from "../format";
 import type { AlertRow } from "../types";
 
 export function Alerts({ refreshKey }: { refreshKey: number }) {
@@ -28,7 +29,7 @@ export function Alerts({ refreshKey }: { refreshKey: number }) {
             <dt>חלון זמן</dt><dd>{a.window_secs ? `${Math.round(a.window_secs / 60)} דקות` : "—"}</dd>
             <dt>סף</dt><dd className="ltr">{a.threshold ?? "—"}</dd>
             <dt>פעולה מוצעת</dt><dd>{a.suggested_action ?? "—"}</dd>
-            <dt>נוצר</dt><dd>{new Date(a.created_at).toLocaleString("he-IL")}</dd>
+            <dt>נוצר</dt><dd>{stamp(a.created_at)}</dd>
           </dl>
         </Card>
       ))}

@@ -146,13 +146,22 @@ describe("per-model split inside a plan window", () => {
 });
 
 describe("Antigravity quota rows", () => {
-  const w = (window: string, used: number, observed_at: string) => ({ window, used_percentage: used, remaining_percentage: 100 - used, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at, tokens_in_window: null, requests_in_window: null, requests_without_tokens: null });
+  const w = (window: string, used: number, observed_at: string) => ({ window, used_percentage: used, remaining_percentage: 100 - used, resets_at: null as string | null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at, tokens_in_window: null, requests_in_window: null, requests_without_tokens: null });
   const now = "2026-12-20T06:26:00Z";
   const plan = (windows: ReturnType<typeof w>[]) => base({ provider: "google", account_id: null, windows });
 
+  it("Claude/GPT through Antigravity appears only once it was used", () => {
+    const g = w("five_hour:gemini-5h", 0, now);
+    expect(tidyPlan(plan([g, w("five_hour:3p-5h", 0, now)])).windows).toEqual([g]);
+    expect(tidyPlan(plan([g, w("five_hour:3p-5h", 1, now)])).windows).toHaveLength(2);
+    expect(tidyPlan(plan([g, { ...w("five_hour:3p-5h", 0, now), resets_at: "2026-12-20T11:00:00Z" }])).windows).toHaveLength(2);
+    // unknown is not "unused"
+    expect(tidyPlan(plan([g, { ...w("five_hour:3p-5h", 0, now), used_percentage: null as unknown as number }])).windows).toHaveLength(2);
+  });
+
   it("one row per bucket (newest reading), Gemini first", () => {
-    const p = plan([w("five_hour:3p-5h", 0, now), w("five_hour:gemini-5h", 2, now), w("five_hour:gemini_5h", 9, "2026-12-19T15:39:58Z"), w("seven_day:3p-weekly", 0, now), w("seven_day:gemini-weekly", 1, now)]);
-    expect(tidyPlan(p).windows.map((x) => [x.window, x.used_percentage])).toEqual([["five_hour:gemini-5h", 2], ["seven_day:gemini-weekly", 1], ["five_hour:3p-5h", 0], ["seven_day:3p-weekly", 0]]);
+    const p = plan([w("five_hour:3p-5h", 3, now), w("five_hour:gemini-5h", 2, now), w("five_hour:gemini_5h", 9, "2026-12-19T15:39:58Z"), w("seven_day:3p-weekly", 4, now), w("seven_day:gemini-weekly", 1, now)]);
+    expect(tidyPlan(p).windows.map((x) => [x.window, x.used_percentage])).toEqual([["five_hour:gemini-5h", 2], ["seven_day:gemini-weekly", 1], ["five_hour:3p-5h", 3], ["seven_day:3p-weekly", 4]]);
     render(<PlanUsage provider="google" plans={[p]} />);
     expect(screen.queryByTestId("plan-five_hour:gemini_5h")).toBeNull();
   });

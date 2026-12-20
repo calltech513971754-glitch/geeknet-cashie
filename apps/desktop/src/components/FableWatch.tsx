@@ -5,7 +5,7 @@
 import { AlertTriangle, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "../api";
-import { time, tokens } from "../format";
+import { cleanName, time, tokens } from "../format";
 import type { RequestRow } from "../types";
 import { SessionControl } from "./SessionControl";
 
@@ -103,7 +103,7 @@ export function FableWatch({ compact }: { compact?: boolean }) {
         <div key={s.session_id} className="fable-session">
           <div className="fable-meta">
             <span><span className="muted">מנוי:</span> <strong className="ltr">{s.account ?? "לא ידוע"}</strong></span>
-            <span><span className="muted">שיחה:</span> <strong>{s.title ?? `#${s.session_id.slice(0, 8)}`}</strong></span>
+            <span><span className="muted">שיחה:</span> <strong>{cleanName(s.title) ?? `#${s.session_id.slice(0, 8)}`}</strong></span>
             <span className="hint">אחרונה {time(s.last)} · {tokens(s.tokens)} טוקנים ב־10 דק'</span>
           </div>
           <SessionControl r={s.row} compact onChange={() => { load().catch(() => {}); }} />
