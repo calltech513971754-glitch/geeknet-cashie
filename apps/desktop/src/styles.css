@@ -224,7 +224,7 @@ dl.kv dd { margin: 0; }
 .plan-head > strong { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .plan-conv { margin-inline-start: auto; font-size: 12px; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 70px; text-align: end; }
 .plan-window { height: 42px; }
-.plan-line { display: grid; grid-template-columns: 160px minmax(40px, 1fr) 58px minmax(0, 1.2fr); align-items: center; gap: 10px; height: 24px; white-space: nowrap; }
+.plan-line { display: grid; grid-template-columns: 156px minmax(40px, 1fr) 58px minmax(0, 1.2fr); align-items: center; gap: 10px; height: 24px; white-space: nowrap; }
 .plan-label { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .plan-pct { font-size: 16px; }
 [dir="rtl"] .plan-pct { text-align: right; }
@@ -232,11 +232,11 @@ dl.kv dd { margin: 0; }
 .plan-reset { color: var(--ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
 .plan-line .progress { height: 8px; display: block; }
 .plan-line .progress > span { display: block; height: 100%; }
-.plan-more { font-size: 12px; line-height: 16px; margin: 0; padding-inline-start: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-more { font-size: 12px; line-height: 16px; margin: 0; padding-inline-start: 166px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plans.compact .plan-account { padding: 5px 10px; }
 .plans.compact .plan-head { height: 22px; }
 .plans.compact .plan-window { height: 24px; }
-.plans.compact .plan-line { grid-template-columns: 154px minmax(40px, 1fr) 46px 104px; gap: 8px; }
+.plans.compact .plan-line { grid-template-columns: 150px minmax(40px, 1fr) 46px 104px; gap: 8px; }
 .model-usage { display: inline-flex; align-items: center; gap: 8px; }
 .model-usage .hint { margin: 0; white-space: nowrap; }
 @container (max-width: 520px) { .wide-only { display: none; } }
