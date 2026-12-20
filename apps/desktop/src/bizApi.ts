@@ -62,7 +62,7 @@ export type GuardAlert = {
 export type ConvTimer = {
   id: number; provider: string; session_id: string; tool: string | null; title: string | null; folder: string | null; started_at: string; last_activity_at: string;
   ended_at: string | null; state: "running" | "ended" | "recorded" | "dismissed"; end_reason: string | null; project_id: number | null; project_name: string | null;
-  client_id: number | null; client_name: string | null; work_item_id: number | null; time_entry_id: number | null; seconds: number;
+  client_id: number | null; client_name: string | null; work_item_id: number | null; time_entry_id: number | null; seconds: number; open_link?: string | null;
 };
 export type ConvTimers = { items: ConvTimer[]; enabled: boolean; popup: boolean; idle_min: number };
 
@@ -73,6 +73,7 @@ export const biz = {
   setConvTimerSettings: (enabled: boolean, popup: boolean, idleMin: number) => call<void>("set_conv_timer_settings", { enabled, popup, idleMin }),
   openTimersWindow: () => call<void>("open_timers_window"),
   hideTimersWindow: () => call<void>("hide_timers_window"),
+  openConvTimerLink: (id: number) => call<void>("open_conv_timer_link", { id }),
   subscriptions: () => call<{ items: SubItem[]; pending: PendingAccount[] }>("subscriptions_overview"),
   addSubscription: (sub: Partial<Subscription> & { provider: string; label: string }) => call<Subscription>("add_subscription", { sub: { id: "", plan_source: "user", archived: false, created_at: "", updated_at: "", account_email: null, workspace: null, plan_kind: null, connection_kind: null, monthly_price: null, price_currency: null, ...sub } }),
   updateSubscription: (sub: Subscription) => call<void>("update_subscription", { sub }),

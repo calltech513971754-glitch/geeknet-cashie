@@ -57,6 +57,9 @@ pub struct ConvTimer {
     pub time_entry_id: Option<i64>,
     /// Measured seconds so far (running: until now; ended: until the end).
     pub seconds: i64,
+    /// Where a click jumps back into the conversation (see `subs::conversation_link`).
+    #[serde(default)]
+    pub open_link: Option<String>,
 }
 
 /// What the pop-up should show now: new timers and ended timers still waiting for a project.
@@ -289,7 +292,8 @@ impl Store {
             "SELECT t.id,t.provider,t.session_id,t.tool,
                     (SELECT COALESCE(c.manual_title,c.source_title,c.first_message_title) FROM conversations c WHERE c.source_session_id=t.session_id LIMIT 1),
                     (SELECT project FROM session_projects s WHERE s.session_id=t.session_id),
-                    t.started_at,t.last_activity_at,t.ended_at,t.state,t.end_reason,t.project_id,p.name,p.client_id,cl.name,t.work_item_id,t.time_entry_id
+                    t.started_at,t.last_activity_at,t.ended_at,t.state,t.end_reason,t.project_id,p.name,p.client_id,cl.name,t.work_item_id,t.time_entry_id,
+                    (SELECT c.channel FROM conversations c WHERE c.source_session_id=t.session_id LIMIT 1)
                FROM conversation_timers t LEFT JOIN biz_projects p ON p.id=t.project_id LEFT JOIN clients cl ON cl.id=p.client_id
                {filter} ORDER BY t.id DESC"
         );
@@ -300,10 +304,14 @@ impl Store {
             let ended: Option<String> = r.get(8)?;
             let end_t = ended.as_deref().and_then(parse).unwrap_or(now_t);
             let seconds = parse(&started).map(|s| (end_t - s).num_seconds().max(0)).unwrap_or(0);
+            let provider: String = r.get(1)?;
+            let session_id: String = r.get(2)?;
+            let channel: Option<String> = r.get(17)?;
+            let open_link = crate::subs::conversation_link(&provider, &session_id, channel.as_deref());
             Ok(ConvTimer {
                 id: r.get(0)?,
-                provider: r.get(1)?,
-                session_id: r.get(2)?,
+                provider,
+                session_id,
                 tool: r.get(3)?,
                 title: r.get(4)?,
                 folder: r.get(5)?,
@@ -319,6 +327,7 @@ impl Store {
                 work_item_id: r.get(15)?,
                 time_entry_id: r.get(16)?,
                 seconds,
+                open_link,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)

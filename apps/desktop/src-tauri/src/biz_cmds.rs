@@ -134,14 +134,29 @@ pub fn open_safe_url(url: String) -> CmdResult<()> {
     if !geeknet_core::subs::safe_open_url(&url) {
         return Err("קישור זה אינו נתמך לפתיחה".into());
     }
+    shell_open(&url)
+}
+
+/// Jump back into a timer's conversation. The link is built here from the stored session (never
+/// taken from the page) and checked again before Windows opens it.
+#[tauri::command]
+pub fn open_conv_timer_link(state: State<AppState>, id: i64) -> CmdResult<()> {
+    let link = state.store(|s| Ok(s.get_conv_timer(id)?.and_then(|t| t.open_link)))?;
+    match link {
+        Some(l) if geeknet_core::subs::safe_conversation_link(&l) => shell_open(&l),
+        _ => Err("אין קישור לשיחה הזו".into()),
+    }
+}
+
+fn shell_open(url: &str) -> CmdResult<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).creation_flags(0x0800_0000).spawn().map_err(err)?;
+        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(0x0800_0000).spawn().map_err(err)?;
     }
     #[cfg(not(windows))]
     {
-        std::process::Command::new("xdg-open").arg(&url).spawn().map_err(err)?;
+        std::process::Command::new("xdg-open").arg(url).spawn().map_err(err)?;
     }
     Ok(())
 }
