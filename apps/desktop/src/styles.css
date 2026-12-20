@@ -452,6 +452,9 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .ct-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .ct-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .ct-pick select { width: 100%; min-width: 0; padding: 6px 8px; font-size: 13px; }
+.ct-new { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; }
+.ct-new input, .ct-new select { min-width: 0; padding: 6px 8px; font-size: 13px; }
+.ct-new .btn { padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
 .ct-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
 .ct-buttons .btn { justify-content: center; gap: 5px; padding: 6px 8px; font-size: 13px; white-space: nowrap; border-radius: 10px; }
 .ct-note { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--primary-soft); color: var(--ink-2); font-size: 12.5px; }
