@@ -8,6 +8,12 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 ### Added
 - Subscription cards: edit (name, e-mail, plan, workspace), delete (archived; history kept, identities return to pending),
   and "unlink" per linked identity, shown in readable words.
+## [Unreleased] - 2026-12-20 — full conversation totals on the home screen
+### Fixed
+- Live activity counted requests and tokens of a conversation only from the newest 200 requests, so older conversations
+  looked small and were named by a wrong start time. A line now shows the whole conversation, as in Conversations; where
+  that is not known (merged conversations) it says "of the last 200 requests" and marks the tokens with "+".
+
 ## [Unreleased] - 2026-12-20 — nothing cut, nothing that looks empty while loading
 ### Fixed
 - Home, Conversations, Charts, Subscriptions, Computers and Projects say "loading" until the first answer, instead of 0 or "no data".
