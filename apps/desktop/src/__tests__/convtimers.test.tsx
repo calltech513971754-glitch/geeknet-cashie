@@ -51,3 +51,31 @@ describe("anonymous answer in the pop-up", () => {
     await waitFor(() => expect(screen.queryAllByTestId("conv-timer")).toHaveLength(0));
   });
 });
+
+describe("new client and project from the pop-up", () => {
+  it("creates a client, then a project under it, and selects it for assigning", async () => {
+    vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 4 })], enabled: true, popup: true, idle_min: 15 });
+    const base = { progress: {}, contracts: [], balances: {}, unmapped_folders: [] };
+    const acme = { id: 7, name: "Acme", kind: "client" as const, contact: null, notes: null, has_logo: false, archived: false };
+    const site = { id: 9, client_id: 7, client_name: "Acme", name: "Site", kind: "retainer" as const, archived: false, mappings: [] };
+    vi.spyOn(biz, "overview")
+      .mockResolvedValueOnce({ clients: [], projects: [], ...base })
+      .mockResolvedValueOnce({ clients: [acme], projects: [], ...base })
+      .mockResolvedValue({ clients: [acme], projects: [site], ...base });
+    const addClient = vi.spyOn(biz, "addClient").mockResolvedValue(7);
+    const addProject = vi.spyOn(biz, "addProject").mockResolvedValue(9);
+    const action = vi.spyOn(biz, "convTimerAction").mockResolvedValue();
+    render(<ConversationTimers compact />);
+    const row = (await screen.findAllByTestId("conv-timer"))[0];
+    fireEvent.change(row.querySelector('select[aria-label="לקוח"]')!, { target: { value: "__new" } });
+    fireEvent.change(screen.getByLabelText("שם לקוח חדש"), { target: { value: "Acme" } });
+    fireEvent.click(screen.getByTestId("ct-new-client").querySelector("button")!);
+    await waitFor(() => expect(addClient).toHaveBeenCalledWith("Acme", "client"));
+    fireEvent.change(await screen.findByLabelText("שם פרויקט חדש"), { target: { value: "Site" } });
+    fireEvent.click(screen.getByTestId("ct-new-project").querySelector("button")!);
+    await waitFor(() => expect(addProject).toHaveBeenCalledWith(7, "Site", "retainer"));
+    await waitFor(() => expect((row.querySelector('select[aria-label="פרויקט"]') as HTMLSelectElement).value).toBe("9"));
+    fireEvent.click(row.querySelector(".ct-buttons button.primary")!);
+    await waitFor(() => expect(action).toHaveBeenCalledWith("assign", 4, 9));
+  });
+});
