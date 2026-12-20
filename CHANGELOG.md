@@ -10,6 +10,8 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-18 — updates every 30 minutes
 ### Changed
+- Antigravity quotas are readable: "5 hours / weekly" with the model group (Gemini, Claude / GPT) instead of bucket ids, Gemini first,
+  one row per quota (newest reading), and the card is named "Gemini · Antigravity". Labels and the Grok Bot note are no longer cut.
 - Automatic update check runs every 30 minutes instead of every hour (owner's request).
 
 ## [Unreleased] - 2026-12-17 — ChatGPT / Codex conversation names and source

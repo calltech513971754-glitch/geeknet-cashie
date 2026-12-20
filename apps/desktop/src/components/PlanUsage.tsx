@@ -90,12 +90,40 @@ function PlanMoney({ a, onSaved }: { a: PlanAccountUsage; onSaved: () => void })
   );
 }
 
+/** Antigravity bucket ids repeat the window ("gemini-5h", "3p-weekly"): keep only the model group. null = not such an id. */
+function bucketGroup(id: string): string | null {
+  const m = /^(.+?)[-_ ](?:5[-_ ]?h(?:ours?)?|five[-_ ]hours?|week(?:ly)?|7d)$/i.exec(id.trim());
+  if (!m) return null;
+  if (/^3p$/i.test(m[1])) return "Claude / GPT";
+  return m[1].split(/[-_ ]+/).map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(" ");
+}
+
+/** Antigravity windows for display: grouped by model group (Gemini first), 5 hours before weekly, and one row per
+ *  name — when the same quota arrived under two spellings, only the newest reading is shown. Other providers: unchanged. */
+export function tidyPlan(a: PlanAccountUsage): PlanAccountUsage {
+  if (a.provider !== "google") return a;
+  const newest = new Map<string, PlanWindow>();
+  for (const w of a.windows) {
+    const [base, extra] = w.window.split(":");
+    const g = extra ? bucketGroup(extra) : null;
+    const key = g ? `${base}:${g}` : w.window;
+    const cur = newest.get(key);
+    if (!cur || w.observed_at > cur.observed_at) newest.set(key, w);
+  }
+  const rank = (key: string) => {
+    const [base, g = ""] = key.split(":");
+    return `${g.startsWith("Gemini") ? 0 : 1}:${g}:${base === "five_hour" ? 0 : base === "seven_day" ? 1 : 2}`;
+  };
+  const windows = [...newest].sort(([x], [y]) => rank(x).localeCompare(rank(y))).map(([, w]) => w);
+  return { ...a, windows };
+}
+
 /** Window name → label. A separate quota (e.g. per model) arrives as `window:name`. */
 export function windowLabel(w: string, short = false): string {
   const [base, extra] = w.split(":");
   const known = short ? ({ five_hour: "5 שעות", seven_day: "שבועי", spend_limit: "הוצאה" } as Record<string, string>)[base] : WINDOW_LABEL[base];
   const label = known ?? (base.startsWith("codex_") ? "מכסה" : base);
-  return extra ? `${label} · ${extra}` : label;
+  return extra ? `${label} · ${bucketGroup(extra) ?? extra}` : label;
 }
 
 /** "בעוד 1:25 ש׳" / "בעוד 3 ימים" — relative to `now`. */
@@ -122,6 +150,8 @@ function when(iso: string): string {
 export function accountTitle(a: PlanAccountUsage): string {
   if (a.account_label) return a.account_label;
   if (a.account_id) return `חשבון ${a.account_id.slice(0, 8)}…`;
+  // `agy usage` does not say which account is signed in, but the quota is Antigravity's
+  if (a.provider === "google") return PROVIDER_NAME.google;
   return "מנוי שעוד לא זוהה";
 }
 
@@ -241,7 +271,8 @@ function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSav
 const ACCOUNT_H = { roomy: 64, compact: 52 };
 const WINDOW_H = { roomy: 42, compact: 24 };
 const GAP = 8;
-const accountHeight = (a: PlanAccountUsage, compact: boolean) => (compact ? ACCOUNT_H.compact : ACCOUNT_H.roomy) + Math.max(1, a.windows.length) * (compact ? WINDOW_H.compact : WINDOW_H.roomy);
+const MISSING_H = { roomy: 106, compact: 84 };
+const accountHeight = (a: PlanAccountUsage, compact: boolean) => a.source === MISSING ? MISSING_H[compact ? "compact" : "roomy"] : (compact ? ACCOUNT_H.compact : ACCOUNT_H.roomy) + Math.max(1, a.windows.length) * (compact ? WINDOW_H.compact : WINDOW_H.roomy);
 
 /** Split accounts into pages that fit a box, filling `cols` columns row by row. */
 export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: number } | null): { pages: PlanAccountUsage[][]; compact: boolean; cols: number } {
@@ -274,7 +305,7 @@ export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUs
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
-  const real = plans.filter((p) => !provider || p.provider === provider);
+  const real = plans.filter((p) => !provider || p.provider === provider).map(tidyPlan);
   const missing: PlanAccountUsage[] = ALL_PROVIDERS.filter((p) => (!provider || p === provider) && !real.some((a) => a.provider === p))
     .map((p) => ({ provider: p, account_id: null, account_label: PROVIDER_NAME[p], organization_id: null, sessions: 0, last_session_name: null, windows: [], source: MISSING }));
   const list = [...real, ...missing];
@@ -289,7 +320,7 @@ export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUs
           <p>האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
           <p>האחוז לפי מודל (למשל Fable) נבדק כל 10 דקות דרך הפקודה <span className="ltr">/usage</span> של Claude Code, בלי לשלוח שאלה למודל ובלי לצרוך טוקנים.</p>
           {inTauri && <UsageAuto />}
-          <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. ל־Gemini ול־Grok עדיין אין מקור למכסת מנוי, ולכן היא לא מוצגת.</p>
+          <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. מכסת Antigravity (Gemini, וגם Claude / GPT דרכו) נקראת מהפקודה <span className="ltr">agy usage</span>. ל־Grok Bot אין מקור מכסה שמותר לקרוא.</p>
         </More>
       </div>}>
       <div className="fit" ref={box}>

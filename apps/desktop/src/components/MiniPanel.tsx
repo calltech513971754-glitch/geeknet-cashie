@@ -8,7 +8,7 @@ import { providerName } from "../i18n";
 import type { ManagedRun, PlanAccountUsage, Summary } from "../types";
 import { ProviderGlyph } from "./common";
 import { FableWatch } from "./FableWatch";
-import { accountTitle, untilText, windowLabel } from "./PlanUsage";
+import { accountTitle, tidyPlan, untilText, windowLabel } from "./PlanUsage";
 import { startOfTodayIso } from "../format";
 
 const OTHERS = ["openai", "google", "xai"] as const;
@@ -23,7 +23,7 @@ function resetAt(iso: string): string {
 function Accounts({ list, now }: { list: PlanAccountUsage[]; now: number }) {
   return (
     <>
-        {list.map((a) => (
+        {list.map(tidyPlan).map((a) => (
           <div key={a.account_id ?? "?"} className="mini-account" data-testid="mini-account">
             <div className="mini-name ltr">{accountTitle(a)}</div>
             {a.windows.length === 0 && <div className="hint">מכסה: לא ידוע{a.requests_7d ? ` · 7 ימים: ${tokens(a.tokens_7d ?? 0)} טוקנים` : ""}</div>}
