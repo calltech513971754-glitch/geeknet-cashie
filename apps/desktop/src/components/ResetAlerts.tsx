@@ -21,7 +21,7 @@ export function dueAlerts(plans: PlanAccountUsage[], now: number, seen: Record<s
       const t = new Date(w.resets_at).getTime();
       if (!Number.isFinite(t)) continue;
       const base = `${a.provider}:${a.account_id ?? "?"}:${w.window}:${w.resets_at}`;
-      const who = `${accountTitle(a)} · ${windowLabel(w.window, true)}`;
+      const who = `${accountTitle(a)} · ${windowLabel(w.window, true, w)}`;
       const used = w.used_percentage;
       if (!w.reset_since_report && used != null) {
         seen[`${base}:used`] = used;

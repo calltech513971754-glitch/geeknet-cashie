@@ -1,6 +1,12 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — readable quota cards
+### Changed
+- Subscription cards: a card without a sign-in name shows the subscription ("Gemini · Antigravity", "ChatGPT · 13193d06")
+  instead of "unidentified subscription". Antigravity buckets read "5 hours · Gemini" / "weekly · Claude/GPT" instead of raw
+  ids; a Codex quota without a window length whose reset is a month away reads "monthly". Wider label column.
+
 ## [Unreleased] - 2026-12-19 — Antigravity quota without an open CLI
 ### Added
 - Gemini · Antigravity: every 5 minutes, when the Antigravity CLI is installed, the app runs its documented
