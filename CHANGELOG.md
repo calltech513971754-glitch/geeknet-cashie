@@ -8,6 +8,18 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 ### Added
 - Subscription cards: edit (name, e-mail, plan, workspace), delete (archived; history kept, identities return to pending),
   and "unlink" per linked identity, shown in readable words.
+## [Unreleased] - 2026-12-20 — clearer data on every screen
+### Fixed
+- Daily and weekly token charts counted cache tokens twice (the input count already includes them), showing almost double.
+- Dark theme: the ChatGPT and Grok marks were black on a dark background; they now follow the text colour.
+- Computers and Projects: tokens and cost that are not known read "unknown" instead of 0; projects use the name you gave them.
+### Changed
+- Live activity and Conversations: a conversation whose "name" was only an attached file path, or that has no name, is
+  called by its project and start time. Rows from earlier days show the day, in local time. The name column is wider, model
+  names are short (Opus 5.5; the full id is in the tooltip). Conversations has a token column and the tool under each name.
+- Antigravity card: the separate Claude/GPT quota that Antigravity includes is shown only once it was used; the info dialog
+  explains that it is not the Claude or ChatGPT subscription.
+- Request details, alerts, budgets, charts, agents and the audit log: readable dates, Hebrew labels, values next to labels.
 
 ## [Unreleased] - 2026-12-20 — Grok weekly quota and Grok card
 ### Added

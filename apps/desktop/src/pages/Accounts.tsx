@@ -5,6 +5,7 @@ import { AccountStatus, Card, Empty, ProviderGlyph, SubTabs } from "../component
 import { Subscriptions } from "./Subscriptions";
 import { Diagnostics } from "./Diagnostics";
 import { providerTab } from "../i18n";
+import { stamp } from "../format";
 import type { Account } from "../types";
 
 const kinds: Record<string, string> = {
@@ -107,7 +108,7 @@ function AccountList({ provider, head }: { provider: string | null; head: ReactN
                 )}
                 <button className="btn" onClick={() => act(a.id, () => api.disconnectAccount(a.id), () => "נותק והמפתח נמחק ממאגר האישורים")} disabled={a.status === "disconnected" && !a.key_ref}>נתק</button>
                 <button className="btn danger" onClick={() => act(a.id, () => api.deleteAccount(a.id), () => "נמחק")}><Trash2 size={15} /> מחק</button>
-                <span className="hint">{a.last_check_at ? `בדיקה אחרונה: ${new Date(a.last_check_at).toLocaleString("he-IL")}` : "טרם נבדק"}</span>
+                <span className="hint">{a.last_check_at ? `בדיקה אחרונה: ${stamp(a.last_check_at)}` : "טרם נבדק"}</span>
               </div>
               {(msg[a.id] || a.last_check_detail) && <div className="hint" role="status">{msg[a.id] ?? a.last_check_detail}</div>}
             </div>

@@ -8,9 +8,9 @@ export function ProviderGlyph({ p, size = 20 }: { p: string; size?: number }) {
   const s = { width: size, height: size };
   switch (p) {
     case "anthropic": return <Asterisk style={s} color="#d97757" aria-hidden />;
-    case "openai": return <Aperture style={s} color="#111" aria-hidden />;
+    case "openai": return <Aperture style={s} color="currentColor" aria-hidden />;
     case "google": return <Sparkle style={s} color="#4f8df5" fill="#9ec1ff" aria-hidden />;
-    case "xai": return <XIcon style={s} color="#111" aria-hidden />;
+    case "xai": return <XIcon style={s} color="currentColor" aria-hidden />;
     default: return null;
   }
 }
