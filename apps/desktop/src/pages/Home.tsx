@@ -4,17 +4,20 @@ import { api, type ToolStatus } from "../api";
 import { Card, Empty, Loading, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
 import { agentName, cleanName, money, modelLabel, niceModel, stamp, startOfTodayIso, tokens } from "../format";
 import { providerName, useT } from "../i18n";
+import { biz } from "../bizApi";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
 import { PlanUsage } from "../components/PlanUsage";
 import { SplitPane } from "../components/SplitPane";
 import { RequestDetails } from "./RequestDetails";
 import { FableWatch } from "../components/FableWatch";
 import { CTL_LABEL, controllable } from "../components/SessionControl";
-import { convKey, groupBySession, groupModels, groupTokens, headRow, rowTokens, type ActivityGroup } from "../activityGroups";
+import { convKey, groupBySession, groupModels, groupTotals, headRow, rowTokens, type ActivityGroup, type ConvInfo } from "../activityGroups";
 
 const PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
 // Heights in px; they must match .activity in styles.css.
 const ROW_H = 44;
+// The activity list holds the newest requests only.
+const RECENT = 200;
 const HEAD_H = 34;
 
 /** One number of the day; a click opens the screen behind it. */
@@ -40,6 +43,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [alerts, setAlerts] = useState<AlertRow[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [plans, setPlans] = useState<PlanAccountUsage[]>([]);
+  const [convs, setConvs] = useState<ConvInfo[]>([]);
   const [page, setPage] = useState(0);
   const [tools, setTools] = useState<ToolStatus[]>([]);
   const [box, size] = useSize<HTMLDivElement>();
@@ -55,7 +59,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
     const since = startOfTodayIso();
     const [s, r, ru, b, a, ac, pl] = await Promise.all([
       api.summary(since),
-      api.listRequests({ provider: provider ?? undefined, limit: 200 }),
+      api.listRequests({ provider: provider ?? undefined, limit: RECENT }),
       api.listRuns(),
       api.budgetStatus(),
       api.listAlerts(false),
@@ -63,6 +67,8 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       api.planUsage().catch(() => [] as PlanAccountUsage[]),
     ]);
     setSum(s); setRows(r); setRuns(ru); setBudgets(b); setAlerts(a); setAccounts(ac); setPlans(pl);
+    // full totals per conversation; not waited for, the list is useful without them
+    if (r.length >= RECENT) biz.conversations({ provider, limit: 500 }).then((c) => setConvs(c.items)).catch(() => setConvs([]));
   }, [provider]);
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
@@ -97,6 +103,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   // as many rows as fit the window; the rest is on the next pages (no scrollbar)
   // one line per session; an opened session lists its requests under it
   const groups = groupBySession(rows);
+  const totalsOf = (g: ActivityGroup) => groupTotals(g, convs, rows.length < RECENT);
   const lines: { g: ActivityGroup; r?: RequestRow }[] = [];
   for (const g of groups) {
     lines.push({ g });
@@ -184,29 +191,30 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                   const name = cleanName(r.session_name);
                   const project = r.project_label ?? r.project;
                   const held = r.session_id && ctl[r.session_id] && ctl[r.session_id] !== "stop" ? CTL_LABEL[ctl[r.session_id]] : null;
-                  const tk = many ? groupTokens(g) : { total: rowTokens(r), partial: false };
-                  const first = g.rows[g.rows.length - 1];
+                  const sum = totalsOf(g);
+                  const tk = child ? { total: rowTokens(r), partial: false } : sum.tokens;
+                  const counted = sum.full ? `${sum.requests.toLocaleString("en-US")} בקשות` : `${sum.requests} מתוך ${RECENT} הבקשות האחרונות`;
                   const onRow = () => (many ? toggle(g.key) : setSelected(r));
                   return (
                     <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={onRow} tabIndex={0}
-                      title={many ? (expanded ? "לחץ לסגירת הפירוט" : `לחץ לפירוט ${g.rows.length} הבקשות`) : "לחץ לפרטים"}
+                      title={many ? (expanded ? "לחץ לסגירת הפירוט" : sum.requests > g.rows.length ? `לחץ לפירוט ${g.rows.length} הבקשות האחרונות` : `לחץ לפירוט ${g.rows.length} הבקשות`) : !child && sum.requests > 1 ? "לחץ לפרטי הבקשה האחרונה" : "לחץ לפרטים"}
                       aria-expanded={many ? expanded : undefined} onKeyDown={(e) => e.key === "Enter" && onRow()}>
-                      <td className="muted" title={many ? `${stamp(first.first_seen_at)} – ${stamp(r.first_seen_at)}` : undefined}>{stamp(r.first_seen_at)}</td>
+                      <td className="muted" title={!child && sum.requests > 1 ? `${stamp(sum.start)} – ${stamp(g.rows[0].first_seen_at)}` : undefined}>{stamp(r.first_seen_at)}</td>
                       <td>
                         {child ? (
-                          <div className="conv sub"><span className="muted">↳ בקשה {g.rows.indexOf(r) < 0 ? "" : g.rows.length - g.rows.indexOf(r)}</span></div>
+                          <div className="conv sub"><span className="muted">↳ בקשה {g.rows.indexOf(r) < 0 ? "" : sum.requests - g.rows.indexOf(r)}</span></div>
                         ) : (
                           <div className="conv">
                             {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
-                              <div className="conv-name" dir="auto" title={name ?? (r.session_id ? fallbackTitle(first) : undefined)}>
+                              <div className="conv-name" dir="auto" title={name ?? (r.session_id ? fallbackTitle(r, sum.start) : undefined)}>
                                 {held && <span className="badge nodot count narrow-only">{held}</span>}
-                                <bdi>{name ?? (r.session_id ? fallbackTitle(first) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
+                                <bdi>{name ?? (r.session_id ? fallbackTitle(r, sum.start) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}
                               </div>
                               <div className="hint" title={[r.agent, r.account_label ?? r.account_id].filter(Boolean).join(" · ") || undefined}>
-                                {many && <span data-testid="conv-count">{g.rows.length} בקשות · </span>}
+                                {(many || sum.requests > 1) && <span data-testid="conv-count">{counted} · </span>}
                                 <span className="tiny-only"><bdi>{modelShort}</bdi> · </span>
                                 {project && name && <span className="narrow-only"><bdi>{project}</bdi> · </span>}
                                 <bdi>{agentName(r.agent)}</bdi>{r.account_label ? <> · <bdi>{r.account_label}</bdi></> : null}
@@ -217,7 +225,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                         )}
                       </td>
                       <td className="c-model" dir="auto" title={model}><bdi>{modelShort}</bdi></td>
-                      <td className="ltr" title={tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.partial ? "+" : ""}</td>
+                      <td className="ltr" title={!child && !sum.full ? `נספר רק מתוך ${RECENT} הבקשות האחרונות` : tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.total != null && (tk.partial || (!child && !sum.full)) ? "+" : ""}</td>
                       <td className="c-proj" title={`${project ? `${t("col_project")}: ${project}${r.project_label && r.project ? ` (${r.project})` : ""} · ` : ""}${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{child ? "" : project ? <bdi>{project}</bdi> : <span className="muted">{t("unknown")}</span>}</td>
                       <td className="c-state">{held ? <span className="badge" title="לחץ על השורה לשליטה בשיחה">{held}</span> : managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
                       {actionCol && <td className="c-act" onClick={(e) => e.stopPropagation()}>
@@ -268,14 +276,14 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       </div>
 
       {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} onChange={loadCtl} />}
-      {renaming && <RenameDialog g={renaming} groups={groups} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
+      {renaming && <RenameDialog g={renaming} groups={groups} startOf={(g) => totalsOf(g).start} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
     </div>
   );
 }
 
 /** Rename the conversation and/or the project of an activity line. Stored as a manual name,
  * so names detected later never overwrite it; the detected folder stays for mappings. */
-function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; groups: ActivityGroup[]; onClose: () => void; onSaved: (m: string) => void }) {
+function RenameDialog({ g, groups, startOf, onClose, onSaved }: { g: ActivityGroup; groups: ActivityGroup[]; startOf: (g: ActivityGroup) => string; onClose: () => void; onSaved: (m: string) => void }) {
   const r = headRow(g);
   const key = convKey(r);
   const [conv, setConv] = useState(cleanName(r.session_name) ?? "");
@@ -285,7 +293,7 @@ function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; group
   // other conversations of the same provider on screen, to merge this one into
   const others = groups.filter((x) => x !== g && x.rows[0].provider === r.provider);
   const merged = [...new Set(g.rows.map(convKey))].filter((k) => k !== key);
-  const nameOf = (x: ActivityGroup) => { const h = headRow(x); return `${cleanName(h.session_name) ?? (h.session_id ? fallbackTitle(h) : "ללא שם")} · ${stamp(h.first_seen_at)}`; };
+  const nameOf = (x: ActivityGroup) => { const h = headRow(x); return `${cleanName(h.session_name) ?? (h.session_id ? fallbackTitle(h, startOf(x)) : "ללא שם")} · ${stamp(h.first_seen_at)}`; };
   const save = async () => {
     try {
       if (conv.trim() !== (cleanName(r.session_name) ?? "")) await api.renameSession(r.provider, key, conv.trim() || null);
@@ -303,7 +311,7 @@ function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; group
       <div onClick={(e) => e.stopPropagation()} className="drawer" style={{ maxWidth: 440 }}>
         <Card title="שינוי שם ומיזוג" extra={<button className="btn" onClick={onClose}>סגור</button>}>
           <form className="rename-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
-            <label>שם השיחה<input autoFocus value={conv} maxLength={120} onChange={(e) => setConv(e.target.value)} placeholder={r.session_id ? fallbackTitle(r) : providerName[r.provider ?? ""] ?? "שיחה"} /></label>
+            <label>שם השיחה<input autoFocus value={conv} maxLength={120} onChange={(e) => setConv(e.target.value)} placeholder={r.session_id ? fallbackTitle(r, startOf(g)) : providerName[r.provider ?? ""] ?? "שיחה"} /></label>
             {r.project && <label>שם הפרויקט<input value={proj} maxLength={120} onChange={(e) => setProj(e.target.value)} placeholder={r.project} />
               <span className="hint">התיקייה שזוהתה: <bdi>{r.project}</bdi></span></label>}
             {(others.length > 0 || merged.length > 0) && <label>מיזוג שיחות
@@ -324,6 +332,6 @@ function RenameDialog({ g, groups, onClose, onSaved }: { g: ActivityGroup; group
 }
 
 /** A conversation without a name: "project (or provider) · when it started". Never "untitled"; the id is in the details. */
-function fallbackTitle(r: RequestRow) {
-  return `${r.project_label ?? r.project ?? providerName[r.provider ?? ""] ?? "שיחה"} · ${stamp(r.first_seen_at)}`;
+function fallbackTitle(r: RequestRow, start: string) {
+  return `${r.project_label ?? r.project ?? providerName[r.provider ?? ""] ?? "שיחה"} · ${stamp(start)}`;
 }
