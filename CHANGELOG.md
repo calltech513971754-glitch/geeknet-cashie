@@ -10,6 +10,13 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 - "+" buttons beside the client and project lists (the same new-client / new-project form, now visible at a glance).
 ### Fixed
 - A Claude Code conversation first seen by a hook (guessed "cli") takes the real channel (e.g. VS Code) from its session file.
+## [Unreleased] - 2026-12-20 — whose subscription each card is
+### Changed
+- "מנויים ומכסות": a card whose provider reports no account e-mail (Gemini · Antigravity, ChatGPT, Grok) now shows the
+  owner from the Subscriptions screen instead of a raw id, e.g. "ChatGPT · joseph gpt": the subscription linked to that
+  account (or to the provider's unnamed activity), else the provider's only active subscription. Hover says it comes
+  from the subscription you entered. Claude keeps the e-mail Claude Code reports. Also in the mini window and reset alerts.
+
 ## [Unreleased] - 2026-12-20 — report a bug
 ### Added
 - "GitHub ועדכונים" screen: "דיווח על תקלה" dialog (what happened, app screenshot / attach / Ctrl+V paste, optional
