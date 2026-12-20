@@ -481,3 +481,11 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 [dir="rtl"] .activity td.c-model { text-align: right; }
 /* the light pink of an alert card hides light text */
 [data-theme="dark"] .card.kpi.alert, [data-theme="contrast"] .card.kpi.alert { background: #3a1a2c; border-color: #9f3a56; }
+/* bug report */
+.bug-dialog { width: min(560px, 94vw); display: grid; gap: 6px; position: relative; }
+.bug-label { font-weight: 700; margin-top: 8px; display: flex; gap: 6px; align-items: center; }
+.bug-what { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--card-border); background: transparent; color: inherit; }
+.bug-thumb { max-height: 120px; max-width: 100%; border-radius: 8px; border: 1px solid var(--card-border); justify-self: start; }
+.bug-sent-box { position: absolute; inset: 12px; background: inherit; border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); display: grid; gap: 8px; align-content: start; }
+.bug-sent-box .ltr-pre { direction: rtl; white-space: pre-wrap; font-size: 12.5px; margin: 0; }
+.bug-shoot-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-radius: 12px; background: var(--card, #fff); box-shadow: var(--shadow); border: 1px solid var(--card-border); }
