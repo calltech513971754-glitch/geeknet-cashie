@@ -1,6 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — subscriptions: edit, delete, link unnamed activity
+### Fixed
+- "Pending" identities without an account or e-mail (Grok Build, browser sites) failed to link ("invalid type: null").
+  They now link as "<provider> activity without an account name" (stored as account id `unnamed:<provider>`).
+### Added
+- Subscription cards: edit (name, e-mail, plan, workspace), delete (archived; history kept, identities return to pending),
+  and "unlink" per linked identity, shown in readable words.
 ## [Unreleased] - 2026-12-20 — clearer data on every screen
 ### Fixed
 - Daily and weekly token charts counted cache tokens twice (the input count already includes them), showing almost double.

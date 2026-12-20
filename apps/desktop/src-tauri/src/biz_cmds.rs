@@ -24,7 +24,7 @@ fn since_days(days: i64) -> String {
 #[tauri::command]
 pub fn subscriptions_overview(state: State<AppState>) -> CmdResult<Value> {
     state.store(|s| {
-        let subs = s.list_subscriptions(true)?;
+        let subs = s.list_subscriptions(false)?;
         let links = s.subscription_links()?;
         let mut out = vec![];
         for sub in subs {
@@ -51,6 +51,11 @@ pub fn update_subscription(state: State<AppState>, sub: Subscription) -> CmdResu
 #[tauri::command]
 pub fn link_subscription(state: State<AppState>, id: String, kind: String, value: String) -> CmdResult<()> {
     state.store(|s| s.link_subscription(&id, &kind, &value))
+}
+
+#[tauri::command]
+pub fn delete_subscription(state: State<AppState>, id: String) -> CmdResult<()> {
+    state.store(|s| s.delete_subscription(&id))
 }
 
 #[tauri::command]
