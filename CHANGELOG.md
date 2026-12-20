@@ -3,6 +3,7 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 
 ## [Unreleased] - 2026-12-20 — readable quota cards
 ### Changed
+- Antigravity card: one row per quota (newest reading), Gemini first; quota labels and the Grok Bot note are no longer cut.
 - Subscription cards: a card without a sign-in name shows the subscription ("Gemini · Antigravity", "ChatGPT · 13193d06")
   instead of "unidentified subscription". Antigravity buckets read "5 hours · Gemini" / "weekly · Claude/GPT" instead of raw
   ids; a Codex quota without a window length whose reset is a month away reads "monthly". Wider label column.

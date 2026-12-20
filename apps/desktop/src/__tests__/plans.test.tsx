@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { accountTitle, fitAccounts, ModelUsageLine, PlanUsage, untilText, windowLabel } from "../components/PlanUsage";
+import { accountTitle, fitAccounts, ModelUsageLine, PlanUsage, tidyPlan, untilText, windowLabel } from "../components/PlanUsage";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(cleanup);
@@ -142,5 +142,24 @@ describe("per-model split inside a plan window", () => {
     expect(byModelText(w)).toBe("לפי מודל (ספירה כאן): claude-opus-x 80%, לא ידוע 20%");
     expect(byModelText({ ...w, by_model: [] })).toBeNull();
     expect(byModelText({ ...w, by_model: undefined })).toBeNull();
+  });
+});
+
+describe("Antigravity quota rows", () => {
+  const w = (window: string, used: number, observed_at: string) => ({ window, used_percentage: used, remaining_percentage: 100 - used, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at, tokens_in_window: null, requests_in_window: null, requests_without_tokens: null });
+  const now = "2026-12-20T06:26:00Z";
+  const plan = (windows: ReturnType<typeof w>[]) => base({ provider: "google", account_id: null, windows });
+
+  it("one row per bucket (newest reading), Gemini first", () => {
+    const p = plan([w("five_hour:3p-5h", 0, now), w("five_hour:gemini-5h", 2, now), w("five_hour:gemini_5h", 9, "2026-12-19T15:39:58Z"), w("seven_day:3p-weekly", 0, now), w("seven_day:gemini-weekly", 1, now)]);
+    expect(tidyPlan(p).windows.map((x) => [x.window, x.used_percentage])).toEqual([["five_hour:gemini-5h", 2], ["seven_day:gemini-weekly", 1], ["five_hour:3p-5h", 0], ["seven_day:3p-weekly", 0]]);
+    render(<PlanUsage provider="google" plans={[p]} />);
+    expect(screen.queryByTestId("plan-five_hour:gemini_5h")).toBeNull();
+  });
+
+  it("never hides a different bucket or touches another provider", () => {
+    expect(tidyPlan(plan([w("five_hour:gemini-pro-5h", 1, now), w("five_hour:gemini-flash-5h", 2, now)])).windows).toHaveLength(2);
+    const codex = base({ provider: "openai", windows: [w("codex_primary", 1, now), w("codex_secondary", 2, now)] });
+    expect(tidyPlan(codex)).toBe(codex);
   });
 });
