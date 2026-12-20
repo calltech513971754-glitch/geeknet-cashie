@@ -160,8 +160,16 @@ function when(iso: string): string {
 export function accountTitle(a: PlanAccountUsage): string {
   if (a.account_label) return a.account_label;
   const name = SHORT_NAME[a.provider];
+  const owner = a.owner_name || a.owner_email;
+  if (owner) return name ? `${name.split(" · ")[0]} · ${owner}` : owner;
   if (a.account_id) return name ? `${name} · ${a.account_id.slice(0, 8)}` : `חשבון ${a.account_id.slice(0, 8)}…`;
   return name ?? "מנוי שעוד לא זוהה";
+}
+
+/** Where the owner's name on a card comes from, when the provider did not report the account. */
+export function ownerHint(a: PlanAccountUsage): string | null {
+  if (a.account_label || !(a.owner_name || a.owner_email)) return null;
+  return `על שם: ${[a.owner_name, a.owner_email].filter(Boolean).join(" · ")} (לפי המנוי שהגדרת במסך מנויים${a.account_id ? ` · מזהה ${a.account_id.slice(0, 8)}` : ""})`;
 }
 
 /** Tokens counted here inside the window, split by model (our own count: the plan reports one % per window). */
@@ -351,7 +359,7 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
             {(pages[at] ?? []).map((a) => (
               <div key={`${a.provider}:${a.account_id ?? "?"}:${a.source}`} className={`plan-account ${a.source === MISSING ? "missing" : ""}`} data-testid={a.source === MISSING ? "plan-missing" : "plan-account"}>
                 <div className="plan-head" title={`הערכים נמסרו על ידי ${TOOL[a.provider] ?? a.provider} מתוך המנוי שלך; אינם הערכה של האפליקציה`}>
-                  <ProviderGlyph p={a.provider} size={17} /> <strong dir="auto" title={accountTitle(a)}>{accountTitle(a)}</strong>
+                  <ProviderGlyph p={a.provider} size={17} /> <strong dir="auto" title={ownerHint(a) ?? accountTitle(a)}>{accountTitle(a)}</strong>
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
                   {a.source !== MISSING && (a.sessions > 0 || cleanName(a.last_session_name)) && <span className="hint plan-conv" title={cleanName(a.last_session_name) ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{cleanName(a.last_session_name) ? <> · אחרונה: <strong>{cleanName(a.last_session_name)}</strong></> : null}</span>}
                 </div>

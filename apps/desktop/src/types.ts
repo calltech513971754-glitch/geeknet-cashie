@@ -76,6 +76,9 @@ export interface PlanAccountUsage {
   sessions: number;
   last_session_name: string | null;
   windows: PlanWindow[];
+  /** Whose subscription it is, from what the user entered in Subscriptions (not reported by the provider). */
+  owner_name?: string | null;
+  owner_email?: string | null;
   source: string;
   /** Counted by this app in the last 7 days (our own count, not a quota). */
   tokens_7d?: number;
