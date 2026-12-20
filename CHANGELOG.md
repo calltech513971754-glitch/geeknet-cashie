@@ -1,6 +1,15 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — timer pop-up: jump to the conversation, visible "+" buttons
+### Added
+- Timer pop-up: a "jump to conversation" button on each row where there is an official link: browser chats
+  (chatgpt.com, claude.ai, grok.com, gemini), Claude Code in VS Code (`vscode://anthropic.claude-code/open?session=`)
+  and the ChatGPT/Codex app (`codex://threads/<id>`). The link is built in the app from the stored session and
+  checked before Windows opens it. Terminal (CLI) sessions have no link.
+- "+" buttons beside the client and project lists (the same new-client / new-project form, now visible at a glance).
+### Fixed
+- A Claude Code conversation first seen by a hook (guessed "cli") takes the real channel (e.g. VS Code) from its session file.
 ## [Unreleased] - 2026-12-20 — report a bug
 ### Added
 - "GitHub ועדכונים" screen: "דיווח על תקלה" dialog (what happened, app screenshot / attach / Ctrl+V paste, optional
