@@ -8,6 +8,12 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
   (`~/.claude/projects/<folder>/<id>.jsonl`): start time, last activity, name, project folder and where it ran
   (`entrypoint`, e.g. VS Code). Tokens stay "unknown" until telemetry arrives; prompts are still not read or kept.
 
+## [Unreleased] - 2026-12-20 — live activity by recent conversations
+### Changed
+- Home "live activity" is built from the most recent conversations: the newest 200 requests, at most 10 of each
+  conversation (`Filter.per_session`). One busy conversation no longer pushes the others off the list; its line still
+  shows the whole conversation's totals.
+
 ## [Unreleased] - 2026-12-20 — subscriptions: edit, delete, link unnamed activity
 ### Fixed
 - "Pending" identities without an account or e-mail (Grok Build, browser sites) failed to link ("invalid type: null").
