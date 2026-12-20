@@ -23,6 +23,14 @@ pub struct FileState {
     pub ai_title: Option<String>,
     pub custom_title: Option<String>,
     pub cwd: Option<String>,
+    /// The file holds at least one prompt line (a real conversation, not an empty shell).
+    pub has_prompt: bool,
+    /// Time of the first line that carries one (RFC 3339, normalized).
+    pub started_at: Option<String>,
+    /// Where the session ran, from the line's `entrypoint` (e.g. `cli`, `claude-vscode`).
+    pub entrypoint: Option<String>,
+    /// Last activity time sent with `ClaudeSession` (file modification time).
+    seen_sent: Option<String>,
     /// What was last sent to the writer, so an unchanged file sends nothing.
     sent: Option<(Option<String>, Option<String>)>,
 }
@@ -81,7 +89,12 @@ pub fn read_new(path: &Path, st: &mut FileState) -> std::io::Result<()> {
         let has = |k: &[u8]| line.windows(k.len()).any(|w| w == k);
         let title_line = has(b"\"ai-title\"") || has(b"\"custom-title\"");
         let want_cwd = st.cwd.is_none() && has(b"\"cwd\"");
-        if !title_line && !want_cwd {
+        let want_time = st.started_at.is_none() && has(b"\"timestamp\"");
+        let want_entry = st.entrypoint.is_none() && has(b"\"entrypoint\"");
+        if !st.has_prompt && has(b"\"type\":\"user\"") {
+            st.has_prompt = true;
+        }
+        if !title_line && !want_cwd && !want_time && !want_entry {
             continue;
         }
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(&line) else { continue };
@@ -97,6 +110,12 @@ pub fn read_new(path: &Path, st: &mut FileState) -> std::io::Result<()> {
                 }
             }
             _ => {}
+        }
+        if st.started_at.is_none() {
+            st.started_at = v.get("timestamp").and_then(|t| t.as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&chrono::Utc).to_rfc3339());
+        }
+        if st.entrypoint.is_none() {
+            st.entrypoint = v.get("entrypoint").and_then(|t| t.as_str()).filter(|t| t.len() <= 40 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).map(str::to_string);
         }
         if st.cwd.is_none() {
             if let Some(c) = v.get("cwd").and_then(|c| c.as_str()) {
@@ -142,6 +161,34 @@ pub fn pending(path: &Path, st: &mut FileState) -> Option<WriterMsg> {
     Some(WriterMsg::TranscriptMeta { session_id: sid, title: now.0, project: now.1 })
 }
 
+/// The app's channel name for Claude Code's `entrypoint` value.
+pub fn channel_of(entrypoint: Option<&str>) -> &'static str {
+    match entrypoint {
+        Some(e) if e.contains("vscode") => "vscode",
+        Some(e) if e.contains("jetbrains") => "jetbrains",
+        Some(e) if e.contains("desktop") => "desktop",
+        Some(e) if e.starts_with("sdk") => "sdk",
+        _ => "cli",
+    }
+}
+
+/// A conversation row for a session found in its own file, so a session whose hooks and telemetry
+/// never reached the app (e.g. a VS Code extension session) is still listed. Times only; no tokens.
+/// Sent again only when the file was written since (its modification time moved).
+pub fn pending_session(path: &Path, st: &mut FileState) -> Option<WriterMsg> {
+    if !st.has_prompt {
+        return None;
+    }
+    let sid = session_id_of(path)?;
+    let last = std::fs::metadata(path).and_then(|m| m.modified()).ok().map(|m| chrono::DateTime::<chrono::Utc>::from(m).to_rfc3339())?;
+    if st.seen_sent.as_deref() == Some(last.as_str()) {
+        return None;
+    }
+    st.seen_sent = Some(last.clone());
+    let started_at = st.started_at.clone().unwrap_or_else(|| last.clone());
+    Some(WriterMsg::ClaudeSession { session_id: sid, channel: channel_of(st.entrypoint.as_deref()), started_at, last_at: last })
+}
+
 /// Background reader: every 60 s, pick up new title lines from recent Claude Code session files.
 pub fn spawn_scanner(tx: SyncSender<WriterMsg>) {
     let _ = std::thread::Builder::new().name("geeknet-claude-transcripts".into()).spawn(move || {
@@ -152,6 +199,12 @@ pub fn spawn_scanner(tx: SyncSender<WriterMsg>) {
                     let st = states.entry(path.clone()).or_default();
                     if read_new(&path, st).is_err() {
                         continue;
+                    }
+                    // the row first, so the name and folder below land on it
+                    if let Some(m) = pending_session(&path, st) {
+                        if tx.send(m).is_err() {
+                            return;
+                        }
                     }
                     if let Some(m) = pending(&path, st) {
                         if tx.send(m).is_err() {
@@ -205,6 +258,37 @@ mod tests {
         read_new(&p, &mut st).unwrap();
         assert_eq!(st.title().as_deref(), Some("My name for it"));
         assert!(matches!(pending(&p, &mut st), Some(WriterMsg::TranscriptMeta { .. })));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_vscode_session_without_hooks_still_gets_a_row() {
+        let dir = std::env::temp_dir().join(format!("geeknet-tr-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("D--Ori-Workspace")).unwrap();
+        let p = dir.join("D--Ori-Workspace").join("7676fdbc-f936-4deb-b28b-493aee39ea74.jsonl");
+        // only an empty shell: no row
+        std::fs::write(&p, "{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"2026-12-20T11:40:00.000Z\"}\n").unwrap();
+        let mut st = FileState::default();
+        read_new(&p, &mut st).unwrap();
+        assert!(pending_session(&p, &mut st).is_none());
+        let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
+        use std::io::Write;
+        let line = r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\\Ori-Workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#;
+        writeln!(f, "{line}").unwrap();
+        drop(f);
+        read_new(&p, &mut st).unwrap();
+        match pending_session(&p, &mut st) {
+            Some(WriterMsg::ClaudeSession { session_id, channel, started_at, last_at }) => {
+                assert_eq!(session_id, "7676fdbc-f936-4deb-b28b-493aee39ea74");
+                assert_eq!(channel, "vscode");
+                assert!(started_at.starts_with("2026-12-20T11:40:00"), "{started_at}");
+                assert!(!last_at.is_empty());
+            }
+            _ => panic!("expected a session row"),
+        }
+        assert!(pending_session(&p, &mut st).is_none(), "unchanged file sends nothing");
+        assert_eq!(channel_of(Some("cli")), "cli");
+        assert_eq!(channel_of(None), "cli");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
