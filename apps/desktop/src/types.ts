@@ -206,6 +206,8 @@ export interface Filter {
   until?: string;
   limit?: number;
   offset?: number;
+  /** newest N requests of each conversation only */
+  per_session?: number;
 }
 
 export interface EnvComponent {

@@ -16,8 +16,10 @@ import { convKey, groupBySession, groupModels, groupTotals, headRow, rowTokens, 
 const PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
 // Heights in px; they must match .activity in styles.css.
 const ROW_H = 44;
-// The activity list holds the newest requests only.
+// The activity list is built from the most recent conversations: the newest requests, at most PER_CONV of each
+// conversation, so one busy conversation can't push the others out.
 const RECENT = 200;
+const PER_CONV = 10;
 const HEAD_H = 34;
 
 /** One number of the day; a click opens the screen behind it. */
@@ -32,6 +34,19 @@ function Kpi({ label, value, note, icon, tint, alert, onClick }: { label: string
       </span>
     </button>
   );
+}
+
+/** Every request there is was loaded: the list was not cut, and no conversation reached its cap. */
+function allLoaded(rows: RequestRow[]): boolean {
+  if (rows.length >= RECENT) return false;
+  const n = new Map<string, number>();
+  for (const r of rows) {
+    const k = `${r.provider ?? ""}|${convKey(r)}`;
+    const c = (n.get(k) ?? 0) + 1;
+    if (c >= PER_CONV) return false;
+    n.set(k, c);
+  }
+  return true;
 }
 
 export function Home({ provider, refreshKey, go }: { provider: string | null; refreshKey: number; go: (p: string) => void }) {
@@ -59,7 +74,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
     const since = startOfTodayIso();
     const [s, r, ru, b, a, ac, pl] = await Promise.all([
       api.summary(since),
-      api.listRequests({ provider: provider ?? undefined, limit: RECENT }),
+      api.listRequests({ provider: provider ?? undefined, limit: RECENT, per_session: PER_CONV }),
       api.listRuns(),
       api.budgetStatus(),
       api.listAlerts(false),
@@ -68,7 +83,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
     ]);
     setSum(s); setRows(r); setRuns(ru); setBudgets(b); setAlerts(a); setAccounts(ac); setPlans(pl);
     // full totals per conversation; not waited for, the list is useful without them
-    if (r.length >= RECENT) biz.conversations({ provider, limit: 500 }).then((c) => setConvs(c.items)).catch(() => setConvs([]));
+    if (!allLoaded(r)) biz.conversations({ provider, limit: 500 }).then((c) => setConvs(c.items)).catch(() => setConvs([]));
   }, [provider]);
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
@@ -103,7 +118,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   // as many rows as fit the window; the rest is on the next pages (no scrollbar)
   // one line per session; an opened session lists its requests under it
   const groups = groupBySession(rows);
-  const totalsOf = (g: ActivityGroup) => groupTotals(g, convs, rows.length < RECENT);
+  const totalsOf = (g: ActivityGroup) => groupTotals(g, convs, allLoaded(rows));
   const lines: { g: ActivityGroup; r?: RequestRow }[] = [];
   for (const g of groups) {
     lines.push({ g });
@@ -193,7 +208,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                   const held = r.session_id && ctl[r.session_id] && ctl[r.session_id] !== "stop" ? CTL_LABEL[ctl[r.session_id]] : null;
                   const sum = totalsOf(g);
                   const tk = child ? { total: rowTokens(r), partial: false } : sum.tokens;
-                  const counted = sum.full ? `${sum.requests.toLocaleString("en-US")} בקשות` : `${sum.requests} מתוך ${RECENT} הבקשות האחרונות`;
+                  const counted = sum.full ? `${sum.requests.toLocaleString("en-US")} בקשות` : `${sum.requests} הבקשות האחרונות`;
                   const onRow = () => (many ? toggle(g.key) : setSelected(r));
                   return (
                     <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={onRow} tabIndex={0}
@@ -225,7 +240,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                         )}
                       </td>
                       <td className="c-model" dir="auto" title={model}><bdi>{modelShort}</bdi></td>
-                      <td className="ltr" title={!child && !sum.full ? `נספר רק מתוך ${RECENT} הבקשות האחרונות` : tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.total != null && (tk.partial || (!child && !sum.full)) ? "+" : ""}</td>
+                      <td className="ltr" title={!child && !sum.full ? `נספרו רק הבקשות האחרונות של השיחה` : tk.partial ? "חלק מהבקשות בלי ספירת טוקנים" : undefined}><strong>{tokens(tk.total)}</strong>{tk.total != null && (tk.partial || (!child && !sum.full)) ? "+" : ""}</td>
                       <td className="c-proj" title={`${project ? `${t("col_project")}: ${project}${r.project_label && r.project ? ` (${r.project})` : ""} · ` : ""}${t("col_machine")}: ${r.machine ?? t("unknown")}`}>{child ? "" : project ? <bdi>{project}</bdi> : <span className="muted">{t("unknown")}</span>}</td>
                       <td className="c-state">{held ? <span className="badge" title="לחץ על השורה לשליטה בשיחה">{held}</span> : managed ? <StateBadge state="running" /> : <StateBadge state={partial ? "partial" : "completed"} />}</td>
                       {actionCol && <td className="c-act" onClick={(e) => e.stopPropagation()}>
