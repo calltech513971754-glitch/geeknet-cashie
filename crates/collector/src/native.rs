@@ -121,6 +121,21 @@ pub fn conversation_meta(msg: &Value) -> Result<Value, &'static str> {
     Ok(json!({"session_id": format!("{host}:{c}"), "title": title}))
 }
 
+/// grok.com "Usage & Billing" page: the weekly included usage it shows (plan, % used, reset day).
+/// Returns the body for `/ingest/plan_usage`. Only grok.com; numbers and a known plan word only.
+pub fn plan_usage(msg: &Value) -> Result<Value, &'static str> {
+    if msg.get("host").and_then(|v| v.as_str()) != Some("grok.com") {
+        return Err("host not allowed");
+    }
+    let pct = msg.get("used_percent").and_then(|v| v.as_f64()).filter(|p| p.is_finite() && (0.0..=100.0).contains(p)).ok_or("bad percent")?;
+    let resets = match msg.get("resets_on").and_then(|v| v.as_str()) {
+        Some(d) => Some(chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| "bad date")?.format("%Y-%m-%d").to_string()),
+        None => None,
+    };
+    let plan = msg.get("plan").and_then(|v| v.as_str()).filter(|p| p.len() <= 20 && p.chars().all(|c| c.is_ascii_alphabetic() || c == ' ' || c == '+')).map(str::to_string);
+    Ok(json!({"used_percentage": pct, "resets_on": resets, "plan": plan}))
+}
+
 fn post(port: u16, token: &str, body: &[u8]) -> std::io::Result<u16> {
     post_to(port, token, "/ingest/observation", body)
 }
@@ -143,6 +158,18 @@ pub fn handle_message(msg: &Value, token: Option<&str>, machine: &str, port: u16
         };
         let Some(token) = token else { return json!({"ok": false, "error": "app_token_unavailable"}) };
         return match post_to(port, token, "/ingest/conversation", body.to_string().as_bytes()) {
+            Ok(200) => json!({"ok": true, "ingested": true}),
+            Ok(c) => json!({"ok": false, "error": format!("collector_http_{c}")}),
+            Err(_) => json!({"ok": false, "error": "app_not_running"}),
+        };
+    }
+    if msg.get("kind").and_then(|v| v.as_str()) == Some("browser_plan_usage") {
+        let body = match plan_usage(msg) {
+            Ok(b) => b,
+            Err(e) => return json!({"ok": false, "error": e}),
+        };
+        let Some(token) = token else { return json!({"ok": false, "error": "app_token_unavailable"}) };
+        return match post_to(port, token, "/ingest/plan_usage", body.to_string().as_bytes()) {
             Ok(200) => json!({"ok": true, "ingested": true}),
             Ok(c) => json!({"ok": false, "error": format!("collector_http_{c}")}),
             Err(_) => json!({"ok": false, "error": "app_not_running"}),
@@ -227,4 +254,16 @@ mod tests {
         assert_eq!(handle_message(&m, None, "pc", 1)["error"], "app_token_unavailable");
         assert_eq!(handle_message(&m, Some("t"), "pc", 1)["error"], "app_not_running");
     }
+
+    #[test]
+    fn grok_plan_usage_numbers_only() {
+        let b = plan_usage(&json!({"host": "grok.com", "used_percent": 4, "resets_on": "2026-12-20", "plan": "Plus"})).unwrap();
+        assert_eq!(b, json!({"used_percentage": 4.0, "resets_on": "2026-12-20", "plan": "Plus"}));
+        assert!(plan_usage(&json!({"host": "chatgpt.com", "used_percent": 4})).is_err());
+        assert!(plan_usage(&json!({"host": "grok.com", "used_percent": 140})).is_err());
+        assert!(plan_usage(&json!({"host": "grok.com", "used_percent": 4, "resets_on": "soon"})).is_err());
+        let b = plan_usage(&json!({"host": "grok.com", "used_percent": 4, "plan": "<script>"})).unwrap();
+        assert_eq!(b["plan"], Value::Null);
+    }
+
 }

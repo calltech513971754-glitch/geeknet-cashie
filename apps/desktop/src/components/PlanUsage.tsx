@@ -11,19 +11,21 @@ const WINDOW_LABEL: Record<string, string> = {
   spend_limit: "מגבלת הוצאה",
 };
 
-const TOOL: Record<string, string> = { anthropic: "Claude Code", openai: "Codex", google: "Antigravity CLI", xai: "Grok" };
+const TOOL: Record<string, string> = { anthropic: "Claude Code", openai: "Codex", google: "Antigravity CLI", xai: "דף Usage & Billing של Grok" };
 
 /** Every subscription the app knows about gets a card, even before any quota arrived (unknown, with the reason). */
 const ALL_PROVIDERS = ["anthropic", "openai", "google", "xai"] as const;
-const PROVIDER_NAME: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT · Codex", google: "Gemini · Antigravity", xai: "Grok Bot" };
+const PROVIDER_NAME: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT · Codex", google: "Gemini · Antigravity", xai: "Grok" };
 const SHORT_NAME: Record<string, string> = { anthropic: "Claude", openai: "ChatGPT", google: "Gemini · Antigravity", xai: "Grok" };
 const MISSING_WHY: Record<string, string> = {
   anthropic: "עוד לא התקבל נתון מכסה. הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code (הגדרות).",
   openai: "המכסה (5 שעות ושבועית) תופיע לבד אחרי הבקשה הראשונה ב־Codex במחשב הזה. ChatGPT באתר ובאפליקציה לא מדווח מכסה.",
   google: "הפעל בהגדרות את \"קריאה מתוך Antigravity\" (כשהתוכנה פתוחה במחשב), או הגדר את Antigravity CLI. האתר של Gemini לא מוסר מכסה.",
-  xai: "אין מקור מכסה שמותר לקרוא: המכסה השבועית של Grok Bot מוצגת רק באפליקציה שלו (Settings → Usage & Billing). הטוקנים של Grok Build כן נספרים.",
+  xai: "פתח בדפדפן (עם התוסף) את הדף Usage & Billing של Grok, והאחוז השבועי ומועד האיפוס יופיעו כאן. Grok לא מוסר אותם בשום דרך אחרת. הטוקנים של Grok Build נספרים בכל מקרה.",
 };
 const MISSING = "missing";
+/** A card with requests but no quota read yet: what brings the percentage (Claude has its own text). */
+const NO_QUOTA: Record<string, string> = { xai: "פתח בדפדפן את דף Usage & Billing של Grok (התוסף קורא ממנו רק את האחוז ומועד האיפוס)." };
 
 /** A quota read in the last 15 minutes counts as live. */
 export const LIVE_MS = 15 * 60_000;
@@ -323,7 +325,7 @@ export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUs
           <p>האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
           <p>האחוז לפי מודל (למשל Fable) נבדק כל 10 דקות דרך הפקודה <span className="ltr">/usage</span> של Claude Code, בלי לשלוח שאלה למודל ובלי לצרוך טוקנים.</p>
           {inTauri && <UsageAuto />}
-          <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. מכסת Antigravity (Gemini, וגם Claude / GPT דרכו) נקראת מהפקודה <span className="ltr">agy usage</span>. ל־Grok Bot אין מקור מכסה שמותר לקרוא.</p>
+          <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. מכסת Antigravity (Gemini, וגם Claude / GPT דרכו) נקראת מהפקודה <span className="ltr">agy usage</span>. אחוז Grok נקרא מהדף Usage & Billing של Grok כשהוא פתוח בדפדפן עם התוסף (רק האחוז, מועד האיפוס ושם המנוי).</p>
         </More>
       </div>}>
       <div className="fit" ref={box}>
@@ -342,7 +344,7 @@ export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUs
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
                   {a.source !== MISSING && <span className="hint plan-conv" title={a.last_session_name ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{a.last_session_name ? <> · אחרונה: <strong>{a.last_session_name}</strong></> : null}</span>}
                 </div>
-                {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? <div className="plan-window hint" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: לא ידוע לחשבון הזה (Claude Code שמחובר אליו עוד לא דיווח)</div> : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
+                {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-missing" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA[a.provider]}</div> : <div className="plan-window hint" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: לא ידוע לחשבון הזה (Claude Code שמחובר אליו עוד לא דיווח)</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
                 {a.source !== MISSING && <PlanFoot a={a} now={now} onSaved={() => onChanged?.()} />}
                 {a.requests_7d ? <div className="hint plan-week" data-testid="plan-week">7 ימים אחרונים (ספירה כאן): {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
               </div>

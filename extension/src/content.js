@@ -1,7 +1,8 @@
 // Runs only on allowlisted hosts (manifest). Reads ONLY the visible model label, the tab's title
 // (the site puts the conversation's name there) and the conversation id in the address, and notices
 // that a message was sent (Enter in the message box or a click on the site's send button); never
-// reads prompts, responses, cookies or storage of the page. Token counts are not visible on these sites
+// reads prompts, responses, cookies or storage of the page. On grok.com's own "Usage & Billing" page it also
+// reads the plan card's visible numbers only (plan name, "N% used", "Resets <date> (UTC)"), nothing else. Token counts are not visible on these sites
 // and are never guessed: each sent message is reported as one request with unknown tokens.
 (async () => {
   // Started twice in one page (manifest + late start by the background script, or a reloaded
@@ -53,9 +54,33 @@
   };
   new MutationObserver(() => setTimeout(reportConversation, 500)).observe(document.querySelector("title") || document.head, { childList: true, subtree: true, characterData: true });
 
+  // grok.com "Usage & Billing": the weekly included usage the site shows to the signed-in owner.
+  // Only three matched values leave the page; the card's other text (card, address, e-mail) is never sent.
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  let lastPlan = "";
+  const reportPlan = () => {
+    if (host !== "grok.com" || !/usage|billing|dashboard/i.test(location.pathname + document.title)) return;
+    const label = [...document.querySelectorAll("div,span,p")].find((e) => e.childElementCount === 0 && /^weekly included usage$/i.test((e.textContent || "").trim()));
+    let card = label;
+    for (let i = 0; card && i < 6 && !/%\s*used/i.test(card.textContent || ""); i++) card = card.parentElement;
+    if (!card) return;
+    const text = (card.textContent || "").replace(/\s+/g, " ");
+    const pct = text.match(/(\d{1,3}(?:\.\d+)?)\s*%\s*used/i);
+    const rs = text.match(/Resets\s+(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})/i);
+    const plan = text.match(/^\s*(Free|Basic|Plus|Premium\+?|Pro|Heavy|SuperGrok(?: Heavy)?|Business|Team|Enterprise)\b/i);
+    if (!pct) return;
+    const mon = rs && MONTHS[rs[2].toLowerCase()];
+    const resets = mon ? `${rs[3]}-${String(mon).padStart(2, "0")}-${rs[1].padStart(2, "0")}` : null;
+    const key = `${pct[1]}|${resets}|${plan?.[1]}`;
+    if (key === lastPlan) return;
+    lastPlan = key;
+    tell({ type: "plan_usage", host, used_percent: Number(pct[1]), resets_on: resets, plan: plan ? plan[1] : null });
+  };
+
   let last = "";
   const report = () => {
     reportConversation();
+    reportPlan();
     const el = first(sel.model);
     const label = el ? (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80) : null;
     const health = el ? "ok" : "selector_missing";

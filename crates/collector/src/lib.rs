@@ -245,6 +245,38 @@ async fn conversation_name(State(st): State<AppState>, h: HeaderMap, body: Bytes
     Ok(Json(json!({})))
 }
 
+/// Source of the Grok plan's weekly usage: the numbers grok.com's own "Usage & Billing" page shows the owner,
+/// sent by the browser extension when that page is open.
+pub const GROK_PAGE_SOURCE: &str = "grok_dashboard_page";
+
+/// Build the Grok plan status from `/ingest/plan_usage` (already validated by the native host; checked again here).
+pub fn grok_plan_status(v: &Value) -> Option<geeknet_core::plan::StatusReport> {
+    let pct = v.get("used_percentage")?.as_f64().filter(|p| p.is_finite() && (0.0..=100.0).contains(p))?;
+    let resets_at = v
+        .get("resets_on")
+        .and_then(|d| d.as_str())
+        .and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .map(|d| d.and_utc().to_rfc3339());
+    let plan = v.get("plan").and_then(|p| p.as_str()).filter(|p| p.len() <= 20 && p.chars().all(|c| c.is_ascii_alphabetic() || c == ' ' || c == '+'));
+    Some(geeknet_core::plan::StatusReport {
+        session_id: "grok:plan".into(),
+        session_name: None,
+        model: None,
+        client_version: Some(match plan { Some(p) => format!("grok.com · {p}"), None => "grok.com".into() }),
+        windows: vec![geeknet_core::plan::WindowReport { window: "seven_day".into(), used_percentage: pct, resets_at, used_usd: None, limit_usd: None, observed_at: None }],
+        observed_at: None,
+    })
+}
+
+async fn grok_plan_usage(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
+    authorized(&st, &h)?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let r = grok_plan_status(&v).ok_or(StatusCode::BAD_REQUEST)?;
+    enqueue_msgs(&st, [WriterMsg::ProviderStatus { report: Box::new(r), provider: "xai", source: GROK_PAGE_SOURCE }])?;
+    Ok(Json(json!({})))
+}
+
 /// Claude Code `"type": "http"` hook endpoint. Only `SessionStart` is registered by the app; it
 /// carries no prompt content. We read `session_id` and `cwd` and drop everything else.
 async fn claude_hook(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
@@ -358,6 +390,7 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .route("/grok/{key}/v1/metrics", post(grok_metrics))
         .route("/ingest/observation", post(observation))
         .route("/ingest/conversation", post(conversation_name))
+        .route("/ingest/plan_usage", post(grok_plan_usage))
         .route("/hooks/claude", post(claude_hook))
         .route("/hooks/claude/statusline", post(claude_statusline))
         .route("/hooks/claude/gate", post(claude_gate))
