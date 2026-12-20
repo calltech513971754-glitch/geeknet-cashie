@@ -1,6 +1,14 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — report a bug
+### Added
+- "GitHub ועדכונים" screen: "דיווח על תקלה" dialog (what happened, app screenshot / attach / Ctrl+V paste, optional
+  technical details with a "מה נשלח?" preview, optional contact). The report is saved in `bug-reports/<time>/` in the
+  data folder and a pre-filled GitHub issue opens in the browser; the person presses Submit there (nothing is sent in
+  the background, no token in the app). Details: version, Windows, schema, last 20 app errors, scrubbed of secrets,
+  e-mails, phone numbers and the Windows user name.
+
 ## [Unreleased] - 2026-12-20 — live activity by recent conversations
 ### Changed
 - Home "live activity" is built from the most recent conversations: the newest 200 requests, at most 10 of each
