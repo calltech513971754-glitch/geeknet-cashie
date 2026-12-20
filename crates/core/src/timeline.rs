@@ -144,11 +144,12 @@ impl Store {
                 continue;
             }
             if let Some(want) = &f.subscription_id {
-                let owner = match attr.sub_cache.get(&account) {
+                let key = account.clone().or_else(|| provider.as_ref().map(|p| format!("provider:{p}")));
+                let owner = match attr.sub_cache.get(&key) {
                     Some(v) => v.clone(),
                     None => {
-                        let v = self.subscription_for_account(account.as_deref())?;
-                        attr.sub_cache.insert(account.clone(), v.clone());
+                        let v = self.subscription_for(provider.as_deref(), account.as_deref())?;
+                        attr.sub_cache.insert(key, v.clone());
                         v
                     }
                 };

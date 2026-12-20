@@ -80,6 +80,21 @@ pub fn key_hash(key: &str) -> String {
 }
 
 const LINK_KINDS: [&str; 4] = ["account_id", "email", "api_account", "config_dir"];
+/// Link kind `provider` (value = provider): that provider's requests that carry no account at all (Grok Build,
+/// browser sites). Stored as an `account_id` link with this prefix, which no tool ever reports as an account.
+const UNNAMED_PREFIX: &str = "unnamed:";
+
+/// `provider` links are stored as `account_id` = `unnamed:<provider>`.
+fn stored_link(kind: &str, value: &str) -> Result<(String, String)> {
+    if kind == "provider" {
+        let p = value.trim();
+        if crate::model::Provider::parse(p).is_none() {
+            return Err(StoreError::Invalid(format!("unknown provider {p}")));
+        }
+        return Ok(("account_id".into(), format!("{UNNAMED_PREFIX}{p}")));
+    }
+    Ok((kind.to_string(), value.to_string()))
+}
 
 fn clean(s: Option<&str>, max: usize) -> Option<String> {
     s.map(|v| v.trim()).filter(|v| !v.is_empty()).map(|v| v.chars().take(max).collect())
@@ -180,6 +195,8 @@ impl Store {
 
     /// Link a proof of identity to a subscription. One value can prove only one subscription.
     pub fn link_subscription(&self, sub_id: &str, kind: &str, value: &str) -> Result<()> {
+        let (kind, value) = stored_link(kind, value)?;
+        let (kind, value) = (kind.as_str(), value.as_str());
         if !LINK_KINDS.contains(&kind) {
             return Err(StoreError::Invalid("bad link kind".into()));
         }
@@ -204,9 +221,30 @@ impl Store {
         self.audit("user", "subscription_link", sub_id, "ok", Some(kind))
     }
 
+    /// Delete a subscription from the list: it is archived (history stays) and its identities return to "pending".
+    pub fn delete_subscription(&self, sub_id: &str) -> Result<()> {
+        let n = self.conn.execute("UPDATE subscriptions SET archived=1, updated_at=?2 WHERE id=?1", params![sub_id, now()])?;
+        if n == 0 {
+            return Err(StoreError::Invalid("no such subscription".into()));
+        }
+        self.conn.execute("DELETE FROM subscription_links WHERE subscription_id=?1", [sub_id])?;
+        self.audit("user", "subscription_delete", sub_id, "archived", None)
+    }
+
+    /// Owner of a request: its account (see `subscription_for_account`), or, for a request without any
+    /// account, the subscription the user linked to that provider's unnamed activity.
+    pub fn subscription_for(&self, provider: Option<&str>, account_id: Option<&str>) -> Result<Option<String>> {
+        match (account_id, provider) {
+            (Some(_), _) => self.subscription_for_account(account_id),
+            (None, Some(p)) => self.subscription_for_account(Some(&format!("{UNNAMED_PREFIX}{p}"))),
+            (None, None) => Ok(None),
+        }
+    }
+
     pub fn unlink_subscription(&self, kind: &str, value: &str) -> Result<()> {
+        let (kind, value) = stored_link(kind, value)?;
         self.conn.execute("DELETE FROM subscription_links WHERE match_kind=?1 AND match_value=?2", params![kind, value])?;
-        self.audit("user", "subscription_unlink", kind, "ok", None)
+        self.audit("user", "subscription_unlink", &kind, "ok", None)
     }
 
     pub fn subscription_links(&self) -> Result<Vec<SubscriptionLink>> {
@@ -262,7 +300,7 @@ impl Store {
             st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect::<std::result::Result<_, _>>()?;
         let mut out = vec![];
         for (p, a, e, n, last) in rows {
-            if self.subscription_for_account(a.as_deref())?.is_none() {
+            if self.subscription_for(p.as_deref(), a.as_deref())?.is_none() {
                 out.push(serde_json::json!({ "provider": p, "account_id": a, "email": e, "requests": n, "last_at": last }));
             }
         }
@@ -271,12 +309,12 @@ impl Store {
 
     pub fn subscription_usage(&self, sub_id: &str, since: &str) -> Result<SubscriptionUsage> {
         let mut st = self.conn.prepare(
-            "SELECT r.account_id, r.input_total, r.output_total, r.cost_amount, r.cost_currency, COALESCE(r.model_reported, r.model_requested), r.first_seen_at
+            "SELECT r.account_id, r.input_total, r.output_total, r.cost_amount, r.cost_currency, COALESCE(r.model_reported, r.model_requested), r.first_seen_at, r.provider
                FROM requests r WHERE r.first_seen_at >= ?1 AND r.demo=0",
         )?;
         #[allow(clippy::type_complexity)]
-        let rows: Vec<(Option<String>, Option<i64>, Option<i64>, Option<String>, Option<String>, Option<String>, String)> =
-            st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?.collect::<std::result::Result<_, _>>()?;
+        let rows: Vec<(Option<String>, Option<i64>, Option<i64>, Option<String>, Option<String>, Option<String>, String, Option<String>)> =
+            st.query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))?.collect::<std::result::Result<_, _>>()?;
         let mut u = SubscriptionUsage {
             subscription_id: sub_id.into(),
             requests: 0,
@@ -289,12 +327,13 @@ impl Store {
         };
         let mut cache: std::collections::HashMap<Option<String>, Option<String>> = Default::default();
         let mut cost: Option<rust_decimal::Decimal> = None;
-        for (acc, i, o, c, cur, model, at) in rows {
-            let owner = match cache.get(&acc) {
+        for (acc, i, o, c, cur, model, at, prov) in rows {
+            let key = acc.clone().or_else(|| prov.as_ref().map(|p| format!("provider:{p}")));
+            let owner = match cache.get(&key) {
                 Some(v) => v.clone(),
                 None => {
-                    let v = self.subscription_for_account(acc.as_deref())?;
-                    cache.insert(acc.clone(), v.clone());
+                    let v = self.subscription_for(prov.as_deref(), acc.as_deref())?;
+                    cache.insert(key, v.clone());
                     v
                 }
             };
@@ -803,7 +842,7 @@ impl Store {
         let needle = q.q.as_deref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
         let mut out = vec![];
         for (mut c, acc, client_id) in raw {
-            c.subscription_id = self.subscription_for_account(acc.as_deref())?;
+            c.subscription_id = self.subscription_for(c.provider.as_deref(), acc.as_deref())?;
             c.account_label = match acc.as_deref() {
                 Some(a) => self.conn.query_row("SELECT email FROM account_labels WHERE account_id=?1", [a], |r| r.get(0)).optional()?.flatten(),
                 None => None,
@@ -885,6 +924,27 @@ mod tests {
 
     fn sub(s: &Store, label: &str) -> Subscription {
         s.add_subscription(&Subscription { provider: "anthropic".into(), label: label.into(), ..Default::default() }).unwrap()
+    }
+
+    #[test]
+    fn unnamed_activity_links_by_provider_and_delete_returns_it_to_pending() {
+        let mut s = Store::open_in_memory().unwrap();
+        let g = s.add_subscription(&Subscription { provider: "xai".into(), label: "Grok".into(), ..Default::default() }).unwrap();
+        let mut o = obs("x1", "grok:a", "ignored", 50);
+        o.provider = Some("xai".into());
+        o.account_id = None;
+        s.ingest(&o).unwrap();
+        let pend = s.unattributed_accounts().unwrap();
+        assert_eq!((pend.len(), pend[0]["account_id"].is_null()), (1, true));
+        s.link_subscription(&g.id, "provider", "xai").unwrap();
+        assert!(s.unattributed_accounts().unwrap().is_empty());
+        assert_eq!(s.subscription_usage(&g.id, "2000-01-01").unwrap().requests, 1);
+        assert_eq!(s.subscription_for(Some("xai"), None).unwrap(), Some(g.id.clone()));
+        // a request with an account is never claimed by the provider link
+        assert_eq!(s.subscription_for(Some("xai"), Some("acc-z")).unwrap(), None);
+        s.delete_subscription(&g.id).unwrap();
+        assert!(s.list_subscriptions(false).unwrap().is_empty());
+        assert_eq!(s.unattributed_accounts().unwrap().len(), 1);
     }
 
     #[test]
