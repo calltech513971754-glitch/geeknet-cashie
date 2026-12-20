@@ -42,6 +42,12 @@ describe("subscription plans", () => {
     expect(accountTitle(base({ provider: "unknown" }))).toBe("חשבון acct-123…");
     expect(accountTitle(base({ provider: "openai" }))).toBe("ChatGPT · acct-123");
     expect(accountTitle(base({ provider: "google", account_id: null }))).toBe("Gemini · Antigravity");
+    // the owner the user entered in Subscriptions replaces the raw id
+    expect(accountTitle(base({ provider: "openai", owner_name: "joseph gpt" }))).toBe("ChatGPT · joseph gpt");
+    expect(accountTitle(base({ provider: "google", account_id: null, owner_name: "joseph google" }))).toBe("Gemini · joseph google");
+    expect(accountTitle(base({ provider: "xai", account_id: null, owner_name: null, owner_email: "j@example.com" }))).toBe("Grok · j@example.com");
+    // an account the provider reported keeps its own e-mail
+    expect(accountTitle(base({ account_label: "me@example.com", owner_name: "joseph" }))).toBe("me@example.com");
     const n = Date.now();
     expect(untilText(new Date(n + 10 * 60000).toISOString(), n)).toBe("בעוד 10 דק׳");
     expect(untilText(new Date(n + 3 * 86400000).toISOString(), n)).toBe("בעוד 3 ימים");
