@@ -4,6 +4,7 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 ## [Unreleased] - 2026-12-20 — clearer data on every screen
 ### Fixed
 - Daily and weekly token charts counted cache tokens twice (the input count already includes them), showing almost double.
+- Dark theme: the ChatGPT and Grok marks were black on a dark background; they now follow the text colour.
 - Computers and Projects: tokens and cost that are not known read "unknown" instead of 0; projects use the name you gave them.
 ### Changed
 - Live activity and Conversations: a conversation whose "name" was only an attached file path, or that has no name, is
