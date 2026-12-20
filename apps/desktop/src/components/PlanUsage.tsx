@@ -1,7 +1,7 @@
 import { Gauge, MessageSquare, PictureInPicture2, RefreshCw } from "lucide-react";
 import { api, inTauri, type ClaudeUsageState } from "../api";
 import { useEffect, useState } from "react";
-import { tokens } from "../format";
+import { cleanName, tokens } from "../format";
 import type { PlanAccountUsage, PlanExtra, PlanWindow } from "../types";
 import { Card, Empty, More, Pager, ProviderGlyph, useSize } from "./common";
 
@@ -114,7 +114,10 @@ export function quotaGroup(id: string): string {
   return rest;
 }
 
-/** Antigravity windows for display: Gemini first, 5 hours before weekly. The status line and `agy usage` may spell one
+/** Antigravity also sells Claude and GPT models, with a quota of their own. Until it is used there is nothing to show. */
+const unusedThirdParty = (w: PlanWindow) => /:3p/i.test(w.window) && w.used_percentage === 0 && !w.resets_at;
+
+/** Antigravity windows for display: Gemini first, 5 hours before weekly; the Claude/GPT quota only once it was used. The status line and `agy usage` may spell one
  *  bucket differently ("gemini_5h" / "gemini-5h"): only the newest reading is shown. Other providers: unchanged. */
 export function tidyPlan(a: PlanAccountUsage): PlanAccountUsage {
   if (a.provider !== "google") return a;
@@ -129,7 +132,7 @@ export function tidyPlan(a: PlanAccountUsage): PlanAccountUsage {
     const g = quotaGroup(id);
     return `${g === "Gemini" ? 0 : 1}:${g}:${base === "five_hour" ? 0 : base === "seven_day" ? 1 : 2}`;
   };
-  return { ...a, windows: [...newest.values()].sort((x, y) => rank(x).localeCompare(rank(y))) };
+  return { ...a, windows: [...newest.values()].filter((w) => !unusedThirdParty(w)).sort((x, y) => rank(x).localeCompare(rank(y))) };
 }
 
 /** "בעוד 1:25 ש׳" / "בעוד 3 ימים" — relative to `now`. */
@@ -262,11 +265,11 @@ function UsageAuto() {
 /** Read time + live state, and this month's count / money. */
 function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSaved: () => void }) {
   const r = readText(a, now);
-  const month = a.tokens_month != null ? `החודש (ספירה כאן): ${tokens(a.tokens_month)} טוקנים ב־${a.requests_month ?? 0} בקשות` : null;
+  const month = a.tokens_month != null ? `החודש: ${tokens(a.tokens_month)} טוקנים` : null;
   return (
     <div className="hint plan-foot" data-testid="plan-foot">
       {r && <span className={r.live ? "plan-live" : "plan-stale"} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{r.text}</span>}
-      {month && <span className="plan-month">{month}</span>}
+      {month && <span className="plan-month" title={`נספרו באפליקציה מתחילת החודש, ב־${(a.requests_month ?? 0).toLocaleString("en-US")} בקשות`}>{month}</span>}
       {inTauri ? <PlanMoney a={a} onSaved={onSaved} /> : (() => { const c = monthCost(a.extra, new Date(now)); return c ? <span>{money(c.total, c.cur)} החודש</span> : null; })()}
     </div>
   );
@@ -325,7 +328,7 @@ export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUs
           <p>האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
           <p>האחוז לפי מודל (למשל Fable) נבדק כל 10 דקות דרך הפקודה <span className="ltr">/usage</span> של Claude Code, בלי לשלוח שאלה למודל ובלי לצרוך טוקנים.</p>
           {inTauri && <UsageAuto />}
-          <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. מכסת Antigravity (Gemini, וגם Claude / GPT דרכו) נקראת מהפקודה <span className="ltr">agy usage</span>. אחוז Grok נקרא מהדף Usage & Billing של Grok כשהוא פתוח בדפדפן עם התוסף (רק האחוז, מועד האיפוס ושם המנוי).</p>
+          <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. מכסת Antigravity נקראת מהפקודה <span className="ltr">agy usage</span>. ב־Antigravity אפשר לבחור גם מודלים של Claude ו־GPT, ויש להם שם מכסה נפרדת. היא לא קשורה למנויי Claude ו־ChatGPT שלך, ומופיעה בכרטיס כ־Claude/GPT רק אחרי שהשתמשת בה. אחוז Grok נקרא מהדף Usage & Billing של Grok כשהוא פתוח בדפדפן עם התוסף (רק האחוז, מועד האיפוס ושם המנוי).</p>
         </More>
       </div>}>
       <div className="fit" ref={box}>
@@ -340,13 +343,13 @@ export function PlanUsage({ plans, provider, onChanged }: { plans: PlanAccountUs
             {(pages[at] ?? []).map((a) => (
               <div key={`${a.provider}:${a.account_id ?? "?"}:${a.source}`} className={`plan-account ${a.source === MISSING ? "missing" : ""}`} data-testid={a.source === MISSING ? "plan-missing" : "plan-account"}>
                 <div className="plan-head" title={`הערכים נמסרו על ידי ${TOOL[a.provider] ?? a.provider} מתוך המנוי שלך; אינם הערכה של האפליקציה`}>
-                  <ProviderGlyph p={a.provider} size={17} /> <strong className={a.account_label ? "ltr" : ""} title={accountTitle(a)}>{accountTitle(a)}</strong>
+                  <ProviderGlyph p={a.provider} size={17} /> <strong dir="auto" title={accountTitle(a)}>{accountTitle(a)}</strong>
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
-                  {a.source !== MISSING && <span className="hint plan-conv" title={a.last_session_name ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{a.last_session_name ? <> · אחרונה: <strong>{a.last_session_name}</strong></> : null}</span>}
+                  {a.source !== MISSING && (a.sessions > 0 || cleanName(a.last_session_name)) && <span className="hint plan-conv" title={cleanName(a.last_session_name) ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{cleanName(a.last_session_name) ? <> · אחרונה: <strong>{cleanName(a.last_session_name)}</strong></> : null}</span>}
                 </div>
                 {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-missing" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA[a.provider]}</div> : <div className="plan-window hint" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: לא ידוע לחשבון הזה (Claude Code שמחובר אליו עוד לא דיווח)</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
                 {a.source !== MISSING && <PlanFoot a={a} now={now} onSaved={() => onChanged?.()} />}
-                {a.requests_7d ? <div className="hint plan-week" data-testid="plan-week">7 ימים אחרונים (ספירה כאן): {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
+                {a.requests_7d ? <div className="hint plan-week" data-testid="plan-week" title="נספר באפליקציה הזאת, לא נמסר מהספק">7 ימים אחרונים: {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d.toLocaleString("en-US")} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
               </div>
             ))}
           </div>

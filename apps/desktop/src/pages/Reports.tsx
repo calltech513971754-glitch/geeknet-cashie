@@ -5,11 +5,18 @@ import { Card } from "../components/common";
 import { capabilities, capLabel, type CapStatus } from "../capabilities";
 import { providerName } from "../i18n";
 import type { AuditRow, BillingRow } from "../types";
-import { money } from "../format";
+import { money, stamp } from "../format";
 
 const short: Record<CapStatus, string> = { tested: "נבדק", fixture: "דוגמה", unverified: "לא אומת", planned: "מתוכנן", unsupported: "לא נתמך" };
 const cls: Record<CapStatus, string> = { tested: "ok", fixture: "warn", unverified: "warn", planned: "muted", unsupported: "bad" };
 const cols: [keyof (typeof capabilities)[0], string][] = [["measure", "מדידה"], ["actualModel", "מודל בפועל"], ["billing", "עלות"], ["subscription", "מנוי"], ["history", "היסטוריה"], ["destination", "יעד חיבור"], ["stop", "עצירה"], ["hardBudget", "תקציב קשיח"]];
+
+const ACTION: Record<string, string> = {
+  account_add: "חשבון נוסף", account_key_set: "מפתח API נשמר", account_check: "בדיקת חיבור לחשבון", account_disconnect: "חשבון נותק", account_delete: "חשבון נמחק",
+  subscription_add: "מנוי נוסף", subscription_link: "מנוי קושר לשימוש", session_control: "שליטה בשיחה", conv_timer_anonymous: "טיימר שיחה ללא לקוח", fx_fetch: "עדכון שערי מטבע",
+  claude_usage_check: "בדיקת מכסת Claude", claude_settings_refresh: "רענון הגדרות Claude Code", grok_telemetry_apply: "חיבור Grok Build", antigravity_statusline_apply: "חיבור Antigravity",
+  alert_raised: "התראה נפתחה", alert_decision: "החלטה על התראה", run_stop: "עצירת הפעלה", run_transition: "שינוי מצב הפעלה", client_update: "עדכון לקוח", bank_entry: "רישום בבנק שעות", billing_decision: "החלטת חיוב",
+};
 
 export function Reports() {
   const [msg, setMsg] = useState<string | null>(null);
@@ -83,7 +90,7 @@ export function Reports() {
         <div className="table-wrap">
           <table>
             <thead><tr><th>זמן</th><th>מי</th><th>פעולה</th><th>יעד</th><th>תוצאה</th></tr></thead>
-            <tbody>{audit.map((a) => <tr key={a.id}><td>{new Date(a.at).toLocaleString("he-IL")}</td><td>{a.actor}</td><td className="ltr">{a.action}</td><td className="ltr">{a.target.slice(0, 40)}</td><td>{a.result}</td></tr>)}</tbody>
+            <tbody>{audit.map((a) => <tr key={a.id}><td>{stamp(a.at)}</td><td>{a.actor === "user" ? "משתמש" : a.actor === "system" ? "המערכת" : a.actor}</td><td title={a.action}><bdi>{ACTION[a.action] ?? a.action}</bdi></td><td title={a.target}><bdi>{a.target.slice(0, 40)}{a.target.length > 40 ? "…" : ""}</bdi></td><td>{a.result}</td></tr>)}</tbody>
           </table>
         </div>
       </Card>}

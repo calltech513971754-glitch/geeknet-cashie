@@ -2,6 +2,7 @@ import { Play, Square } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Card, Empty, More, StateBadge } from "../components/common";
+import { stamp } from "../format";
 import type { ManagedRun } from "../types";
 
 export function Agents({ refreshKey }: { refreshKey: number }) {
@@ -75,7 +76,7 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
                     <td>{r.project ?? "—"}</td>
                     <td className="ltr">{r.pid ?? "—"}</td>
                     <td><StateBadge state={r.state} /></td>
-                    <td>{new Date(r.updated_at).toLocaleTimeString("he-IL")}</td>
+                    <td>{stamp(r.updated_at)}</td>
                     <td>{r.state === "running" ? (
                       <span className="row" style={{ gap: 6 }}>
                         <button className="btn danger" onClick={() => stopNow(r.id)} title="עוצר מייד את כל עץ התהליכים של הסוכן, בלי המתנה"><Square size={14} /> עצור מייד</button>

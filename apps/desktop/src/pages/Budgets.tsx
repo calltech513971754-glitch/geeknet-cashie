@@ -5,6 +5,8 @@ import { Card, Empty } from "../components/common";
 import { money } from "../format";
 import type { BudgetStatus } from "../types";
 
+const SCOPE: Record<string, string> = { all: "הכל", provider: "ספק", account: "חשבון", model: "מודל", machine: "מחשב", project: "פרויקט", agent: "סוכן" };
+
 export function Budgets() {
   const [list, setList] = useState<BudgetStatus[]>([]);
   const [name, setName] = useState("");
@@ -57,7 +59,7 @@ export function Budgets() {
           <div key={b.budget.id} style={{ marginBottom: 14 }}>
             <div className="row space">
               <strong>{b.budget.name}</strong>
-              <span className="hint">{b.budget.scope_kind}{b.budget.scope_value ? `: ${b.budget.scope_value}` : ""} · {b.budget.period === "day" ? "יומי" : "חודשי"} · {b.budget.hard_block ? "חסם קשיח" : "התראה בלבד"}</span>
+              <span className="hint">{SCOPE[b.budget.scope_kind] ?? b.budget.scope_kind}{b.budget.scope_value ? `: ${b.budget.scope_value}` : ""} · {b.budget.period === "day" ? "יומי" : "חודשי"} · {b.budget.hard_block ? "חסם קשיח" : "התראה בלבד"}</span>
               <button className="btn" onClick={() => api.deleteBudget(b.budget.id).then(load)} aria-label="מחק תקציב"><Trash2 size={14} /></button>
             </div>
             <div className="row">

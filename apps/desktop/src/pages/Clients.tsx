@@ -7,6 +7,7 @@ import {
   type Balance, type BizOverview, type BizProject, type ReportRequest, type ReportRow, type TimeEntry, type WorkRow,
 } from "../bizApi";
 import { Card, Empty, More, Pager, SubTabs, usePaged } from "../components/common";
+import { stamp } from "../format";
 import { ConversationTimers } from "../components/ConversationTimers";
 
 type Tab = "clients" | "items" | "time" | "timeline" | "reports";
@@ -233,7 +234,7 @@ function ItemPanel({ row, close, act }: { row: WorkRow; close: () => void; act: 
         )}
         {hist && (
           <div className="fit" style={{ fontSize: 12.5 }}>
-            {hist.events.slice(-8).map((e, i) => <div key={i}><span className="ltr muted">{e.at.slice(0, 16).replace("T", " ")}</span> {e.actor}: {e.from_status ? `${statusHe[e.from_status] ?? e.from_status} ← ` : ""}{e.to_status ? statusHe[e.to_status] ?? e.to_status : e.event}{e.note ? ` (${e.note})` : ""}</div>)}
+            {hist.events.slice(-8).map((e, i) => <div key={i}><span className="ltr muted">{stamp(e.at)}</span> {e.actor}: {e.from_status ? `${statusHe[e.from_status] ?? e.from_status} ← ` : ""}{e.to_status ? statusHe[e.to_status] ?? e.to_status : e.event}{e.note ? ` (${e.note})` : ""}</div>)}
           </div>
         )}
       </div>

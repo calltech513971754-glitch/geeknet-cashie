@@ -26,15 +26,15 @@ describe("app shell (browser preview backend)", () => {
     await waitFor(() => expect(screen.getAllByText(/נתוני דוגמה/).length).toBeGreaterThan(0));
     expect(document.documentElement.dir).toBe("rtl");
     const rowsBefore = (await screen.findAllByRole("row")).length;
-    fireEvent.click(screen.getByText("gpt-demo"));
+    fireEvent.click(screen.getByText("gpt-demo", { selector: "td.c-model *" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
     fireEvent.click(screen.getByText("סגור"));
     expect((await screen.findAllByRole("row")).length).toBe(rowsBefore);
   });
   it("unmanaged rows have a disabled control with a reason", async () => {
     render(<App />);
-    const btns = await screen.findAllByText("אין שליטה");
-    expect(btns.every((b) => (b as HTMLButtonElement).disabled && b.getAttribute("title"))).toBe(true);
+    const btns = (await screen.findAllByText("אין שליטה")).map((x) => x.closest("button"));
+    expect(btns.every((b) => b?.disabled && b.getAttribute("title"))).toBe(true);
   });
   it("activity is paged by the window height instead of scrolled, and every row can be reached", async () => {
     const real = globalThis.ResizeObserver;
@@ -53,7 +53,8 @@ describe("app shell (browser preview backend)", () => {
     render(<App />);
     const group = await screen.findByTitle("לחץ לפירוט 3 הבקשות");
     expect(group.getAttribute("aria-expanded")).toBe("false");
-    expect(within(group).getByText("claude-sonnet-demo ×2 +1")).toBeTruthy();
+    expect(within(group).getByText("claude-sonnet-demo +1", { selector: "td.c-model *" })).toBeTruthy();
+    expect(within(group).getByTestId("conv-count").textContent).toContain("3 בקשות");
     expect(within(group).getByTitle("claude-sonnet-demo ×2, claude-haiku-demo")).toBeTruthy();
     fireEvent.click(group);
     expect(await screen.findByTitle("לחץ לסגירת הפירוט")).toBeTruthy();

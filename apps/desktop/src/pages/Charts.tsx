@@ -3,16 +3,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { biz, daysAgo, hm, todayLocal, type BizOverview, type DayPoint, type Series, type SubItem } from "../bizApi";
 import { Card, Empty, Pager, SubTabs, usePaged, useSize } from "../components/common";
+import { tokens } from "../format";
 import { providerTab } from "../i18n";
 import { weekLabel, weeklyPoints, weeksFrom } from "../weekly";
 
 type Metric = "tokens" | "usd" | "ils" | "human" | "ai";
 const metrics: [Metric, string][] = [["tokens", "טוקנים"], ["usd", "עלות API ($)"], ["ils", "עלות API (₪)"], ["human", "שעות אדם"], ["ai", "זמן AI"]];
 
-function value(d: DayPoint, m: Metric, wall: boolean): number | null {
+export function value(d: DayPoint, m: Metric, wall: boolean): number | null {
   switch (m) {
     case "tokens": {
-      const parts = [d.input_tokens, d.output_tokens, d.cache_read_tokens, d.cache_write_tokens];
+      // input already includes the cache tokens: adding them again would count them twice
+      const parts = [d.input_tokens, d.output_tokens];
       return parts.every((x) => x == null) ? null : parts.reduce<number>((a, x) => a + (x ?? 0), 0);
     }
     case "usd": return d.cost_usd == null ? null : Number(d.cost_usd);
@@ -21,7 +23,7 @@ function value(d: DayPoint, m: Metric, wall: boolean): number | null {
     case "ai": { const s = wall ? d.ai_wall_secs : d.ai_cumulative_secs; return s == null ? null : s / 3600; }
   }
 }
-const fmt = (m: Metric, v: number | null) => v == null ? "לא ידוע" : m === "tokens" ? Math.round(v).toLocaleString("he-IL") : m === "usd" ? `$${v.toFixed(2)}` : m === "ils" ? `₪${v.toFixed(2)}` : hm(Math.round(v * 60));
+const fmt = (m: Metric, v: number | null) => v == null ? "לא ידוע" : m === "tokens" ? (v >= 1_000_000 ? tokens(v) : Math.round(v).toLocaleString("en-US")) : m === "usd" ? `$${v.toFixed(2)}` : m === "ils" ? `₪${v.toFixed(2)}` : hm(Math.round(v * 60));
 const missing = (d: DayPoint, m: Metric) => m === "tokens" ? d.requests_without_tokens : m === "usd" ? d.requests_without_cost : m === "ils" ? d.requests_without_cost + d.requests_without_rate : m === "ai" ? d.requests_without_duration : 0;
 
 type Period = "day" | "week";
@@ -81,8 +83,11 @@ export function Charts() {
   );
 }
 
+/** "2026-12-19" → "19.12" */
+const dayLabel = (d: string) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}`;
+
 function BarChart({ days, metric, wall, weekly }: { days: DayPoint[]; metric: Metric; wall: boolean; weekly: boolean }) {
-  const lab = (d: string) => (weekly ? weekLabel(d) : d.slice(5).replace("-", "/"));
+  const lab = (d: string) => (weekly ? weekLabel(d) : dayLabel(d));
   const [ref, size] = useSize<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const w = size?.w ?? 800, h = Math.max(120, (size?.h ?? 300) - 8);
@@ -116,7 +121,7 @@ function BarChart({ days, metric, wall, weekly }: { days: DayPoint[]; metric: Me
       </svg>
       {hd && (
         <div className="card" role="tooltip" style={{ position: "absolute", top: 4, insetInlineStart: 8, padding: "6px 10px", fontSize: 13, pointerEvents: "none" }}>
-          <strong className="ltr">{weekly ? `שבוע ${weekLabel(hd.day)}` : hd.day}</strong> · {fmt(metric, vals[hover!])}{missing(hd, metric) ? ` · ${missing(hd, metric)} בקשות בלי נתון` : ""}{hd.partial ? " · נתונים חלקיים" : ""} · {hd.requests} בקשות
+          <strong className="ltr">{weekly ? `שבוע ${weekLabel(hd.day)}` : dayLabel(hd.day)}</strong> · {fmt(metric, vals[hover!])}{missing(hd, metric) ? ` · ${missing(hd, metric)} בקשות בלי נתון` : ""}{hd.partial ? " · נתונים חלקיים" : ""} · {hd.requests} בקשות
         </div>
       )}
     </div>
@@ -131,7 +136,7 @@ function DayTable({ days, metric, wall, weekly }: { days: DayPoint[]; metric: Me
       <div className="fit" ref={p.ref}>
         <table>
           <thead><tr><th>{weekly ? "שבוע" : "יום"}</th><th>ערך</th><th>בקשות</th><th>בלי נתון</th><th>הערה</th></tr></thead>
-          <tbody>{p.slice.map((d) => <tr key={d.day}><td className="ltr">{weekly ? weekLabel(d.day) : d.day}</td><td className="ltr">{fmt(metric, value(d, metric, wall))}</td><td className="ltr">{d.requests}</td><td className="ltr">{missing(d, metric)}</td><td>{d.partial ? "חלקי" : ""}</td></tr>)}</tbody>
+          <tbody>{p.slice.map((d) => <tr key={d.day}><td className="ltr">{weekly ? weekLabel(d.day) : dayLabel(d.day)}</td><td className="ltr">{fmt(metric, value(d, metric, wall))}</td><td className="ltr">{d.requests}</td><td className="ltr">{missing(d, metric)}</td><td>{d.partial ? "חלקי" : ""}</td></tr>)}</tbody>
         </table>
       </div>
       <Pager page={p.page} pages={p.pages} label={`עמוד ${p.page + 1} מתוך ${p.pages}`} onPage={p.setPage} />

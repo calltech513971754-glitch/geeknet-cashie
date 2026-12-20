@@ -2,6 +2,7 @@
 // the app first sees it, so measuring never waits for the owner. A client project can be assigned
 // right away (pop-up) or after the conversation ended. Several conversations run at once: each row
 // is its own measurement. An ended + assigned timer becomes a draft time entry (approval as usual).
+import { cleanName } from "../format";
 import { Check, EyeOff, Maximize2, Square, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "../api";
@@ -46,7 +47,7 @@ function Row({ t, ov, now, say, reload }: { t: ConvTimer; ov: BizOverview | null
   return (
     <div className="ct-row" data-testid="conv-timer" data-state={t.state}>
       <div className="ct-head">
-        <span className="ct-title" title={t.title ?? t.session_id}>{t.title ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`}</span>
+        <span className="ct-title" title={cleanName(t.title) ?? t.session_id}>{cleanName(t.title) ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`}</span>
         <strong className="ct-clock ltr">{clock(liveSeconds(t, now))}</strong>
         <span className={`badge ${t.state === "running" ? "ok" : t.state === "ended" ? "warn" : ""}`}>{stateLabel(t)}</span>
       </div>
