@@ -1,6 +1,7 @@
 //! GeekNet_Cashier desktop host: owns the collector, the stores, managed runs and the tray.
 
 mod billing;
+mod bug_report;
 mod biz_cmds;
 mod pdf;
 mod browser_ext;
@@ -1671,6 +1672,9 @@ pub fn run() {
             biz_cmds::report_html,
             biz_cmds::export_report_pdf,
             biz_cmds::open_reports_folder,
+            bug_report::bug_report_details,
+            bug_report::send_bug_report,
+            bug_report::capture_app_window,
             biz_cmds::guard_alerts,
             biz_cmds::guard_decide,
             biz_cmds::get_guard_config,

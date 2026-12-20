@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card } from "../components/common";
 import type { AppInfo } from "../types";
+import { BugReportCard } from "../components/BugReport";
 import { autoUpdateOn, setAutoUpdate } from "../components/AutoUpdater";
 
 export function Updates({ info }: { info: AppInfo | null }) {
@@ -53,6 +54,7 @@ export function Updates({ info }: { info: AppInfo | null }) {
           {" "}ה־installer אינו חתום ב־Authenticode עד שיתווסף תעודת חתימת קוד, ולכן Windows SmartScreen עשוי להזהיר.
         </p>
       </Card>
+      <BugReportCard />
     </>
   );
 }

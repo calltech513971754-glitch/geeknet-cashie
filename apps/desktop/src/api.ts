@@ -6,12 +6,31 @@ import type { LoopHit } from "./components/LoopGuard";
 
 export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+/** Last app errors, kept only in memory (no message content: command name + error text). Sent with a bug report
+ *  only when the person leaves "attach technical details" on; the host scrubs them again before sending. */
+const recent: string[] = [];
+export function noteError(where: string, e: unknown) {
+  const t = new Date().toISOString().slice(11, 19);
+  recent.push(`${t} ${where}: ${String(e instanceof Error ? e.message : e).slice(0, 300)}`);
+  if (recent.length > 20) recent.shift();
+}
+export const recentErrors = () => [...recent];
+if (typeof window !== "undefined") {
+  window.addEventListener("error", (e) => noteError("window", e.message));
+  window.addEventListener("unhandledrejection", (e) => noteError("promise", e.reason));
+}
+
 export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  if (inTauri) {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return invoke<T>(cmd, args);
+  try {
+    if (inTauri) {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return await invoke<T>(cmd, args);
+    }
+    return await previewInvoke<T>(cmd, args);
+  } catch (e) {
+    noteError(cmd, e);
+    throw e;
   }
-  return previewInvoke<T>(cmd, args);
 }
 
 export async function onDataChanged(cb: () => void): Promise<() => void> {
