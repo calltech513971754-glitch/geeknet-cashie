@@ -43,7 +43,7 @@ describe("subscriptions and quotas", () => {
     expect(screen.getAllByTestId("plan-account")).toHaveLength(1);
     const missing = screen.getAllByTestId("plan-missing").map((e) => e.textContent ?? "");
     expect(missing).toHaveLength(3);
-    expect(missing.join(" ")).toMatch(/Grok Bot/);
+    expect(missing.join(" ")).toMatch(/Grok/);
     expect(missing.join(" ")).toMatch(/לא ידוע/);
     expect(screen.getByTestId("plan-read").textContent).toMatch(/^חי · נקרא בשעה/);
     vi.restoreAllMocks();

@@ -1,6 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-20 — Grok weekly quota and Grok card
+### Added
+- Grok: the weekly included usage of the plan (% used, reset day, plan name) is read from the visible text of grok.com's own
+  "Usage & Billing" page when it is open with the extension (0.2.6). Only those three values leave the page. New authenticated
+  route `/ingest/plan_usage`. The reset time is not shown there, so midnight UTC of that day is stored.
+- The Grok card counts every Grok request (Grok Build, grok.com) and appears even without a quota (percentage unknown).
+
 ## [Unreleased] - 2026-12-20 — readable quota cards
 ### Changed
 - Antigravity card: one row per quota (newest reading), Gemini first; quota labels and the Grok Bot note are no longer cut.
