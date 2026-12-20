@@ -3,7 +3,7 @@
 // right away (pop-up) or after the conversation ended. Several conversations run at once: each row
 // is its own measurement. An ended + assigned timer becomes a draft time entry (approval as usual).
 import { cleanName } from "../format";
-import { Check, EyeOff, Maximize2, Square, Timer, X } from "lucide-react";
+import { Check, EyeOff, Maximize2, Plus, Square, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "../api";
 import { biz, type BizOverview, type ConvTimer, type ConvTimers } from "../bizApi";
@@ -38,9 +38,36 @@ export const isAnon = (t: ConvTimer) => t.end_reason === "anonymous";
 export const isPending = (t: ConvTimer) => (t.state === "running" || t.state === "ended") && t.project_id == null && !isAnon(t);
 const stateLabel = (t: ConvTimer) => isAnon(t) ? (t.state === "running" ? "רץ · אנונימי" : "אנונימי") : stateHe[t.state];
 
-function Row({ t, ov, now, say, reload }: { t: ConvTimer; ov: BizOverview | null; now: number; say: (m: string) => void; reload: () => void | Promise<void> }) {
+const NEW = "__new";
+
+/** Inline "new client" / "new project" form inside a timer row (no trip to the main window). */
+function NewItem({ kind, clientName, say, onDone }: { kind: "client" | "project"; clientName?: string; say: (m: string) => void; onDone: (name: string, sub: string) => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [sub, setSub] = useState(kind === "client" ? "client" : "retainer");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    try { await onDone(name.trim(), sub); } catch (e) { say(err(e)); setBusy(false); }
+  };
+  return (
+    <div className="ct-new" data-testid={`ct-new-${kind}`}>
+      <input autoFocus aria-label={kind === "client" ? "שם לקוח חדש" : "שם פרויקט חדש"} value={name}
+        placeholder={kind === "client" ? "שם הלקוח החדש" : `פרויקט חדש${clientName ? ` ל${clientName}` : ""}`}
+        onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void save(); }} />
+      {kind === "client"
+        ? <select aria-label="סוג לקוח" value={sub} onChange={(e) => setSub(e.target.value)}><option value="client">לקוח</option><option value="internal">פנימי</option></select>
+        : <select aria-label="סוג פרויקט" value={sub} onChange={(e) => setSub(e.target.value)}><option value="retainer">שעות / בנק</option><option value="adhoc">חד־פעמי</option><option value="internal">פנימי</option></select>}
+      <button className="btn primary" disabled={!name.trim() || busy} onClick={() => void save()}><Plus size={14} /> צור</button>
+    </div>
+  );
+}
+
+function Row({ t, ov, now, say, reload, refreshOv }: { t: ConvTimer; ov: BizOverview | null; now: number; say: (m: string) => void; reload: () => void | Promise<void>; refreshOv: () => Promise<void> }) {
   const [client, setClient] = useState<number | null>(t.client_id);
   const [project, setProject] = useState<number | null>(t.project_id);
+  const [adding, setAdding] = useState<"client" | "project" | null>(null);
+  const clientName = ov?.clients.find((c) => c.id === client)?.name;
   const projects = (ov?.projects ?? []).filter((p) => !p.archived && (client == null || p.client_id === client));
   const open = t.state === "running" || t.state === "ended";
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); say(ok); await reload(); } catch (e) { say(err(e)); } };
@@ -56,19 +83,38 @@ function Row({ t, ov, now, say, reload }: { t: ConvTimer; ov: BizOverview | null
       {open && (
         <div className="ct-actions">
           <div className="ct-pick">
-          <select aria-label="לקוח" value={client ?? ""} onChange={(e) => { setClient(e.target.value ? Number(e.target.value) : null); setProject(null); }}>
+          <select aria-label="לקוח" value={adding === "client" ? NEW : client ?? ""} onChange={(e) => {
+            if (e.target.value === NEW) { setAdding("client"); return; }
+            setAdding(null); setClient(e.target.value ? Number(e.target.value) : null); setProject(null);
+          }}>
             <option value="">לקוח…</option>
             {ov?.clients.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            <option value={NEW}>+ לקוח חדש…</option>
           </select>
-          <select aria-label="פרויקט" value={project ?? ""} onChange={(e) => {
+          <select aria-label="פרויקט" value={adding === "project" ? NEW : project ?? ""} onChange={(e) => {
+            if (e.target.value === NEW) { setAdding("project"); return; }
+            setAdding(null);
             const id = e.target.value ? Number(e.target.value) : null;
             setProject(id);
             if (id != null) setClient(ov?.projects.find((p) => p.id === id)?.client_id ?? client);
           }}>
             <option value="">פרויקט…</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{client == null ? `${p.client_name} / ` : ""}{p.name}</option>)}
+            <option value={NEW} disabled={client == null}>{client == null ? "+ פרויקט חדש (בחר לקוח קודם)" : `+ פרויקט חדש ל${clientName ?? "לקוח"}…`}</option>
           </select>
           </div>
+          {adding === "client" && <NewItem kind="client" say={say} onDone={async (name, kind) => {
+            const id = await biz.addClient(name, kind);
+            await refreshOv();
+            setClient(id); setProject(null); setAdding("project");
+            say(`הלקוח "${name}" נוסף. עכשיו תן שם לפרויקט.`);
+          }} />}
+          {adding === "project" && client != null && <NewItem key={client} kind="project" clientName={clientName} say={say} onDone={async (name, kind) => {
+            const id = await biz.addProject(client, name, kind);
+            await refreshOv();
+            setProject(id); setAdding(null);
+            say(`הפרויקט "${name}" נוסף. לחץ "שייך".`);
+          }} />}
           <div className="ct-buttons">
           <button className="btn primary" disabled={project == null || project === t.project_id} onClick={() => act(() => biz.convTimerAction("assign", t.id, project),
             t.state === "running" ? "שויך. המדידה ממשיכה." : "שויך ונרשם כטיוטה בשעות (ממתין לאישור).")}><Check size={14} /> שייך</button>
@@ -93,6 +139,7 @@ export function ConversationTimers({ compact = false }: { compact?: boolean }) {
     biz.convTimers().then((d) => { setData(d); setNow(Date.now()); setCfg((c) => c ?? { enabled: d.enabled, popup: d.popup, idle: String(d.idle_min) }); }).catch((e) => setMsg(err(e)));
     biz.overview().then(setOv).catch(() => {});
   }, []);
+  const refreshOv = useCallback(async () => { setOv(await biz.overview()); }, []);
   useEffect(() => {
     load();
     let un: (() => void) | undefined;
@@ -131,12 +178,12 @@ export function ConversationTimers({ compact = false }: { compact?: boolean }) {
       {msg && <div className="hint">{msg}</div>}
       {ov && ov.projects.filter((p) => !p.archived).length === 0 && open.length > 0 && (
         <div className="ct-note" data-testid="no-projects">
-          <span>אין עדיין לקוחות ופרויקטים. הזמן נשמר, ואפשר לשייך אחר כך.</span>
+          <span>אין עדיין לקוחות ופרויקטים. אפשר ליצור אותם כאן מהרשימה ("+ לקוח חדש"), או לשייך אחר כך.</span>
           {compact && <button className="btn" onClick={() => api.focusMainWindow().catch(() => {})}>הוסף לקוח</button>}
         </div>
       )}
-      {open.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={afterAction} />)}
-      {done.length > 0 && <div className="ct-done"><div className="hint">נסגרו לאחרונה</div>{done.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={load} />)}</div>}
+      {open.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={afterAction} refreshOv={refreshOv} />)}
+      {done.length > 0 && <div className="ct-done"><div className="hint">נסגרו לאחרונה</div>{done.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={load} refreshOv={refreshOv} />)}</div>}
       {!compact && cfg && (
         <div className="mini-form ct-cfg">
           <label><input type="checkbox" checked={cfg.enabled} onChange={(e) => setCfg({ ...cfg, enabled: e.target.checked })} /> טיימר אוטומטי לכל שיחה</label>
