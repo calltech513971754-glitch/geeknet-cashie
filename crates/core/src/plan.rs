@@ -221,6 +221,13 @@ pub fn parse_usage_run(stdout: &str) -> UsageRun {
 }
 
 /// Length of a rolling window, when it is a known one (used to count our own tokens inside it).
+/// First moment of `at`'s local calendar month (RFC 3339, UTC).
+fn month_start_of(at: DateTime<Utc>) -> Option<String> {
+    use chrono::Datelike;
+    let l = at.with_timezone(&Local);
+    Local.with_ymd_and_hms(l.year(), l.month(), 1, 0, 0, 0).earliest().map(|d| d.with_timezone(&Utc).to_rfc3339())
+}
+
 pub fn window_length(w: &str) -> Option<Duration> {
     match w {
         "five_hour" => Some(Duration::hours(5)),
@@ -591,6 +598,44 @@ impl Store {
                 extra: None,
             });
         }
+        // Grok has no sign-in id in its requests (Grok Build, grok.com): its one subscription card counts every
+        // Grok request, and appears even before any quota was read (percentage unknown).
+        if !out.iter().any(|a| a.provider == "xai") {
+            let n: i64 = self.conn.query_row("SELECT COUNT(*) FROM requests WHERE provider='xai' AND demo=0 AND first_seen_at >= ?1", [&seen_start], |r| r.get(0))?;
+            if n > 0 {
+                out.push(PlanAccountUsage {
+                    provider: "xai".into(), account_id: None, account_label: None, organization_id: None, sessions: 0, last_session_name: None,
+                    windows: vec![], source: "requests".into(), tokens_7d: 0, requests_7d: 0, requests_without_tokens_7d: 0,
+                    tokens_month: None, requests_month: None, extra: None,
+                });
+            }
+        }
+        for a in out.iter_mut().filter(|a| a.provider == "xai" && a.account_id.is_none()) {
+            let (t7, n7, m7) = self.provider_tokens_since("xai", &week_start)?;
+            (a.tokens_7d, a.requests_7d, a.requests_without_tokens_7d) = (t7, n7, m7);
+            a.sessions = self.conn.query_row("SELECT COUNT(DISTINCT session_id) FROM requests WHERE provider='xai' AND demo=0 AND first_seen_at >= ?1", [&seen_start], |r| r.get(0))?;
+            a.last_session_name = self
+                .conn
+                .query_row(
+                    "SELECT m.session_name FROM session_meta m JOIN requests q ON q.session_id = m.session_id
+                      WHERE q.provider = 'xai' AND q.demo = 0 AND m.session_name IS NOT NULL ORDER BY m.last_seen_at DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            for w in a.windows.iter_mut() {
+                let end = w.resets_at.as_deref().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(|d| d.with_timezone(&Utc));
+                if let (Some(end), Some(len), false) = (end, window_length(&w.window), w.reset_since_report) {
+                    let (t, n, m) = self.provider_tokens_since("xai", &(end - len).to_rfc3339())?;
+                    (w.tokens_in_window, w.requests_in_window, w.requests_without_tokens) = (Some(t), Some(n), Some(m));
+                }
+            }
+            if let Some(ms) = month_start_of(at) {
+                let (t, n, _) = self.provider_tokens_since("xai", &ms)?;
+                a.tokens_month = Some(t);
+                a.requests_month = Some(n);
+            }
+        }
         let month_start = {
             use chrono::Datelike;
             let l = at.with_timezone(&Local);
@@ -637,6 +682,16 @@ impl Store {
         };
         args.insert(0, start.to_string());
         (cond, args)
+    }
+
+    fn provider_tokens_since(&self, provider: &str, start: &str) -> Result<(i64, i64, i64)> {
+        Ok(self.conn.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN input_total IS NOT NULL AND output_total IS NOT NULL THEN input_total + output_total END), 0),
+                    COUNT(*), COALESCE(SUM(CASE WHEN input_total IS NULL OR output_total IS NULL THEN 1 ELSE 0 END), 0)
+               FROM requests WHERE first_seen_at >= ?1 AND demo = 0 AND provider = ?2",
+            params![start, provider],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?)
     }
 
     fn tokens_since(&self, account: Option<&str>, sessions: &[String], start: &str) -> Result<(i64, i64, i64)> {
@@ -780,6 +835,32 @@ mod tests {
         assert_eq!(b.account_label.as_deref(), Some("b@example.com"));
         assert!(b.windows.is_empty(), "no quota report: percentage stays unknown, never 0");
         assert_eq!((b.tokens_7d, b.requests_7d, b.sessions), (520, 2, 2));
+    }
+
+    #[test]
+    fn grok_card_counts_all_grok_requests_with_and_without_quota() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = Store::open(&d.path().join("t.sqlite")).unwrap();
+        let now = Utc::now();
+        let obs = |id: &str, sid: &str, inp: Option<u64>| crate::model::Observation {
+            source: "grok_daemon_log".into(), source_event_id: id.into(), provider: Some("xai".into()),
+            session_id: Some(sid.into()), event_time: Some(now.to_rfc3339()), usage: crate::usage::NormalizedUsage { input_total: inp, output_total: inp.map(|_| 5), ..Default::default() }, is_final: true, ..Default::default()
+        };
+        s.ingest(&obs("g1", "grok:a", Some(100))).unwrap();
+        s.ingest(&obs("g2", "grok:b", None)).unwrap();
+        let plans = s.plan_usage(now).unwrap();
+        let g = plans.iter().find(|p| p.provider == "xai").expect("Grok card even without a quota");
+        assert!(g.windows.is_empty(), "percentage unknown, never 0");
+        assert_eq!((g.tokens_7d, g.requests_7d, g.requests_without_tokens_7d, g.sessions), (105, 2, 1, 2));
+        // the weekly % read from grok.com's page: same card, with the counted Grok tokens in the window
+        let r = StatusReport { session_id: "grok:plan".into(), session_name: None, model: None, client_version: None, observed_at: None,
+            windows: vec![WindowReport { window: "seven_day".into(), used_percentage: 4.0, resets_at: Some((now + Duration::days(2)).to_rfc3339()), used_usd: None, limit_usd: None, observed_at: None }] };
+        s.record_status(&r, "xai", "grok_dashboard_page").unwrap();
+        let plans = s.plan_usage(now).unwrap();
+        let g: Vec<_> = plans.iter().filter(|p| p.provider == "xai").collect();
+        assert_eq!(g.len(), 1);
+        assert_eq!(g[0].windows[0].used_percentage, Some(4.0));
+        assert_eq!((g[0].windows[0].tokens_in_window, g[0].tokens_7d, g[0].sessions), (Some(105), 105, 2));
     }
 
     #[test]
