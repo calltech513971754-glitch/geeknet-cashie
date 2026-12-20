@@ -640,6 +640,46 @@ pub fn safe_open_url(url: &str) -> bool {
     HOSTS.iter().any(|h| host == *h || host.ends_with(&format!(".{h}")))
 }
 
+/// Where a click jumps back into a conversation, or `None` when there is no official way.
+/// Browser chats (`<host>:<id>` from the extension) open at their provider's address; Claude Code
+/// in VS Code opens through the extension's documented `vscode://anthropic.claude-code/open?session=`;
+/// OpenAI desktop/Codex threads through the ChatGPT/Codex app's documented `codex://threads/<id>`.
+/// A terminal (CLI) session has no link: there is no official way to focus a running terminal.
+pub fn conversation_link(provider: &str, session_id: &str, channel: Option<&str>) -> Option<String> {
+    let ok_id = |id: &str| (8..=200).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if let Some((host, id)) = session_id.split_once(':') {
+        let base = match host {
+            "chatgpt.com" => "https://chatgpt.com/c/",
+            "claude.ai" => "https://claude.ai/chat/",
+            "grok.com" => "https://grok.com/c/",
+            "gemini.google.com" => "https://gemini.google.com/app/",
+            _ => return None,
+        };
+        return ok_id(id).then(|| format!("{base}{id}"));
+    }
+    if !ok_id(session_id) {
+        return None;
+    }
+    match (provider, channel) {
+        ("anthropic", Some("vscode")) => Some(format!("vscode://anthropic.claude-code/open?session={session_id}")),
+        ("openai", _) => Some(format!("codex://threads/{session_id}")),
+        _ => None,
+    }
+}
+
+/// Is this a link the app may hand to Windows to open? Provider https sites, or the two
+/// documented app links built by [`conversation_link`].
+pub fn safe_conversation_link(url: &str) -> bool {
+    let tail_ok = |t: &str| (8..=200).contains(&t.len()) && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if let Some(t) = url.strip_prefix("vscode://anthropic.claude-code/open?session=") {
+        return tail_ok(t);
+    }
+    if let Some(t) = url.strip_prefix("codex://threads/") {
+        return tail_ok(t);
+    }
+    safe_open_url(url)
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ConversationQuery {
     pub q: Option<String>,
@@ -758,7 +798,8 @@ impl Store {
     }
 
     /// A conversation row for a session found in its own session file, with that file's times.
-    /// Never moves `updated_at` back; a row that already exists keeps its tool and channel.
+    /// Never moves `updated_at` back; a row that already exists keeps its tool, and its channel unless
+    /// that was only the hooks' guess 'cli'.
     /// Returns true when a row was added or its last activity moved.
     pub fn ensure_conversation_seen(&self, provider: &str, session_id: &str, tool: &str, channel: &str, started_at: &str, last_at: &str) -> Result<bool> {
         let sid = session_id.trim();
@@ -773,6 +814,13 @@ impl Store {
             "UPDATE conversations SET updated_at=?3 WHERE provider=?1 AND source_session_id=?2 AND updated_at < ?3",
             params![provider, sid, last_at],
         )?;
+        // A row made by a hook got the guess 'cli'; the session file says where it really ran.
+        if channel != "cli" {
+            self.conn.execute(
+                "UPDATE conversations SET channel=?3 WHERE provider=?1 AND source_session_id=?2 AND channel='cli'",
+                params![provider, sid, channel],
+            )?;
+        }
         Ok(added + moved > 0)
     }
 
@@ -956,6 +1004,11 @@ mod tests {
         assert_eq!(list[0].channel.as_deref(), Some("vscode"));
         assert_eq!(list[0].updated_at, "2026-12-20T11:50:00+00:00");
         assert_eq!(list[0].requests, 0);
+        // a hook-made row (guess 'cli') learns the real channel from the session file
+        s.ensure_conversation("anthropic", "aa11bb22-cc33", "Claude Code").unwrap();
+        s.ensure_conversation_seen("anthropic", "aa11bb22-cc33", "Claude Code", "vscode", "2026-12-20T11:40:00+00:00", "2026-12-20T11:45:00+00:00").unwrap();
+        let ch: String = s.conn.query_row("SELECT channel FROM conversations WHERE source_session_id='aa11bb22-cc33'", [], |r| r.get(0)).unwrap();
+        assert_eq!(ch, "vscode");
     }
 
     #[test]
@@ -1098,6 +1151,19 @@ mod tests {
 
     #[test]
     fn open_urls_are_restricted() {
+        assert_eq!(conversation_link("openai", "chatgpt.com:6761a2b3-aaaa", None).as_deref(), Some("https://chatgpt.com/c/6761a2b3-aaaa"));
+        assert_eq!(conversation_link("anthropic", "claude.ai:0b6f1c1e-7f5e", None).as_deref(), Some("https://claude.ai/chat/0b6f1c1e-7f5e"));
+        assert_eq!(conversation_link("anthropic", "7676fdbc-f936-4a1b", Some("vscode")).as_deref(), Some("vscode://anthropic.claude-code/open?session=7676fdbc-f936-4a1b"));
+        assert_eq!(conversation_link("anthropic", "7676fdbc-f936-4a1b", Some("cli")), None);
+        assert_eq!(conversation_link("openai", "019b2c3d-aaaa-bbbb", Some("desktop")).as_deref(), Some("codex://threads/019b2c3d-aaaa-bbbb"));
+        assert_eq!(conversation_link("openai", "evil.com:6761a2b3-aaaa", None), None);
+        assert_eq!(conversation_link("openai", "x&y=1;rm -rf", None), None);
+        for l in ["https://chatgpt.com/c/6761a2b3-aaaa", "vscode://anthropic.claude-code/open?session=7676fdbc-f936", "codex://threads/019b2c3d-aaaa"] {
+            assert!(safe_conversation_link(l), "{l}");
+        }
+        assert!(!safe_conversation_link("vscode://anthropic.claude-code/open?session=a&prompt=rm"));
+        assert!(!safe_conversation_link("codex://new?prompt=x"));
+        assert!(!safe_conversation_link("vscode://other.ext/open"));
         assert!(safe_open_url("https://claude.ai/chat/abc"));
         assert!(safe_open_url("https://grok.com/c/1"));
         assert!(!safe_open_url("http://claude.ai/chat"));

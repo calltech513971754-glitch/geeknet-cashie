@@ -3,7 +3,7 @@
 // right away (pop-up) or after the conversation ended. Several conversations run at once: each row
 // is its own measurement. An ended + assigned timer becomes a draft time entry (approval as usual).
 import { cleanName } from "../format";
-import { Check, EyeOff, Maximize2, Plus, Square, Timer, X } from "lucide-react";
+import { Check, ExternalLink, EyeOff, Maximize2, Plus, Square, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "../api";
 import { biz, type BizOverview, type ConvTimer, type ConvTimers } from "../bizApi";
@@ -75,6 +75,8 @@ function Row({ t, ov, now, say, reload, refreshOv }: { t: ConvTimer; ov: BizOver
     <div className="ct-row" data-testid="conv-timer" data-state={t.state}>
       <div className="ct-head">
         <span className="ct-title" title={cleanName(t.title) ?? t.session_id}>{cleanName(t.title) ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`}</span>
+        {t.open_link && <button className="icon-btn sm ct-open" data-testid="ct-open" title="קפוץ לשיחה" aria-label="קפוץ לשיחה"
+          onClick={() => biz.openConvTimerLink(t.id).then(() => say("השיחה נפתחת…")).catch((e) => say(err(e)))}><ExternalLink size={14} /></button>}
         <strong className="ct-clock ltr">{clock(liveSeconds(t, now))}</strong>
         <span className={`badge ${t.state === "running" ? "ok" : t.state === "ended" ? "warn" : ""}`}>{stateLabel(t)}</span>
       </div>
@@ -91,6 +93,7 @@ function Row({ t, ov, now, say, reload, refreshOv }: { t: ConvTimer; ov: BizOver
             {ov?.clients.filter((c) => !c.archived).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             <option value={NEW}>+ לקוח חדש…</option>
           </select>
+          <button className="icon-btn sm" data-testid="ct-add-client" title="לקוח חדש" aria-label="לקוח חדש" onClick={() => setAdding(adding === "client" ? null : "client")}><Plus size={14} /></button>
           <select aria-label="פרויקט" value={adding === "project" ? NEW : project ?? ""} onChange={(e) => {
             if (e.target.value === NEW) { setAdding("project"); return; }
             setAdding(null);
@@ -102,6 +105,8 @@ function Row({ t, ov, now, say, reload, refreshOv }: { t: ConvTimer; ov: BizOver
             {projects.map((p) => <option key={p.id} value={p.id}>{client == null ? `${p.client_name} / ` : ""}{p.name}</option>)}
             <option value={NEW} disabled={client == null}>{client == null ? "+ פרויקט חדש (בחר לקוח קודם)" : `+ פרויקט חדש ל${clientName ?? "לקוח"}…`}</option>
           </select>
+          <button className="icon-btn sm" data-testid="ct-add-project" title={client == null ? "פרויקט חדש: בחר או צור לקוח קודם" : `פרויקט חדש ל${clientName ?? "לקוח"}`} aria-label="פרויקט חדש"
+            onClick={() => client == null ? (setAdding("client"), say("קודם לקוח: בחר מהרשימה או צור חדש")) : setAdding(adding === "project" ? null : "project")}><Plus size={14} /></button>
           </div>
           {adding === "client" && <NewItem kind="client" say={say} onDone={async (name, kind) => {
             const id = await biz.addClient(name, kind);
