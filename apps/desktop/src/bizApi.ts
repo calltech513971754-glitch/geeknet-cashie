@@ -78,6 +78,7 @@ export const biz = {
   updateSubscription: (sub: Subscription) => call<void>("update_subscription", { sub }),
   linkSubscription: (id: string, kind: string, value: string) => call<void>("link_subscription", { id, kind, value }),
   unlinkSubscription: (kind: string, value: string) => call<void>("unlink_subscription", { kind, value }),
+  deleteSubscription: (id: string) => call<void>("delete_subscription", { id }),
   setPower: (id: string, on: boolean, reason?: string) => call<{ power: PowerState; results: { run: string; outcome: string; detail: string }[] }>("set_subscription_power", { id, on, reason: reason ?? null }),
   conversations: (query: { q?: string; provider?: string | null; subscription_id?: string | null; project_id?: number | null; client_id?: number | null; limit?: number; offset?: number }) =>
     call<{ items: Conversation[]; total: number }>("list_conversations", { query }),
