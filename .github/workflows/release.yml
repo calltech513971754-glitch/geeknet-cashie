@@ -29,21 +29,27 @@ jobs:
   windows:
     name: Signed Windows release (automatic)
     runs-on: windows-latest
+    # Secrets are NOT set at job level: dependency install scripts (npm) and build scripts (cargo
+    # build.rs) in the earlier steps must never see the signing key or the Authenticode certificate.
+    # Each secret is passed only to the one step that needs it.
     env:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       UPDATER_PUBKEY: ${{ vars.GEEKNET_UPDATER_PUBKEY }}
-      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          # Do not leave the contents:write GITHUB_TOKEN in .git/config for later steps.
+          persist-credentials: false
       - name: Preconditions (on main, signing key present)
         shell: pwsh
+        env:
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
-          if ($env:GITHUB_REF -ne "refs/heads/main") { throw "Releases are built only from main." }
-          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "Missing secret TAURI_SIGNING_PRIVATE_KEY: updater artifacts cannot be signed." }
+          # Releases come only from main. A manual run on another branch is a DRY RUN: it builds and
+          # signs the installer and keeps it as a workflow artifact, and never publishes a release.
+          if ($env:GITHUB_REF -ne "refs/heads/main" -and $env:GITHUB_EVENT_NAME -ne "workflow_dispatch") { throw "Releases are built only from main." }
+          if ($env:GITHUB_REF -ne "refs/heads/main") { Write-Host "DRY RUN: nothing will be published." }
+          if ($env:HAS_SIGNING_KEY -ne "true") { throw "Missing secret TAURI_SIGNING_PRIVATE_KEY: updater artifacts cannot be signed." }
           if (-not $env:UPDATER_PUBKEY) { throw "Missing variable GEEKNET_UPDATER_PUBKEY." }
       - name: Next version (automatic patch bump)
         id: ver
@@ -69,11 +75,15 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - working-directory: apps/desktop
-        run: npm ci
+        # No dependency install scripts (only fsevents has one, macOS-only).
+        run: npm ci --ignore-scripts
       - name: Tests
         run: cargo test --workspace --release
       - name: Release config (updater pubkey, optional Authenticode)
         shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: |
           $repo = $env:GITHUB_REPOSITORY
           $cfg = @{
@@ -100,6 +110,9 @@ jobs:
       - name: Build signed installer
         working-directory: apps/desktop
         shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           # Secrets saved from Windows PowerShell can carry a UTF-8 byte-order mark or a trailing newline,
           # which the signer rejects ("Invalid symbol 239"). Strip only those, never print the values.
@@ -119,7 +132,27 @@ jobs:
           @{ version = $v; notes = "See CHANGELOG.md"; pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
              platforms = @{ "windows-x86_64" = @{ signature = $sig.Trim(); url = $url } } } |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 latest.json
+      - name: Dry run - check the signed files exist (not on main)
+        if: github.ref != 'refs/heads/main'
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          if (-not $exe) { throw "No installer was built." }
+          if (-not (Test-Path "$($exe.FullName).sig") -or (Get-Item "$($exe.FullName).sig").Length -eq 0) { throw "Installer has no update signature." }
+          Write-Host "DRY RUN OK: $($exe.Name) ($($exe.Length) bytes) with update signature. Not published."
+      - name: Dry run - keep the installer as an artifact (not on main)
+        if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GeekNet_Cashier-dry-run-${{ github.sha }}
+          path: |
+            target/release/bundle/nsis/*-setup.exe
+            target/release/bundle/nsis/*-setup.exe.sig
+            latest.json
+          if-no-files-found: error
+          retention-days: 3
       - name: Publish release (installed apps update from it)
+        if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
