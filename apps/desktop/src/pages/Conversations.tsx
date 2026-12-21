@@ -35,7 +35,7 @@ export function Conversations() {
   const menu = useConvMenu();
   const jump = (c: Conversation) => {
     click.cancel();
-    if (c.provider) biz.openConversation(c.provider, c.source_session_id, c.channel).then(() => setMsg("השיחה נפתחת…")).catch((er) => setMsg(String(er)));
+    if (c.provider) biz.openConversation(c.provider, c.source_session_id, c.channel).then((exact) => setMsg(biz.openedText(exact))).catch((er) => setMsg(String(er)));
     else setMsg("ספק השיחה לא ידוע, ולכן אין לאן לקפוץ");
   };
   const [ref, size] = useSize<HTMLDivElement>();
@@ -77,8 +77,8 @@ export function Conversations() {
                 <thead><tr><th style={{ width: "38%" }}>שיחה</th>{!sel && <th>חשבון</th>}<th>פרויקט</th><th style={{ width: 80 }}>בקשות</th><th style={{ width: 90 }}>טוקנים</th><th style={{ width: 120 }}>עודכן</th></tr></thead>
                 <tbody>
                   {data.items.map((c) => (
-                    <tr key={c.id} onClick={() => click.later(() => setSel(c))} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
-                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto" data-testid="conv-name" title="לחיצה כפולה או קליק ימני: פתח את השיחה המקורית" onDoubleClick={(e) => { e.stopPropagation(); jump(c); }} onContextMenu={menu.onContextMenu(() => jump(c))}>{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
+                    <tr key={c.id} onClick={() => click.later(() => setSel(c))} onMouseDown={(e) => { if (e.detail > 1) e.preventDefault(); }} onDoubleClick={() => jump(c)} onContextMenu={menu.onContextMenu(() => jump(c))} title="לחיצה כפולה או קליק ימני: פתח את השיחה המקורית" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
+                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto" data-testid="conv-name">{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
                       {!sel && <td title={c.account_label ?? undefined}>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא ידוע</span>}</td>}
                       <td>{c.project_name ? [c.client_name, c.project_name].filter(Boolean).join(" · ") : c.folder ? <bdi>{c.folder}</bdi> : <span className="muted">—</span>}</td>
                       <td>{c.requests.toLocaleString("en-US")}</td>

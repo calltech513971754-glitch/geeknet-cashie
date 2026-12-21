@@ -109,7 +109,7 @@ function Row({ t, ov, now, say, reload, refreshOv, fable }: { t: ConvTimer; ov: 
   const open = t.state === "running" || t.state === "ended";
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); say(ok); await reload(); } catch (e) { say(err(e)); } };
   const menu = useConvMenu();
-  const jump = () => { (t.open_link ? biz.openConvTimerLink(t.id) : biz.openConversation(t.provider, t.session_id)).then(() => say("השיחה נפתחת…")).catch((e) => say(err(e))); };
+  const jump = () => { (t.open_link ? biz.openConvTimerLink(t.id).then(() => true) : biz.openConversation(t.provider, t.session_id)).then((exact) => say(biz.openedText(exact))).catch((e) => say(err(e))); };
   return (
     <div className={`ct-row ${fable ? "ct-fable" : ""}`} data-testid="conv-timer" data-state={t.state}>
       {menu.node}
