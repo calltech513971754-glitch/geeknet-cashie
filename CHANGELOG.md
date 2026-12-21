@@ -1,6 +1,16 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-21 — security scan fixes (release pipeline hardening)
+### Security
+- `release.yml`: the updater signing key and the Authenticode certificate are no longer job-wide; each is passed
+  only to the step that uses it, so `npm ci` and `cargo test` (dependency install/build scripts) cannot read them.
+  Checkout no longer leaves the write token in `.git/config` (`persist-credentials: false`); `npm ci --ignore-scripts`.
+- `release.yml`: a manual run on a branch other than main is a dry run (build + sign, artifact only, no release).
+- CI: new `cargo audit` job. It found RUSTSEC-2026-0459 (bundled SQLite in `libsqlite3-sys` 0.35); fixed by
+  `rusqlite` 0.37 → 0.41. Remaining notices are "unmaintained" warnings only (chrono, zbus/zvariant).
+- Extension popup builds its table with `textContent` instead of `innerHTML`.
+
 ## [Unreleased] - 2026-12-20 — timer pop-up: jump to the conversation, visible "+" buttons
 ### Added
 - Timer pop-up: a "jump to conversation" button on each row where there is an official link: browser chats
