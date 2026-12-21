@@ -643,7 +643,10 @@ pub fn safe_open_url(url: &str) -> bool {
 /// Where a click jumps back into a conversation, or `None` when there is no official way.
 /// Browser chats (`<host>:<id>` from the extension) open at their provider's address; Claude Code
 /// in VS Code opens through the extension's documented `vscode://anthropic.claude-code/open?session=`;
-/// OpenAI desktop/Codex threads through the ChatGPT/Codex app's documented `codex://threads/<id>`.
+/// Codex threads (Work mode, VS Code, CLI files) through the app's documented `codex://threads/<id>`;
+/// ChatGPT app "Chat" mode rows (channel `desktop`) are chatgpt.com conversations, which
+/// `codex://threads/` refuses ("thread not loaded", seen on the client's PC 2026-12-21), so they
+/// open at `https://chatgpt.com/c/<id>`.
 /// A terminal (CLI) session has no link: there is no official way to focus a running terminal.
 pub fn conversation_link(provider: &str, session_id: &str, channel: Option<&str>) -> Option<String> {
     let ok_id = |id: &str| (8..=200).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
@@ -662,6 +665,7 @@ pub fn conversation_link(provider: &str, session_id: &str, channel: Option<&str>
     }
     match (provider, channel) {
         ("anthropic", Some("vscode")) => Some(format!("vscode://anthropic.claude-code/open?session={session_id}")),
+        ("openai", Some("desktop")) => Some(format!("https://chatgpt.com/c/{session_id}")),
         ("openai", _) => Some(format!("codex://threads/{session_id}")),
         _ => None,
     }
@@ -1155,7 +1159,8 @@ mod tests {
         assert_eq!(conversation_link("anthropic", "claude.ai:0b6f1c1e-7f5e", None).as_deref(), Some("https://claude.ai/chat/0b6f1c1e-7f5e"));
         assert_eq!(conversation_link("anthropic", "7676fdbc-f936-4a1b", Some("vscode")).as_deref(), Some("vscode://anthropic.claude-code/open?session=7676fdbc-f936-4a1b"));
         assert_eq!(conversation_link("anthropic", "7676fdbc-f936-4a1b", Some("cli")), None);
-        assert_eq!(conversation_link("openai", "019b2c3d-aaaa-bbbb", Some("desktop")).as_deref(), Some("codex://threads/019b2c3d-aaaa-bbbb"));
+        assert_eq!(conversation_link("openai", "019b2c3d-aaaa-bbbb", Some("cli")).as_deref(), Some("codex://threads/019b2c3d-aaaa-bbbb"));
+        assert_eq!(conversation_link("openai", "6b27874d-1bb8-83eb", Some("desktop")).as_deref(), Some("https://chatgpt.com/c/6b27874d-1bb8-83eb"));
         assert_eq!(conversation_link("openai", "evil.com:6761a2b3-aaaa", None), None);
         assert_eq!(conversation_link("openai", "x&y=1;rm -rf", None), None);
         for l in ["https://chatgpt.com/c/6761a2b3-aaaa", "vscode://anthropic.claude-code/open?session=7676fdbc-f936", "codex://threads/019b2c3d-aaaa"] {

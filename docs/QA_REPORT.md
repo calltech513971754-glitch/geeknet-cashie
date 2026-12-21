@@ -312,3 +312,10 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 | A prompt in a paused session is really blocked by Claude Code | owner's PC | **not run** (no command line or Claude app access from this session) |
 | Stop now at the next tool call; clear old; new session / other agent window launch | owner's PC | **not run** |
 | Fable alert sound on a real Fable conversation | owner's PC | **not run** (no Fable activity in the last 10 minutes) |
+
+## Client's PC check (CLIENT-PC, app 0.1.52) and ChatGPT chat-mode fixes — 2026-12-21
+| Check | Where | Result |
+|---|---|---|
+| Installed version = latest release (0.1.52), DB schema 8 | client's PC, Updates screen | passed |
+| Timer pop-up "+" for new project (audit shows `project_add` + `conv_timer_assign` on 2026-12-20) | client's PC, DB copy | passed |
+| VS Code Claude Code sessions in Conversations | client's PC, DB copy | passed: 289 `vscode` + 313 `sdk` conversations from transcripts; hooks/OTEL data (tokens) for 22 sessions only |
