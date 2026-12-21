@@ -1,0 +1,24 @@
+name: test-build
+on:
+  push:
+    branches: ["claude/test-build-*"]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prerelease:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GeekNet_Cashier-windows-unsigned-bfffbe5f8cba702711c591caa50748cbf4fd2745
+          run-id: 50812224029
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: art
+      - name: Prerelease for a PC test (not used by the updater)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          exe=$(find art -name '*.exe' -path '*nsis*' | head -1)
+          cp "$exe" GeekNet_Cashier-test-66db7ca-setup.exe
+          gh release create test-66db7ca GeekNet_Cashier-test-66db7ca-setup.exe --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Test build 66db7ca (PR 50, not a release)" --notes "Unsigned test build of PR 50 (Fable siren) for PC checks. Will be deleted."
