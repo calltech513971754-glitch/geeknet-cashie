@@ -86,4 +86,4 @@ Other:
 | Appearance (font, size, density, themes) | tested in browser preview | screenshots |
 | Connection check per provider | tested in browser preview | real checks run in the app |
 | Bug report (save + pre-filled GitHub issue, in-app screenshot) | unit + UI tested; screenshot capture unverified on Windows | `bug_report.rs`, `BugReport.tsx` |
-| Grok Bot | unsupported | cloud agents, not on Free/Plus, usage only in Grok Bot settings / grok.com dashboard |
+| Grok Bot | fixture (quota only) | cloud agents, not on Free/Plus; weekly % + reset read from the app's own local cache file `weekly-usage.cache` (format undocumented, one real sample, 2026-12-21); no message or token counts |

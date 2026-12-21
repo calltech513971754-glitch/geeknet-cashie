@@ -322,3 +322,19 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 | ChatGPT chat rows have an account | client's PC, DB copy | **failed** on 0.1.52: 325 rows "בלי שם חשבון". `codex.db` `host_id` = `chatgpt:<account id>:<user id>` (same id as Codex `creator_account_id`). Fixed: catalog reader sets `account_id`, a replay fills old rows. Test build d5cf7f8: 109 rows of the last 8 days got the account; 216 older rows stay unassigned (outside the reader's window) — passed |
 | VS Code Claude Code sessions in Conversations | client's PC, DB copy | passed: 289 `vscode` + 313 `sdk` conversations from transcripts; hooks/OTEL data (tokens) for 22 sessions only |
 | Re-read old events don't look live (first test build showed a false Fable alert) | client's PC, test build d5cf7f8 | passed: alert gone |
+
+## Client's PC observation (CLIENT-PC, app 0.1.53) — 2026-12-21 08:00 UTC
+
+- App DB: the newest VS Code token row was from 2.12 (the default folder stopped being used then).
+- ChatGPT desktop (Chat mode) rows arrive live (4 since the update, account filled).
+
+Fixes on this branch (unit-tested; PC test pending):
+- `claude_dirs.rs`: every Claude Code folder (default, CLAUDE_CONFIG_DIR, VS Code/Cursor/Windsurf `claudeCode.environmentVariables`) + its account from `.claude.json` (ids/e-mail only; `.credentials.json` never opened).
+- Transcript scanner reads all folders; CLI/VS Code tokens get the folder's account; Claude desktop sessions get the account named in their `scratch-workspaces\<account>\<org>` folder.
+- `/usage` runs once per folder (CLAUDE_CONFIG_DIR set) → a quota for each account.
+- Claude Code setup and the after-update refresh also add our entries to the other folders' `settings.json` (backup first; never over another telemetry destination).
+- Hand-off finds the session file in any folder.
+- `grok_bot.rs`: Grok Bot weekly % → Grok card row "שבועי · Grok Bot".
+- Tests: cargo test --workspace --release, clippy -D warnings, tsc, vitest 71/71: passed.
+
+### PR 49 on the client's PC (test build test-e866a4f, 2026-12-21 08:42–09:00 UTC)
