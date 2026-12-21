@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { biz, type ConvTimer } from "../bizApi";
 import { clock, ConversationTimers, liveSeconds } from "../components/ConversationTimers";
@@ -117,11 +117,17 @@ describe("Fable alarm and model switch in the pop-up", () => {
     render(<FableAlarm list={[s]} />); // reopened pop-up: no second siren, no flash
     expect(siren).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("fable-alarm").className).not.toContain("flash");
+    // the background loop's repeat reminder: chime again, pulse again, a dismissed banner comes back
+    fireEvent.click(screen.getByLabelText("הבנתי"));
+    expect(screen.queryByTestId("fable-alarm")).toBeNull();
+    await act(async () => { await Promise.resolve(); window.dispatchEvent(new Event("fable-remind")); });
+    expect(siren).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("fable-alarm").className).toContain("flash");
     cleanup();
     localStorage.setItem("fable_siren", "off");
     render(<FableAlarm list={[{ ...s, session_id: "fab2" }]} />);
     expect(screen.queryByTestId("fable-alarm")).toBeNull();
-    expect(siren).toHaveBeenCalledTimes(1);
+    expect(siren).toHaveBeenCalledTimes(2);
     localStorage.clear();
   });
 

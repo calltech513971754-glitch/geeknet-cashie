@@ -510,6 +510,9 @@ pub fn conv_timer_action(app: AppHandle, state: State<AppState>, action: String,
     Ok(())
 }
 
+/// How often the reminder repeats while a Fable conversation stays active.
+const FABLE_REMIND_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
 /// Settings switch of the Fable alarm, kept in the database so the background loop can read it.
 #[tauri::command]
 pub fn set_fable_alarm(state: State<AppState>, on: bool) -> CmdResult<()> {
@@ -768,6 +771,7 @@ pub fn spawn_background(app: AppHandle) {
             let mut last_fx = std::time::Instant::now() - std::time::Duration::from_secs(6 * 3600 - 20);
             let mut tick: u64 = 0;
             let mut fable_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+            let mut fable_reminded = std::time::Instant::now();
             loop {
                 tick += 1;
                 std::thread::sleep(std::time::Duration::from_secs(2));
@@ -846,10 +850,17 @@ pub fn spawn_background(app: AppHandle) {
                 // pop-up from here, because the app's windows do not run their own checks while hidden.
                 if let Ok((active, on)) = st.store(|s| Ok((s.active_fable_sessions()?, s.get_setting(geeknet_core::convtimer::SETTING_FABLE_ALARM)?.as_deref() != Some("0")))) {
                     let fresh = active.iter().any(|id| !fable_seen.contains(id));
+                    let any = !active.is_empty();
                     fable_seen = active.into_iter().collect();
                     if fresh && on {
                         changed = true;
+                        fable_reminded = std::time::Instant::now();
                         let _ = super::show_timers(&app);
+                    } else if any && on && fable_reminded.elapsed() >= FABLE_REMIND_EVERY {
+                        // still active: a soft reminder every few minutes until the model is switched or the chat stops
+                        fable_reminded = std::time::Instant::now();
+                        let _ = super::show_timers(&app);
+                        let _ = app.emit("fable-remind", ());
                     }
                 }
                 let _ = st.store(|s| s.set_setting("heartbeat_at", &chrono::Utc::now().to_rfc3339()));

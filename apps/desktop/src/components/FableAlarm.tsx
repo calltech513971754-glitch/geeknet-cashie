@@ -4,7 +4,7 @@
 // Each conversation alarms once. Settings switch: "fable_siren" = "off" turns it off on this PC.
 import { Bell, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, onDataChanged } from "../api";
+import { api, onDataChanged, onFableRemind } from "../api";
 import { biz } from "../bizApi";
 import { cleanName } from "../format";
 import { activeFable, type FableSession } from "./FableWatch";
@@ -92,16 +92,30 @@ export function FableAlarm({ list }: { list: FableSession[] }) {
     if (!loadLoopSettings().dnd) { stop.current(); stop.current = playSoftChime(); }
   }, [list]);
   useEffect(() => () => stop.current(), []);
+  // repeat reminder every few minutes while Fable is still active: chime again, pulse again, banner back
+  const [round, setRound] = useState(0);
+  const active = useRef(false);
+  active.current = list.length > 0;
+  useEffect(() => {
+    let un: (() => void) | undefined;
+    onFableRemind(() => {
+      if (!fableSirenOn() || !active.current) return;
+      setHidden([]);
+      setRound((r) => r + 1);
+      if (!loadLoopSettings().dnd) { stop.current(); stop.current = playSoftChime(); }
+    }).then((u) => { un = u; });
+    return () => un?.();
+  }, []);
   const shown = list.filter((s) => !hidden.includes(s.session_id));
   if (!fableSirenOn() || shown.length === 0) return null;
-  const flashing = shown.some((s) => fresh.includes(s.session_id));
+  const flashing = round > 0 || shown.some((s) => fresh.includes(s.session_id));
   return (
-    <div className={`fable-alarm ${flashing ? "flash" : ""}`} role="status" data-testid="fable-alarm">
+    <div key={round} className={`fable-alarm ${flashing ? "flash" : ""}`} role="status" data-testid="fable-alarm">
       <Bell size={18} className="fa-icon" />
       <div className="fa-text">
         <strong>{shown.length === 1 ? "תזכורת: שיחת Fable פעילה" : `תזכורת: ${shown.length} שיחות Fable פעילות`}</strong>
         <span>{shown.map((s) => cleanName(s.title) ?? `#${s.session_id.slice(0, 8)}`).join(" · ")}</span>
-        <span className="fa-sub">מודל יקר: כל הודעה צורכת הרבה. אפשר להחליף מודל בשורת הטיימר.</span>
+        <span className="fa-sub">מודל יקר. תזכורת חוזרת כל 5 דקות עד שמחליפים מודל או שהשיחה נעצרת.</span>
       </div>
       <span className="fa-tools">
         <button className="icon-btn sm" title="הבנתי" aria-label="הבנתי" onClick={() => { stop.current(); setHidden(list.map((s) => s.session_id)); }}><X size={14} /></button>
