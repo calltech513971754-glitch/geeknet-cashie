@@ -351,3 +351,13 @@ Fixes on this branch (unit-tested; PC test pending):
 - `D:\AgentSettings\.claude-toby\settings.json` got our OTEL/hooks/status line, backup `settings.json.geeknet-backup-20261221T084556Z`.
 - Home (after a restart): oritu75 card live with 73% / 23%, Fable alert for the running Fable 5.2 session, Grok card "שבועי · Grok Bot 4%, reset 24.12".
 - Bug seen once: right after that first big read every screen stayed on "טוען" for 10+ minutes; after an app restart all screens loaded normally. Not reproduced (the data is read now). Likely cause: one data-changed event per ingested line. Fix: at most one event a second (unverified on the PC).
+
+## 2026-12-21 — PR 51 double-click / right-click "פתח שיחה מקורית" (owner's PC DESKTOP-3ADK3D0, unsigned test builds)
+
+Round 1 (test-e966bd8): **failed** — the first click of a double-click opened the details drawer over the name, so the second click missed. Fixed (single click waits 250 ms).
+Round 2 (test-1190ce5, PR 51 + main incl. PR 49), via computer use:
+- Home, OpenAI tab, double-click "Reply with OK" (Codex Work mode) → ChatGPT/Codex app opened that thread. **Passed.**
+- Home, right-click "GeekNet chat test" (ChatGPT app chat mode) → our one-item menu → Chrome opened `chatgpt.com/c/<id>`. Link **passed**, but Chrome there is signed in to a different ChatGPT account (Business workspace), so ChatGPT said "You don't have access to this conversation".
+- Home, Claude Code session inside the Claude desktop app → message "שיחה באפליקציית Claude לשולחן העבודה…" (no official link for an existing Code session). **Passed (as designed).**
+- Right-click on the row outside the name still shows WebView2's own menu (Back/Refresh/Print). Not changed.
+- Not run on PC: Conversations screen, timer pop-up, VS Code, claude.ai / Grok / Gemini web chats.
