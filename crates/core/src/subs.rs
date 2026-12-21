@@ -674,7 +674,7 @@ pub fn conversation_link(provider: &str, session_id: &str, channel: Option<&str>
 /// Why a conversation has no jump link, in plain Hebrew for the user.
 pub fn no_link_reason(provider: &str, channel: Option<&str>) -> &'static str {
     match (provider, channel) {
-        ("anthropic", Some("desktop")) => "לשיחה באפליקציית Claude לשולחן העבודה אין קישור רשמי לפתיחה",
+        ("anthropic", Some("desktop")) => "שיחה באפליקציית Claude לשולחן העבודה: ל־Anthropic אין קישור רשמי לפתיחת שיחה קיימת שם",
         ("anthropic", _) => "שיחת Claude Code בטרמינל (CLI): אין דרך רשמית לקפוץ לחלון טרמינל",
         ("google", _) => "שיחת Gemini / Antigravity CLI: אין דרך רשמית לקפוץ אליה. רק שיחות Gemini בדפדפן נפתחות",
         ("xai", _) => "שיחת Grok Build: אין דרך רשמית לקפוץ אליה. רק שיחות Grok בדפדפן נפתחות",

@@ -8,6 +8,7 @@ import { biz } from "../bizApi";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
 import { PlanUsage } from "../components/PlanUsage";
 import { SplitPane } from "../components/SplitPane";
+import { useSingleClick } from "../clickDelay";
 import { RequestDetails } from "./RequestDetails";
 import { FableWatch } from "../components/FableWatch";
 import { CTL_LABEL, controllable } from "../components/SessionControl";
@@ -129,7 +130,9 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const at = Math.min(page, pages - 1);
   const shown = lines.slice(at * perPage, (at + 1) * perPage);
   // Double-click on a conversation name jumps to its window; the link is built in Rust.
+  const click = useSingleClick();
   const jump = (x: RequestRow) => {
+    click.cancel();
     if (!x.session_id || !x.provider) { setMsg("לשורה הזו אין מזהה שיחה, ולכן אין לאן לקפוץ"); return; }
     biz.openConversation(x.provider, x.session_id, x.channel).then(() => setMsg("השיחה נפתחת…")).catch((e) => setMsg(String(e)));
   };
@@ -216,7 +219,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                   const counted = sum.full ? `${sum.requests.toLocaleString("en-US")} בקשות` : `${sum.requests} הבקשות האחרונות`;
                   const onRow = () => (many ? toggle(g.key) : setSelected(r));
                   return (
-                    <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={onRow} tabIndex={0}
+                    <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={() => click.later(onRow)} tabIndex={0}
                       title={many ? (expanded ? "לחץ לסגירת הפירוט" : sum.requests > g.rows.length ? `לחץ לפירוט ${g.rows.length} הבקשות האחרונות` : `לחץ לפירוט ${g.rows.length} הבקשות`) : !child && sum.requests > 1 ? "לחץ לפרטי הבקשה האחרונה" : "לחץ לפרטים"}
                       aria-expanded={many ? expanded : undefined} onKeyDown={(e) => e.key === "Enter" && onRow()}>
                       <td className="muted" title={!child && sum.requests > 1 ? `${stamp(sum.start)} – ${stamp(g.rows[0].first_seen_at)}` : undefined}>{stamp(r.first_seen_at)}</td>
@@ -229,7 +232,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
                               <div className="conv-name" dir="auto" data-testid="conv-name" title={`${name ?? (r.session_id ? fallbackTitle(r, sum.start) : "")}\nלחיצה כפולה: פתח את חלון השיחה`.trim()}
-                                onDoubleClick={(e) => { e.stopPropagation(); setSelected(null); jump(r); }}>
+                                onDoubleClick={(e) => { e.stopPropagation(); jump(r); }}>
                                 {held && <span className="badge nodot count narrow-only">{held}</span>}
                                 <bdi>{name ?? (r.session_id ? fallbackTitle(r, sum.start) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}
