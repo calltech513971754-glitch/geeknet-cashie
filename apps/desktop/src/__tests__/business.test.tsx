@@ -54,6 +54,15 @@ describe("conversations", () => {
     fireEvent.click(screen.getByText("שמור שם"));
     await waitFor(() => expect(rename).toHaveBeenCalledWith("conv-2", "שם חדש"));
   });
+
+  it("double-click on a conversation name opens its window", async () => {
+    const open = vi.spyOn(biz, "openConversation").mockResolvedValue();
+    render(<Conversations />);
+    fireEvent.doubleClick(await screen.findByText("מסך תשלום חדש"));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(open.mock.calls[0][1]).toBeTruthy();
+    expect(await screen.findByText("השיחה נפתחת…")).toBeTruthy();
+  });
 });
 
 describe("clients", () => {

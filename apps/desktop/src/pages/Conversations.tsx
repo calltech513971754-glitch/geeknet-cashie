@@ -69,7 +69,7 @@ export function Conversations() {
                 <tbody>
                   {data.items.map((c) => (
                     <tr key={c.id} onClick={() => setSel(c)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
-                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto">{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
+                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto" data-testid="conv-name" title="לחיצה כפולה: פתח את חלון השיחה" onDoubleClick={(e) => { e.stopPropagation(); if (c.provider) biz.openConversation(c.provider, c.source_session_id, c.channel).then(() => setMsg("השיחה נפתחת…")).catch((er) => setMsg(String(er))); else setMsg("ספק השיחה לא ידוע, ולכן אין לאן לקפוץ"); }}>{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
                       {!sel && <td title={c.account_label ?? undefined}>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא ידוע</span>}</td>}
                       <td>{c.project_name ? [c.client_name, c.project_name].filter(Boolean).join(" · ") : c.folder ? <bdi>{c.folder}</bdi> : <span className="muted">—</span>}</td>
                       <td>{c.requests.toLocaleString("en-US")}</td>
