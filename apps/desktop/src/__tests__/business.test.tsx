@@ -63,6 +63,15 @@ describe("conversations", () => {
     expect(open.mock.calls[0][1]).toBeTruthy();
     expect(await screen.findByText("השיחה נפתחת…")).toBeTruthy();
   });
+
+  it("right-click on a conversation name offers to open the original conversation", async () => {
+    const open = vi.spyOn(biz, "openConversation").mockResolvedValue();
+    render(<Conversations />);
+    fireEvent.contextMenu(await screen.findByText("מסך תשלום חדש"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /פתח שיחה מקורית/ }));
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
 });
 
 describe("clients", () => {

@@ -490,3 +490,5 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .bug-sent-box { position: absolute; inset: 12px; background: inherit; border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); display: grid; gap: 8px; align-content: start; }
 .bug-sent-box .ltr-pre { direction: rtl; white-space: pre-wrap; font-size: 12.5px; margin: 0; }
 .bug-shoot-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-radius: 12px; background: var(--card, #fff); box-shadow: var(--shadow); border: 1px solid var(--card-border); }
+.ctx-menu { position: fixed; z-index: 50; padding: 4px; border-radius: 10px; background: var(--card, #fff); border: 1px solid var(--card-border); backdrop-filter: blur(14px); box-shadow: 0 8px 24px rgba(23, 20, 58, 0.25); }
+.ctx-menu .btn { width: 100%; justify-content: flex-start; white-space: nowrap; }

@@ -9,6 +9,7 @@ import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, Req
 import { PlanUsage } from "../components/PlanUsage";
 import { SplitPane } from "../components/SplitPane";
 import { useSingleClick } from "../clickDelay";
+import { useConvMenu } from "../components/ConvMenu";
 import { RequestDetails } from "./RequestDetails";
 import { FableWatch } from "../components/FableWatch";
 import { CTL_LABEL, controllable } from "../components/SessionControl";
@@ -131,6 +132,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const shown = lines.slice(at * perPage, (at + 1) * perPage);
   // Double-click on a conversation name jumps to its window; the link is built in Rust.
   const click = useSingleClick();
+  const menu = useConvMenu();
   const jump = (x: RequestRow) => {
     click.cancel();
     if (!x.session_id || !x.provider) { setMsg("לשורה הזו אין מזהה שיחה, ולכן אין לאן לקפוץ"); return; }
@@ -231,8 +233,8 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                             {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
-                              <div className="conv-name" dir="auto" data-testid="conv-name" title={`${name ?? (r.session_id ? fallbackTitle(r, sum.start) : "")}\nלחיצה כפולה: פתח את חלון השיחה`.trim()}
-                                onDoubleClick={(e) => { e.stopPropagation(); jump(r); }}>
+                              <div className="conv-name" dir="auto" data-testid="conv-name" title={`${name ?? (r.session_id ? fallbackTitle(r, sum.start) : "")}\nלחיצה כפולה או קליק ימני: פתח את השיחה המקורית`.trim()}
+                                onDoubleClick={(e) => { e.stopPropagation(); jump(r); }} onContextMenu={menu.onContextMenu(() => jump(r))}>
                                 {held && <span className="badge nodot count narrow-only">{held}</span>}
                                 <bdi>{name ?? (r.session_id ? fallbackTitle(r, sum.start) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}
@@ -300,6 +302,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       </div>
 
       {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} onChange={loadCtl} />}
+      {menu.node}
       {renaming && <RenameDialog g={renaming} groups={groups} startOf={(g) => totalsOf(g).start} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
     </div>
   );
