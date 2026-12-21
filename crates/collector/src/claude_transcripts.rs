@@ -42,6 +42,8 @@ pub struct FileState {
     sent: Option<(Option<String>, Option<String>)>,
     /// Token observations read since the last [`take_usage`] call.
     usage: Vec<Observation>,
+    /// Account the file's Claude Code folder signs in with (`.claude.json`), for CLI / VS Code lines.
+    pub dir_account: Option<String>,
 }
 
 impl FileState {
@@ -83,7 +85,8 @@ pub fn read_new(path: &Path, st: &mut FileState) -> std::io::Result<()> {
     let mut f = std::fs::File::open(path)?;
     let len = f.metadata()?.len();
     if len < st.offset {
-        *st = FileState::default(); // replaced
+        let dir_account = st.dir_account.take();
+        *st = FileState { dir_account, ..FileState::default() }; // replaced
     }
     f.seek(SeekFrom::Start(st.offset))?;
     let mut r = BufReader::new(f);
@@ -158,6 +161,13 @@ fn usage_observation(path: &Path, v: &serde_json::Value, st: &FileState) -> Opti
     let at = v.get("timestamp").and_then(|t| t.as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&chrono::Utc).to_rfc3339());
     let entry = v.get("entrypoint").and_then(|e| e.as_str()).or(st.entrypoint.as_deref());
     let model = msg.get("model").and_then(|m| m.as_str()).filter(|m| ok(m, 100) && *m != "<synthetic>").map(str::to_string);
+    let channel = channel_of(entry);
+    // CLI / VS Code run with the folder's own sign-in; the desktop app's sessions name theirs in the folder path
+    let account_id = match channel {
+        "cli" | "vscode" | "jetbrains" => st.dir_account.clone(),
+        "desktop" => st.cwd.as_deref().and_then(crate::claude_dirs::account_from_workspace_cwd),
+        _ => None,
+    };
     let mut raw = serde_json::Map::new();
     for k in ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"] {
         if let Some(x) = usage.get(k) {
@@ -169,7 +179,8 @@ fn usage_observation(path: &Path, v: &serde_json::Value, st: &FileState) -> Opti
         source_event_id: format!("{rid}:{line_id}"),
         provider: Some("anthropic".into()),
         provider_request_id: Some(rid.to_string()),
-        channel: Some(channel_of(entry).into()),
+        channel: Some(channel.into()),
+        account_id,
         project: st.cwd.as_deref().and_then(crate::project_from_cwd),
         session_id: Some(sid),
         agent: Some("Claude Code".into()),
@@ -252,14 +263,28 @@ pub fn pending_session(path: &Path, st: &mut FileState) -> Option<WriterMsg> {
     Some(WriterMsg::ClaudeSession { session_id: sid, channel: channel_of(st.entrypoint.as_deref()), started_at, last_at: last })
 }
 
-/// Background reader: every 60 s, pick up new title lines from recent Claude Code session files.
+/// Background reader: every 60 s, pick up new lines from recent Claude Code session files, in every
+/// Claude Code folder on this computer (see [`crate::claude_dirs`]).
 pub fn spawn_scanner(tx: SyncSender<WriterMsg>) {
     let _ = std::thread::Builder::new().name("geeknet-claude-transcripts".into()).spawn(move || {
         let mut states: HashMap<PathBuf, FileState> = HashMap::new();
+        let mut labels_sent: Vec<crate::claude_dirs::DirAccount> = vec![];
         loop {
-            if let Some(root) = projects_dir().filter(|r| r.is_dir()) {
+            for dir in crate::claude_dirs::config_dirs() {
+                let acc = dir.account();
+                if let Some(id) = acc.account_id.clone().filter(|_| !labels_sent.contains(&acc)) {
+                    labels_sent.push(acc.clone());
+                    if tx.send(WriterMsg::AccountLabel { account_id: id, email: acc.email.clone(), organization_id: acc.organization_id.clone() }).is_err() {
+                        return;
+                    }
+                }
+                let root = dir.projects();
+                if !root.is_dir() {
+                    continue;
+                }
                 for path in recent_files(&root, Duration::from_secs(30 * 24 * 3600)) {
                     let st = states.entry(path.clone()).or_default();
+                    st.dir_account = acc.account_id.clone();
                     if read_new(&path, st).is_err() {
                         continue;
                     }
@@ -284,6 +309,11 @@ pub fn spawn_scanner(tx: SyncSender<WriterMsg>) {
             std::thread::sleep(Duration::from_secs(60));
         }
     });
+}
+
+/// The session file of `session_id` in any Claude Code folder on this computer.
+pub fn find_session_file_anywhere(session_id: &str) -> Option<PathBuf> {
+    crate::claude_dirs::config_dirs().iter().find_map(|d| find_session_file(&d.projects(), session_id))
 }
 
 #[cfg(test)]

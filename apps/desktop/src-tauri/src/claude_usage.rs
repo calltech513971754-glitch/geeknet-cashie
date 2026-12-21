@@ -96,7 +96,15 @@ pub fn find_claude(configured: Option<&str>) -> Option<PathBuf> {
 
 /// Run a program directly (no shell), capture stdout, kill it after `timeout`.
 pub fn run_capture<S: AsRef<std::ffi::OsStr>>(exe: &Path, args: &[S], cwd: &Path, timeout: Duration) -> Result<String, String> {
+    run_capture_in(exe, args, cwd, timeout, None)
+}
+
+/// [`run_capture`] with `CLAUDE_CONFIG_DIR` set: Claude Code then uses that folder's sign-in.
+pub fn run_capture_in<S: AsRef<std::ffi::OsStr>>(exe: &Path, args: &[S], cwd: &Path, timeout: Duration, config_dir: Option<&Path>) -> Result<String, String> {
     let mut c = Command::new(exe);
+    if let Some(d) = config_dir {
+        c.env("CLAUDE_CONFIG_DIR", d);
+    }
     c.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -156,9 +164,15 @@ pub fn parse_auth_status(stdout: &str) -> Option<(bool, Option<String>)> {
     Some((logged, email))
 }
 
+#[cfg(test)]
 pub fn check(configured_exe: Option<&str>, cwd: &Path) -> Outcome {
+    check_in(configured_exe, cwd, None)
+}
+
+/// One check for the account of a Claude Code folder (`None` = Claude Code's usual one).
+pub fn check_in(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&Path>) -> Outcome {
     let Some(exe) = find_claude(configured_exe) else { return Outcome::NotFound };
-    let auth = run_capture(&exe, &["auth", "status"], cwd, Duration::from_secs(30)).ok().and_then(|s| parse_auth_status(&s));
+    let auth = run_capture_in(&exe, &["auth", "status"], cwd, Duration::from_secs(30), config_dir).ok().and_then(|s| parse_auth_status(&s));
     if let Some((false, _)) = auth {
         return Outcome::LoginNeeded;
     }
@@ -166,7 +180,7 @@ pub fn check(configured_exe: Option<&str>, cwd: &Path) -> Outcome {
         Ok(p) => p,
         Err(e) => return Outcome::Failed(e.to_string()),
     };
-    let out = match run_capture(&exe, &usage_args(&settings), cwd, Duration::from_secs(90)) {
+    let out = match run_capture_in(&exe, &usage_args(&settings), cwd, Duration::from_secs(90), config_dir) {
         Ok(o) => o,
         Err(e) => return Outcome::Failed(e),
     };
@@ -235,5 +249,12 @@ mod tests {
         assert_eq!(check(Some(&p), d.path()), Outcome::LoginNeeded);
         script("if [ \"$1\" = auth ]; then echo '{\"loggedIn\":true}'; exit 0; fi\necho '{\"type\":\"result\",\"total_cost_usd\":0.058,\"num_turns\":1}'");
         assert_eq!(check(Some(&p), d.path()), Outcome::Charged);
+        // a second account's folder: Claude Code gets it as CLAUDE_CONFIG_DIR, and only then answers with that e-mail
+        script(&format!("if [ \"$1\" = auth ]; then [ \"$CLAUDE_CONFIG_DIR\" = /second ] && echo '{{\"loggedIn\":true,\"email\":\"two@b.co\"}}' || echo '{{\"loggedIn\":false}}'; exit 0; fi\ncat <<'X'\n{ok}\nX"));
+        assert_eq!(check(Some(&p), d.path()), Outcome::LoginNeeded);
+        match check_in(Some(&p), d.path(), Some(Path::new("/second"))) {
+            Outcome::Report { email, .. } => assert_eq!(email.as_deref(), Some("two@b.co")),
+            o => panic!("{o:?}"),
+        }
     }
 }
