@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { applyAppearance, defaultAppearance, fonts, loadAppearance, saveAppearance, type Appearance } from "../appearance";
 import { biz, type Branding, type GuardConfig } from "../bizApi";
 import { Card, More } from "../components/common";
-import { fableSirenOn, setFableSiren } from "../components/FableAlarm";
+import { fableSirenOn, setFableSiren, testFableAlarm } from "../components/FableAlarm";
 import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
 
 const err = (e: unknown) => "שגיאה: " + String(e).replace(/^Error:\s*/, "");
@@ -76,6 +76,7 @@ export function GuardTab({ say }: { say: (m: string) => void }) {
         </div>
         <div className="row" style={{ marginTop: 8 }}>
           <button className="btn" onClick={() => playSiren(loop.sirenSecs)} disabled={loop.sirenSecs === 0}>השמע לבדיקה</button>
+          <button className="btn" data-testid="fable-test" disabled={!fable} onClick={() => testFableAlarm().then(() => say("חלון הטיימר אמור לקפוץ עכשיו עם התראת Fable לבדיקה")).catch((e) => say(err(e)))}>בדוק התראת Fable</button>
           <button className="btn" onClick={() => { setLoop(defaultLoopSettings); saveLoopSettings(defaultLoopSettings); }}>ברירת מחדל</button>
         </div>
         <p className="hint">חל על סוכנים שהופעלו מתוך האפליקציה (רק אותם אפשר לעצור בבטחה). פעילות בכלים אחרים מנוטרת בלבד.</p>
