@@ -112,3 +112,19 @@ describe("budgets form", () => {
     expect(screen.queryByText(/כדי להוסיף חסר/)).toBeNull();
   });
 });
+
+describe("version chip in the top bar", () => {
+  it("shows the installed version and a dot while an update waits (automatic install off)", async () => {
+    const { AutoUpdater } = await import("../components/AutoUpdater");
+    const { api } = await import("../api");
+    localStorage.setItem("autoUpdate", "off");
+    const check = vi.spyOn(api, "checkUpdate").mockResolvedValue({ configured: true, available: true, version: "9.9.9" });
+    const install = vi.spyOn(api, "installUpdate").mockResolvedValue("ok");
+    const seen: (string | null)[] = [];
+    render(<AutoUpdater info={{ updater_configured: true } as never} firstDelayMs={0} everyMs={60_000} onPending={(v) => seen.push(v)} />);
+    await waitFor(() => expect(seen).toEqual(["9.9.9"]));
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(install).not.toHaveBeenCalled();
+    localStorage.removeItem("autoUpdate");
+  });
+});

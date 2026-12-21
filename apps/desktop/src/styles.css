@@ -469,6 +469,25 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .icon-btn.sm { width: 30px; height: 30px; box-shadow: none; }
 [data-theme="dark"] .ct-row { background: #221f44; border-color: #3d3770; }
 .ct-cfg { border-top: 1px solid #ece9f7; padding-top: 8px; }
+.ct-model { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.ct-model select { min-width: 0; padding: 6px 8px; font-size: 13px; }
+.ct-model .btn { gap: 5px; padding: 6px 10px; font-size: 13px; white-space: nowrap; border-radius: 10px; }
+/* Fable alarm in the timer pop-up: red banner that flashes for ~10 s, then stays red */
+.fable-alarm { display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px; border-radius: 14px; border: 1px solid #fecdd3;
+  background: #fff7f8; color: #9f1239; }
+.fable-alarm .fa-icon { flex: none; margin-top: 2px; color: #e11d48; }
+.fable-alarm .fa-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fable-alarm .fa-text strong { font-size: 13.5px; }
+.fable-alarm .fa-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.fable-alarm .fa-sub { opacity: .8; }
+.fable-alarm .fa-tools { display: inline-flex; gap: 6px; flex: none; }
+/* a gentle reminder, not an alarm: three slow soft pulses, then it rests */
+.fable-alarm.flash { animation: fable-pulse 1.6s ease-in-out 3; }
+@keyframes fable-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(225,29,72,0); } 50% { box-shadow: 0 0 0 4px rgba(225,29,72,.16); } }
+.ct-row.ct-fable { border: 1px solid #fda4af; }
+[data-theme="dark"] .fable-alarm { background: #3b0a1a; border-color: #881337; color: #fecdd3; }
+[data-theme="dark"] .ct-row.ct-fable { border-color: #9f1239; }
+@media (prefers-reduced-motion: reduce) { .fable-alarm.flash { animation: none; } }
 
 /* conversations: name on the first line, tool under it; nothing pushes the other columns out */
 .conv-table { table-layout: fixed; }
@@ -492,3 +511,9 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .bug-shoot-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-radius: 12px; background: var(--card, #fff); box-shadow: var(--shadow); border: 1px solid var(--card-border); }
 .ctx-menu { position: fixed; z-index: 50; padding: 4px; border-radius: 10px; background: var(--card, #fff); border: 1px solid var(--card-border); backdrop-filter: blur(14px); box-shadow: 0 8px 24px rgba(23, 20, 58, 0.25); }
 .ctx-menu .btn { width: 100%; justify-content: flex-start; white-space: nowrap; }
+
+/* installed version beside the app name; red dot while an update waits */
+.ver-chip { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: 8px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line, #ddd8f0);
+  background: transparent; color: var(--ink-2, #6b6890); font: inherit; font-size: 12px; font-weight: 600; vertical-align: middle; cursor: pointer; }
+.ver-chip.pending { border-color: #e11d48; color: #e11d48; }
+.ver-dot { width: 8px; height: 8px; border-radius: 50%; background: #e11d48; box-shadow: 0 0 0 3px rgba(225,29,72,.2); }

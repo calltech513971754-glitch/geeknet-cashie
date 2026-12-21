@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { biz, type ConvTimer } from "../bizApi";
 import { clock, ConversationTimers, liveSeconds } from "../components/ConversationTimers";
@@ -98,5 +98,54 @@ describe("jump back to the conversation", () => {
     render(<ConversationTimers compact />);
     fireEvent.click(await screen.findByTestId("ct-add-project"));
     expect(screen.getByTestId("ct-new-client")).toBeTruthy();
+  });
+});
+
+describe("Fable alarm and model switch in the pop-up", () => {
+  it("chimes softly once per new Fable conversation, pulses, and the Settings switch turns it off", async () => {
+    const { FableAlarm } = await import("../components/FableAlarm");
+    const lg = await import("../components/LoopGuard");
+    const siren = vi.spyOn(lg, "playSoftChime").mockReturnValue(() => {});
+    localStorage.clear();
+    const s = { session_id: "fab1", title: "בניית אתר", account: null, channel: "cli", provider: "anthropic", last: new Date().toISOString(), tokens: 10, row: {} as never };
+    const { rerender } = render(<FableAlarm list={[s]} />);
+    expect((await screen.findByTestId("fable-alarm")).className).toContain("flash");
+    expect(screen.getByText("תזכורת: שיחת Fable פעילה")).toBeTruthy();
+    rerender(<FableAlarm list={[{ ...s }]} />);
+    expect(siren).toHaveBeenCalledTimes(1);
+    cleanup();
+    render(<FableAlarm list={[s]} />); // reopened pop-up: no second siren, no flash
+    expect(siren).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("fable-alarm").className).not.toContain("flash");
+    // the background loop's repeat reminder: chime again, pulse again, a dismissed banner comes back
+    fireEvent.click(screen.getByLabelText("הבנתי"));
+    expect(screen.queryByTestId("fable-alarm")).toBeNull();
+    await act(async () => { await Promise.resolve(); window.dispatchEvent(new Event("fable-remind")); });
+    expect(siren).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("fable-alarm").className).toContain("flash");
+    cleanup();
+    localStorage.setItem("fable_siren", "off");
+    render(<FableAlarm list={[{ ...s, session_id: "fab2" }]} />);
+    expect(screen.queryByTestId("fable-alarm")).toBeNull();
+    expect(siren).toHaveBeenCalledTimes(2);
+    localStorage.clear();
+  });
+
+  it("offers a model switch only on a running Claude Code row and hands off to the chosen model", async () => {
+    const { canSwitchModel } = await import("../components/ConversationTimers");
+    expect(canSwitchModel(t({}))).toBe(true);
+    expect(canSwitchModel(t({ provider: "openai", tool: "Codex" }))).toBe(false);
+    expect(canSwitchModel(t({ state: "ended" }))).toBe(false);
+    const { api } = await import("../api");
+    vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 8, session_id: "abc" })], enabled: true, popup: true, idle_min: 15 });
+    vi.spyOn(biz, "overview").mockResolvedValue({ clients: [], projects: [], progress: {}, contracts: [], balances: {}, unmapped_folders: [] });
+    const ho = vi.spyOn(api, "sessionHandoff").mockResolvedValue({ path: "x", prompt: "p", cwd: "c", title: null, requests: 1, files: 0, target: "opus", launched: true, launch_error: null } as never);
+    render(<ConversationTimers compact fableIds={["abc"]} />);
+    const row = await screen.findByTestId("conv-timer");
+    expect(row.className).toContain("ct-fable");
+    fireEvent.change(row.querySelector('select[aria-label="החלף מודל"]')!, { target: { value: "opus" } });
+    fireEvent.click(screen.getByText("החלף מודל"));
+    await waitFor(() => expect(ho).toHaveBeenCalledWith("abc", true, "opus"));
+    expect(await screen.findByText(/Claude Code על Opus/)).toBeTruthy();
   });
 });
