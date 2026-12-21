@@ -68,6 +68,9 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [renaming, setRenaming] = useState<ActivityGroup | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // Result of a double-click / right-click "open conversation", shown big so it isn't missed.
+  const [jumpMsg, setJumpMsg] = useState<string | null>(null);
+  useEffect(() => { if (!jumpMsg) return; const t = window.setTimeout(() => setJumpMsg(null), 8000); return () => window.clearTimeout(t); }, [jumpMsg]);
   const [ctl, setCtl] = useState<Record<string, string>>({});
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
   const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
@@ -135,8 +138,8 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const menu = useConvMenu();
   const jump = (x: RequestRow) => {
     click.cancel();
-    if (!x.session_id || !x.provider) { setMsg("לשורה הזו אין מזהה שיחה, ולכן אין לאן לקפוץ"); return; }
-    biz.openConversation(x.provider, x.session_id, x.channel).then(() => setMsg("השיחה נפתחת…")).catch((e) => setMsg(String(e)));
+    if (!x.provider) { setJumpMsg("ספק השיחה לא ידוע, ולכן אין לאן לקפוץ"); return; }
+    biz.openConversation(x.provider, x.session_id, x.channel).then((exact) => setJumpMsg(biz.openedText(exact))).catch((e) => setJumpMsg(String(e)));
   };
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const actionCol = activeRuns.length > 0 || shown.some(({ g, r }) => controllable(r ?? headRow(g)));
@@ -165,6 +168,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         </div>
       )}
       {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
+      {jumpMsg && <div className="banner demo" role="alert" data-testid="jump-msg">{jumpMsg}</div>}
       {(!provider || provider === "anthropic") && <FableWatch compact />}
       <div className="kpis">
         <Kpi label={t("kpi_cost")} value={ready ? money(cost) : "…"} note={!ready ? "טוען…" : `${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
@@ -222,6 +226,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                   const onRow = () => (many ? toggle(g.key) : setSelected(r));
                   return (
                     <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={() => click.later(onRow)} tabIndex={0}
+                      onMouseDown={(e) => { if (e.detail > 1) e.preventDefault(); }} onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest("button")) jump(r); }} onContextMenu={menu.onContextMenu(() => jump(r))}
                       title={many ? (expanded ? "לחץ לסגירת הפירוט" : sum.requests > g.rows.length ? `לחץ לפירוט ${g.rows.length} הבקשות האחרונות` : `לחץ לפירוט ${g.rows.length} הבקשות`) : !child && sum.requests > 1 ? "לחץ לפרטי הבקשה האחרונה" : "לחץ לפרטים"}
                       aria-expanded={many ? expanded : undefined} onKeyDown={(e) => e.key === "Enter" && onRow()}>
                       <td className="muted" title={!child && sum.requests > 1 ? `${stamp(sum.start)} – ${stamp(g.rows[0].first_seen_at)}` : undefined}>{stamp(r.first_seen_at)}</td>
@@ -233,8 +238,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                             {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
-                              <div className="conv-name" dir="auto" data-testid="conv-name" title={`${name ?? (r.session_id ? fallbackTitle(r, sum.start) : "")}\nלחיצה כפולה או קליק ימני: פתח את השיחה המקורית`.trim()}
-                                onDoubleClick={(e) => { e.stopPropagation(); jump(r); }} onContextMenu={menu.onContextMenu(() => jump(r))}>
+                              <div className="conv-name" dir="auto" data-testid="conv-name" title={name ?? (r.session_id ? fallbackTitle(r, sum.start) : undefined)}>
                                 {held && <span className="badge nodot count narrow-only">{held}</span>}
                                 <bdi>{name ?? (r.session_id ? fallbackTitle(r, sum.start) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}

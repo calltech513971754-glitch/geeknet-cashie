@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { biz } from "../bizApi";
 import { money, modelLabel, tokens } from "../format";
 import type { RequestRow } from "../types";
 
@@ -49,6 +50,20 @@ describe("app shell (browser preview backend)", () => {
       expect(screen.getAllByTitle("לחץ לפרטים")).toHaveLength(3);
     } finally { h.mockRestore(); globalThis.ResizeObserver = real; }
   });
+  it("double-click anywhere on an activity row opens the conversation, without folding it, and a refusal is shown big", async () => {
+    const open = vi.spyOn(biz, "openConversation").mockRejectedValue("שיחה באפליקציית Claude לשולחן העבודה: אין קישור");
+    render(<App />);
+    const group = await screen.findByTitle("לחץ לפירוט 3 הבקשות");
+    fireEvent.click(group.querySelector("td")!);
+    fireEvent.click(group.querySelector("td")!);
+    fireEvent.doubleClick(group.querySelector("td")!);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect((await screen.findByTestId("jump-msg")).textContent).toContain("אין קישור");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(group.getAttribute("aria-expanded")).toBe("false");
+    open.mockRestore();
+  });
+
   it("rows of one session fold into one line that opens to its requests, and can be renamed", async () => {
     render(<App />);
     const group = await screen.findByTitle("לחץ לפירוט 3 הבקשות");

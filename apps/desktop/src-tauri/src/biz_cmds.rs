@@ -148,13 +148,15 @@ pub fn open_conv_timer_link(state: State<AppState>, id: i64) -> CmdResult<()> {
     }
 }
 
-/// Double-click on a conversation name anywhere in the app: jump to that conversation's window.
-/// The page sends only the provider and session id; the link is built and checked here.
+/// Double-click / right-click on a conversation anywhere in the app: jump to that conversation's
+/// window. The page sends only the provider and session id; the link is built and checked here.
+/// Returns `true` when the conversation itself was opened, `false` when only the provider's app or
+/// site could be opened (no official link to that conversation).
 #[tauri::command]
-pub fn open_conversation(state: State<AppState>, provider: String, session_id: String, channel: Option<String>) -> CmdResult<()> {
-    let link = state.store(|s| s.conversation_open_link(&provider, &session_id, channel.as_deref()))?;
+pub fn open_conversation(state: State<AppState>, provider: String, session_id: Option<String>, channel: Option<String>) -> CmdResult<bool> {
+    let link = state.store(|s| s.conversation_open_link(&provider, session_id.as_deref(), channel.as_deref()))?;
     match link {
-        Ok(l) => shell_open(&l),
+        Ok((l, exact)) => shell_open(&l).map(|_| exact),
         Err(why) => Err(why.into()),
     }
 }
