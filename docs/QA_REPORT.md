@@ -336,3 +336,5 @@ Fixes on this branch (unit-tested; PC test pending):
 - Hand-off finds the session file in any folder.
 - `grok_bot.rs`: Grok Bot weekly % → Grok card row "שבועי · Grok Bot".
 - Tests: cargo test --workspace --release, clippy -D warnings, tsc, vitest 71/71: passed.
+
+### PR 49 on the client's PC (test build test-e866a4f, 2026-12-21 08:42–09:00 UTC)

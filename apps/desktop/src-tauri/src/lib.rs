@@ -1489,7 +1489,16 @@ pub fn run() {
                 geeknet_collector::DEFAULT_PORT,
                 machine_name(),
                 Some(Box::new(move || {
-                    let _ = h2.emit("data-changed", ());
+                    // at most one refresh a second: a first full read of old session files ingests
+                    // tens of thousands of lines, and one event each flooded the screens (seen on the
+                    // client's PC, 2026-12-21). The screens also reload every 30 s.
+                    use std::sync::atomic::{AtomicI64, Ordering};
+                    static LAST: AtomicI64 = AtomicI64::new(0);
+                    let now = chrono::Utc::now().timestamp_millis();
+                    if now - LAST.load(Ordering::Relaxed) >= 1000 {
+                        LAST.store(now, Ordering::Relaxed);
+                        let _ = h2.emit("data-changed", ());
+                    }
                 })),
             ));
             {
