@@ -8,6 +8,8 @@ import { biz } from "../bizApi";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
 import { PlanUsage } from "../components/PlanUsage";
 import { SplitPane } from "../components/SplitPane";
+import { useSingleClick } from "../clickDelay";
+import { useConvMenu } from "../components/ConvMenu";
 import { RequestDetails } from "./RequestDetails";
 import { FableWatch } from "../components/FableWatch";
 import { CTL_LABEL, controllable } from "../components/SessionControl";
@@ -128,6 +130,14 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const pages = Math.max(1, Math.ceil(lines.length / perPage));
   const at = Math.min(page, pages - 1);
   const shown = lines.slice(at * perPage, (at + 1) * perPage);
+  // Double-click on a conversation name jumps to its window; the link is built in Rust.
+  const click = useSingleClick();
+  const menu = useConvMenu();
+  const jump = (x: RequestRow) => {
+    click.cancel();
+    if (!x.session_id || !x.provider) { setMsg("לשורה הזו אין מזהה שיחה, ולכן אין לאן לקפוץ"); return; }
+    biz.openConversation(x.provider, x.session_id, x.channel).then(() => setMsg("השיחה נפתחת…")).catch((e) => setMsg(String(e)));
+  };
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const actionCol = activeRuns.length > 0 || shown.some(({ g, r }) => controllable(r ?? headRow(g)));
 
@@ -211,7 +221,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                   const counted = sum.full ? `${sum.requests.toLocaleString("en-US")} בקשות` : `${sum.requests} הבקשות האחרונות`;
                   const onRow = () => (many ? toggle(g.key) : setSelected(r));
                   return (
-                    <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={onRow} tabIndex={0}
+                    <tr key={child ? `${g.key}/${r.id}` : g.key} className={child ? "sub-row" : many ? "group-row" : undefined} onClick={() => click.later(onRow)} tabIndex={0}
                       title={many ? (expanded ? "לחץ לסגירת הפירוט" : sum.requests > g.rows.length ? `לחץ לפירוט ${g.rows.length} הבקשות האחרונות` : `לחץ לפירוט ${g.rows.length} הבקשות`) : !child && sum.requests > 1 ? "לחץ לפרטי הבקשה האחרונה" : "לחץ לפרטים"}
                       aria-expanded={many ? expanded : undefined} onKeyDown={(e) => e.key === "Enter" && onRow()}>
                       <td className="muted" title={!child && sum.requests > 1 ? `${stamp(sum.start)} – ${stamp(g.rows[0].first_seen_at)}` : undefined}>{stamp(r.first_seen_at)}</td>
@@ -223,7 +233,8 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                             {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
-                              <div className="conv-name" dir="auto" title={name ?? (r.session_id ? fallbackTitle(r, sum.start) : undefined)}>
+                              <div className="conv-name" dir="auto" data-testid="conv-name" title={`${name ?? (r.session_id ? fallbackTitle(r, sum.start) : "")}\nלחיצה כפולה או קליק ימני: פתח את השיחה המקורית`.trim()}
+                                onDoubleClick={(e) => { e.stopPropagation(); jump(r); }} onContextMenu={menu.onContextMenu(() => jump(r))}>
                                 {held && <span className="badge nodot count narrow-only">{held}</span>}
                                 <bdi>{name ?? (r.session_id ? fallbackTitle(r, sum.start) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}
@@ -291,6 +302,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       </div>
 
       {selected && <RequestDetails r={selected} onClose={() => setSelected(null)} onChange={loadCtl} />}
+      {menu.node}
       {renaming && <RenameDialog g={renaming} groups={groups} startOf={(g) => totalsOf(g).start} onClose={() => setRenaming(null)} onSaved={(m) => { setRenaming(null); setMsg(m); load().catch((e) => setMsg(String(e))); }} />}
     </div>
   );
