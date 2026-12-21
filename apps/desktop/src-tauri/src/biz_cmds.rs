@@ -151,25 +151,29 @@ pub fn open_conv_timer_link(state: State<AppState>, id: i64) -> CmdResult<()> {
 /// Double-click / right-click on a conversation anywhere in the app: jump to that conversation's
 /// window. The page sends only the provider and session id; the link is built and checked here.
 /// Returns `true` when the conversation itself was opened, `false` when only the provider's app or
-/// site could be opened (no official link to that conversation).
+/// site could be opened (no official link to that conversation), or a sentence saying why the
+/// conversation itself could not be opened (the app or site was opened instead).
 #[tauri::command]
-pub async fn open_conversation(state: State<'_, AppState>, provider: String, session_id: Option<String>, channel: Option<String>) -> CmdResult<bool> {
+pub async fn open_conversation(state: State<'_, AppState>, provider: String, session_id: Option<String>, channel: Option<String>) -> CmdResult<Value> {
     let link = state.store(|s| s.conversation_open_link(&provider, session_id.as_deref(), channel.as_deref()))?;
     match link {
         Ok((l, exact)) => {
             // Claude Code session inside the Claude desktop app: there is no link to it, but
             // Claude Code documents `claude --desktop --resume <id>`. Try that first; only when
-            // it does not confirm, open the app's "new session" view as before.
+            // it does not confirm, open the app's "new session" view as before and say why.
+            let mut note = None;
             if !exact && l == "claude://code/new" {
                 if let Some(sid) = session_id.filter(|s| resume_id_ok(s)) {
                     let configured = state.store(|s| s.get_setting(crate::claude_usage::SETTING_EXE))?;
-                    let opened = tauri::async_runtime::spawn_blocking(move || resume_in_claude_desktop(&sid, configured.as_deref())).await.unwrap_or(false);
-                    if opened {
-                        return Ok(true);
+                    match tauri::async_runtime::spawn_blocking(move || resume_in_claude_desktop(&sid, configured.as_deref())).await {
+                        Ok(Ok(())) => return Ok(Value::Bool(true)),
+                        Ok(Err(why)) => note = Some(why),
+                        Err(_) => {}
                     }
                 }
             }
-            shell_open(&l).map(|_| exact)
+            shell_open(&l)?;
+            Ok(note.map(Value::String).unwrap_or(Value::Bool(exact)))
         }
         Err(why) => Err(why.into()),
     }
@@ -185,21 +189,86 @@ fn resume_confirmed(stdout: &str) -> bool {
     stdout.contains("Opening session")
 }
 
+/// First Claude Code release that documents `claude --desktop --resume`.
+const RESUME_MIN: (u32, u32, u32) = (2, 1, 285);
+
+/// "2.1.290 (Claude Code)" → (2, 1, 290).
+fn parse_version(out: &str) -> Option<(u32, u32, u32)> {
+    let tok = out.split_whitespace().find(|t| t.chars().next().is_some_and(|c| c.is_ascii_digit()))?;
+    let mut it = tok.split('.').map(|p| p.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse::<u32>().ok());
+    Some((it.next()??, it.next()??, it.next()??))
+}
+
+/// Why the same conversation was not opened, for the user.
+fn resume_failure_text(version: Option<(u32, u32, u32)>) -> String {
+    const TAIL: &str = "נפתח מסך שיחה חדשה ב-Claude; בחר שם את השיחה ברשימה.";
+    match version {
+        Some(v) if v < RESUME_MIN => format!("Claude Code במחשב הזה בגרסה {}.{}.{}, ופתיחת אותה שיחה דורשת 2.1.285 ומעלה (עדכן את Claude). {TAIL}", v.0, v.1, v.2),
+        Some(v) => format!("Claude Code ({}.{}.{}) לא אישר את פתיחת השיחה, ייתכן שהיא עדיין פעילה באפליקציה. {TAIL}", v.0, v.1, v.2),
+        None => format!("Claude Code לא אישר את פתיחת השיחה. {TAIL}"),
+    }
+}
+
 /// Run the documented `claude --desktop --resume <session id>` from the session's own folder.
-/// `true` only when Claude Code prints its confirmation line.
-fn resume_in_claude_desktop(sid: &str, configured: Option<&str>) -> bool {
+/// `Ok` only when Claude Code prints its confirmation line; otherwise the reason for the user.
+fn resume_in_claude_desktop(sid: &str, configured: Option<&str>) -> Result<(), String> {
     use geeknet_collector::claude_transcripts;
-    let Some(exe) = crate::claude_usage::find_claude(configured) else { return false };
+    use std::time::Duration;
+    let exe = crate::claude_usage::find_claude(configured).ok_or_else(|| "Claude Code לא נמצא במחשב הזה, אז נפתח מסך שיחה חדשה ב-Claude; בחר שם את השיחה ברשימה.".to_string())?;
     let cwd = claude_transcripts::find_session_file_anywhere(sid)
         .and_then(|f| claude_transcripts::build_handoff(&f).ok())
         .and_then(|h| h.cwd)
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_dir())
         .unwrap_or_else(std::env::temp_dir);
-    match crate::claude_usage::run_capture(&exe, &["--desktop", "--resume", sid], &cwd, std::time::Duration::from_secs(20)) {
-        Ok(out) => resume_confirmed(&out),
-        Err(_) => false,
+    let said = run_both(&exe, &["--desktop", "--resume", sid], &cwd, Duration::from_secs(20));
+    if resume_confirmed(&said) {
+        return Ok(());
     }
+    let version = crate::claude_usage::run_capture(&exe, &["--version"], &cwd, Duration::from_secs(10)).ok().and_then(|o| parse_version(&o));
+    let mut why = resume_failure_text(version);
+    // Claude Code's own answer helps the user (and us) see what is missing. One line, redacted.
+    if let Some(line) = said.lines().map(str::trim).find(|l| !l.is_empty()) {
+        let line: String = geeknet_core::redact::redact(line).chars().take(160).collect();
+        why.push_str(&format!(" (תשובת Claude Code: {line})"));
+    }
+    Err(why)
+}
+
+/// Run a program directly (no shell, no window) and return what it printed on stdout and stderr.
+/// Killed after `timeout`; an error to start it gives an empty answer.
+fn run_both(exe: &std::path::Path, args: &[&str], cwd: &std::path::Path, timeout: std::time::Duration) -> String {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    let mut c = Command::new(exe);
+    c.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let Ok(mut child) = c.spawn() else { return String::new() };
+    let read = |r: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut b = Vec::new();
+            if let Some(r) = r {
+                let _ = r.take(64 * 1024).read_to_end(&mut b);
+            }
+            String::from_utf8_lossy(&b).into_owned()
+        })
+    };
+    let out = read(child.stdout.take().map(|r| Box::new(r) as Box<dyn Read + Send>));
+    let errs = read(child.stderr.take().map(|r| Box::new(r) as Box<dyn Read + Send>));
+    let start = std::time::Instant::now();
+    while matches!(child.try_wait(), Ok(None)) {
+        if start.elapsed() > timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    format!("{}\n{}", out.join().unwrap_or_default(), errs.join().unwrap_or_default())
 }
 
 fn shell_open(url: &str) -> CmdResult<()> {
@@ -745,7 +814,7 @@ pub fn spawn_background(app: AppHandle) {
 
 #[cfg(test)]
 mod open_conversation_tests {
-    use super::{resume_confirmed, resume_id_ok};
+    use super::{parse_version, resume_confirmed, resume_failure_text, resume_id_ok};
 
     #[test]
     fn resume_takes_only_plain_session_ids() {
@@ -761,5 +830,21 @@ mod open_conversation_tests {
         assert!(resume_confirmed("Opening session 0f3a9c1e in Claude Desktop\n"));
         assert!(!resume_confirmed(""));
         assert!(!resume_confirmed("error: unknown option '--desktop'"));
+    }
+
+    #[test]
+    fn old_claude_code_is_named_in_the_reason() {
+        assert_eq!(parse_version("2.1.119 (Claude Code)\n"), Some((2, 1, 119)));
+        assert_eq!(parse_version("nothing"), None);
+        assert!(resume_failure_text(Some((2, 1, 119))).contains("2.1.119"));
+        assert!(resume_failure_text(Some((2, 1, 119))).contains("2.1.285"));
+        assert!(!resume_failure_text(Some((2, 1, 300))).contains("2.1.285"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_both_reads_stdout_and_stderr() {
+        let said = super::run_both(std::path::Path::new("/bin/sh"), &["-c", "echo one; echo two 1>&2"], &std::env::temp_dir(), std::time::Duration::from_secs(5));
+        assert!(said.contains("one") && said.contains("two"));
     }
 }
