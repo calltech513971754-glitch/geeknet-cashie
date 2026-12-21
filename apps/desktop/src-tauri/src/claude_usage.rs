@@ -164,7 +164,8 @@ pub fn parse_auth_status(stdout: &str) -> Option<(bool, Option<String>)> {
     Some((logged, email))
 }
 
-#[cfg(test)]
+// only the Unix end-to-end test calls it
+#[cfg(all(test, unix))]
 pub fn check(configured_exe: Option<&str>, cwd: &Path) -> Outcome {
     check_in(configured_exe, cwd, None)
 }
