@@ -1011,7 +1011,15 @@ impl Store {
         let dup: Option<i64> = tx
             .query_row("SELECT id FROM observations WHERE source=?1 AND source_event_id=?2", params![obs.source, obs.source_event_id], |r| r.get(0))
             .optional()?;
-        if dup.is_some() {
+        if let Some(obs_id) = dup {
+            // a replay may now know the account (a reader learned to read it): fill it in, nothing else
+            if let Some(acc) = &obs.account_id {
+                tx.execute(
+                    "UPDATE requests SET account_id=?1 WHERE account_id IS NULL AND id=(SELECT request_id FROM observations WHERE id=?2)",
+                    params![acc, obs_id],
+                )?;
+                tx.commit()?;
+            }
             return Ok(IngestOutcome::Duplicate);
         }
 
@@ -1058,7 +1066,7 @@ impl Store {
                    model_reported=?10, model_displayed=COALESCE(model_displayed,?11), status=COALESCE(?12,status), latency_ms=COALESCE(latency_ms,?13),
                    input_total=?14, cache_read=?15, cache_write=?16, output_total=?17, reasoning=?18,
                    cost_amount=?19, cost_currency=?20, cost_state=?21, cost_source=?22, destination_host=COALESCE(destination_host,?23),
-                   last_seen_at=?24, observation_count=observation_count+1, ended_at=COALESCE(?25,ended_at)
+                   last_seen_at=MAX(last_seen_at,?24), observation_count=observation_count+1, ended_at=COALESCE(?25,ended_at)
                  WHERE id=?1",
                 params![
                     id,
@@ -1084,7 +1092,8 @@ impl Store {
                     state,
                     src,
                     obs.destination_host,
-                    ts,
+                    // when it happened (a late re-read of an old event must not look like live activity)
+                    obs.event_time.clone().filter(|t| t.as_str() <= ts.as_str()).unwrap_or_else(|| ts.clone()),
                     obs.ended_at
                 ],
             )?;

@@ -7,8 +7,15 @@
 //! `cwd` are looked at; prompts, answers and tool output are never parsed or kept. This names
 //! sessions that ran before the app's hooks were installed, and ones whose hooks never fired.
 //! Checked against real files on the owner's PC (Claude Code 2.1.345, 2026-12-14).
+//!
+//! Token counts: each assistant line also carries the API's own `message.usage`, `message.model`
+//! and `requestId`. Only those fields are read (never the content), so sessions whose hooks and
+//! telemetry never reach the app (VS Code on the client's PC, 2026-12-21: 289 sessions, 0 with
+//! tokens) are counted too. The request id is the same one telemetry reports, so a request seen
+//! both ways is one row (merged by provider request id, larger value kept), never counted twice.
 
 use crate::WriterMsg;
+use geeknet_core::model::Observation;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -33,6 +40,8 @@ pub struct FileState {
     seen_sent: Option<String>,
     /// What was last sent to the writer, so an unchanged file sends nothing.
     sent: Option<(Option<String>, Option<String>)>,
+    /// Token observations read since the last [`take_usage`] call.
+    usage: Vec<Observation>,
 }
 
 impl FileState {
@@ -94,10 +103,16 @@ pub fn read_new(path: &Path, st: &mut FileState) -> std::io::Result<()> {
         if !st.has_prompt && has(b"\"type\":\"user\"") {
             st.has_prompt = true;
         }
-        if !title_line && !want_cwd && !want_time && !want_entry {
+        let usage_line = has(b"\"type\":\"assistant\"") && has(b"\"usage\"") && has(b"\"requestId\"");
+        if !title_line && !want_cwd && !want_time && !want_entry && !usage_line {
             continue;
         }
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(&line) else { continue };
+        if usage_line {
+            if let Some(o) = usage_observation(path, &v, st) {
+                st.usage.push(o);
+            }
+        }
         match v.get("type").and_then(|t| t.as_str()) {
             Some("ai-title") => {
                 if let Some(t) = v.get("aiTitle").and_then(|t| t.as_str()).and_then(clean_title) {
@@ -124,6 +139,54 @@ pub fn read_new(path: &Path, st: &mut FileState) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// One assistant line → a token observation (API usage fields only), or `None` when the line has no
+/// request id or usage. Each line is its own event (a streamed answer is written as several lines
+/// with the same request id); they merge into one request, keeping the largest counts.
+fn usage_observation(path: &Path, v: &serde_json::Value, st: &FileState) -> Option<Observation> {
+    let ok = |s: &str, max: usize| (1..=max).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    let rid = v.get("requestId").and_then(|r| r.as_str()).filter(|r| ok(r, 200))?;
+    let msg = v.get("message")?;
+    let usage = msg.get("usage").filter(|u| u.is_object())?;
+    let norm = geeknet_core::usage::from_anthropic(usage);
+    if norm.input_total.is_none() && norm.output_total.is_none() {
+        return None;
+    }
+    let sid = session_id_of(path)?;
+    let line_id = v.get("uuid").and_then(|u| u.as_str()).filter(|u| ok(u, 100)).unwrap_or("x");
+    let at = v.get("timestamp").and_then(|t| t.as_str()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&chrono::Utc).to_rfc3339());
+    let entry = v.get("entrypoint").and_then(|e| e.as_str()).or(st.entrypoint.as_deref());
+    let model = msg.get("model").and_then(|m| m.as_str()).filter(|m| ok(m, 100) && *m != "<synthetic>").map(str::to_string);
+    let mut raw = serde_json::Map::new();
+    for k in ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"] {
+        if let Some(x) = usage.get(k) {
+            raw.insert(k.into(), x.clone());
+        }
+    }
+    Some(Observation {
+        source: SOURCE.into(),
+        source_event_id: format!("{rid}:{line_id}"),
+        provider: Some("anthropic".into()),
+        provider_request_id: Some(rid.to_string()),
+        channel: Some(channel_of(entry).into()),
+        project: st.cwd.as_deref().and_then(crate::project_from_cwd),
+        session_id: Some(sid),
+        agent: Some("Claude Code".into()),
+        model_reported: model,
+        status: Some("ok".into()),
+        usage: norm,
+        raw_usage: Some(serde_json::Value::Object(raw).to_string()),
+        ended_at: at.clone(),
+        event_time: at,
+        is_final: true,
+        ..Default::default()
+    })
+}
+
+/// Token observations read since the last call.
+pub fn take_usage(st: &mut FileState) -> Vec<WriterMsg> {
+    std::mem::take(&mut st.usage).into_iter().map(|o| WriterMsg::Observation(Box::new(o))).collect()
 }
 
 /// Session files changed within `max_age` (one folder per project).
@@ -211,6 +274,11 @@ pub fn spawn_scanner(tx: SyncSender<WriterMsg>) {
                             return;
                         }
                     }
+                    for m in take_usage(st) {
+                        if tx.send(m).is_err() {
+                            return;
+                        }
+                    }
                 }
             }
             std::thread::sleep(Duration::from_secs(60));
@@ -289,6 +357,54 @@ mod tests {
         assert!(pending_session(&p, &mut st).is_none(), "unchanged file sends nothing");
         assert_eq!(channel_of(Some("cli")), "cli");
         assert_eq!(channel_of(None), "cli");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tokens_from_assistant_lines_only_usage_and_one_request_per_id() {
+        let dir = std::env::temp_dir().join(format!("geeknet-tr-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("D--Ori-Workspace")).unwrap();
+        let p = dir.join("D--Ori-Workspace").join("7676fdbc-f936-4deb-b28b-493aee39ea74.jsonl");
+        let a = |uuid: &str, out: u64| {
+            serde_json::json!({"type":"assistant","entrypoint":"claude-vscode","cwd":"D:\\Ori-Workspace","uuid":uuid,"timestamp":"2026-12-20T11:41:05.000Z",
+                "requestId":"req_011CabcDEF","message":{"id":"msg_01X","model":"claude-sonnet-5-5","role":"assistant",
+                "content":[{"type":"text","text":"SECRET ANSWER"}],
+                "usage":{"input_tokens":3,"cache_creation_input_tokens":1000,"cache_read_input_tokens":20000,"output_tokens":out}}})
+            .to_string()
+        };
+        let lines = [
+            r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\Ori-Workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#.to_string(),
+            a("u-1", 5),
+            a("u-2", 420),
+            r#"{"type":"assistant","requestId":"req_x","message":{"model":"<synthetic>","usage":"none"}}"#.to_string(),
+        ];
+        std::fs::write(&p, lines.join("\n") + "\n").unwrap();
+        let mut st = FileState::default();
+        read_new(&p, &mut st).unwrap();
+        let msgs = take_usage(&mut st);
+        assert_eq!(msgs.len(), 2);
+        let WriterMsg::Observation(o) = &msgs[1] else { panic!() };
+        assert_eq!(o.provider_request_id.as_deref(), Some("req_011CabcDEF"));
+        assert_eq!(o.source_event_id, "req_011CabcDEF:u-2");
+        assert_eq!(o.channel.as_deref(), Some("vscode"));
+        assert_eq!(o.session_id.as_deref(), Some("7676fdbc-f936-4deb-b28b-493aee39ea74"));
+        assert_eq!(o.model_reported.as_deref(), Some("claude-sonnet-5-5"));
+        assert_eq!(o.usage.input_total, Some(21003));
+        assert_eq!(o.usage.cache_read, Some(20000));
+        assert_eq!(o.usage.output_total, Some(420));
+        assert!(!format!("{o:?}").contains("SECRET"), "content is never kept");
+        assert!(take_usage(&mut st).is_empty(), "taken once");
+        // merged into one request in the store, largest output kept
+        let mut store = geeknet_core::store::Store::open_in_memory().unwrap();
+        for m in msgs {
+            let WriterMsg::Observation(o) = m else { panic!() };
+            store.ingest(&o).unwrap();
+            store.ingest(&o).unwrap(); // replay after a restart changes nothing
+        }
+        let rows = store.list_requests(&geeknet_core::store::Filter::default()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].usage.output_total, Some(420));
+        assert!(rows[0].last_seen_at.starts_with("2026-12-20T11:41"), "an old line is not live activity: {}", rows[0].last_seen_at);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
