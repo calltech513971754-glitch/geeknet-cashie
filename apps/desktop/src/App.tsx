@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
 import { ProviderGlyph } from "./components/common";
 import { LoopGuard } from "./components/LoopGuard";
+import { FablePopupOpener } from "./components/FableAlarm";
 import { ResetAlerts } from "./components/ResetAlerts";
 import { AutoUpdater } from "./components/AutoUpdater";
 import { dirOf, LangCtx, providerTab, tFor, type Key, type Lang } from "./i18n";
@@ -125,6 +126,7 @@ export default function App() {
 
         <LoopGuard />
         <ResetAlerts />
+        <FablePopupOpener />
         <footer className="footer">
           <nav className="bottombar" aria-label="ניווט מהיר">
             <button onClick={() => setPage("reports")}><BarChart3 size={20} />{T("bottom_reports")}</button>
