@@ -8,7 +8,7 @@ import type { AppInfo } from "../types";
 export const autoUpdateOn = () => localStorage.getItem("autoUpdate") !== "off";
 export const setAutoUpdate = (on: boolean) => localStorage.setItem("autoUpdate", on ? "on" : "off");
 
-export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 1800_000 }: { info: AppInfo | null; firstDelayMs?: number; everyMs?: number }) {
+export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 1800_000, onPending }: { info: AppInfo | null; firstDelayMs?: number; everyMs?: number; onPending?: (version: string | null) => void }) {
   const [msg, setMsg] = useState<string | null>(null);
   const [phase, setPhase] = useState<"idle" | "checking" | "installing">("idle");
   const [lastCheck, setLastCheck] = useState<{ at: number; ok: boolean; next: number } | null>(null);
@@ -17,12 +17,19 @@ export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 1800_000 }:
     if (!configured) return;
     let busy = false;
     const run = async () => {
-      if (busy || !autoUpdateOn()) return;
+      if (busy) return;
       busy = true;
+      // automatic install off: still look, so the version badge can show that an update waits
+      if (!autoUpdateOn()) {
+        try { const r = await api.checkUpdate(); onPending?.(r.configured && r.available ? r.version ?? "" : null); } catch { /* next round */ }
+        busy = false;
+        return;
+      }
       setPhase("checking");
       let ok = true;
       try {
         const r = await api.checkUpdate();
+        onPending?.(r.configured && r.available ? r.version ?? "" : null);
         if (r.configured && r.available) {
           setPhase("installing");
           setMsg(`מתקין עדכון לגרסה ${r.version ?? ""}… הנתונים והחשבונות נשמרים`);
@@ -41,7 +48,7 @@ export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 1800_000 }:
     const first = window.setTimeout(run, firstDelayMs);
     const iv = window.setInterval(run, everyMs);
     return () => { window.clearTimeout(first); window.clearInterval(iv); };
-  }, [configured, firstDelayMs, everyMs]);
+  }, [configured, firstDelayMs, everyMs]); // eslint-disable-line react-hooks/exhaustive-deps
   const hm = (t: number) => new Date(t).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
   return (
     <>

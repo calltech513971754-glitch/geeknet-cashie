@@ -96,7 +96,7 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
       if (t && args.action === "anonymous") { Object.assign(t, { end_reason: "anonymous", project_id: null, project_name: null, client_id: null, client_name: null }); if (t.state === "ended") t.state = "dismissed"; }
       return ok();
     }
-    case "set_conv_timer_settings": case "open_timers_window": case "hide_timers_window": case "open_conv_timer_link": return ok();
+    case "set_conv_timer_settings": case "set_fable_alarm": case "open_timers_window": case "hide_timers_window": case "open_conv_timer_link": return ok();
     case "open_conversation": return ok(true);
     case "bank_ledger": return ok({ ledger: [{ id: 1, kind: "purchase", minutes: 600, time_entry_id: null, at: iso(20000), actor: "owner", note: "רכישה (הדגמה)" }], balance: overview.balances[1] });
     case "project_timeline": return ok({ days: [{ day: day(3), events: [{ code: "W-0002", title: "טופס", event: "status", from: "ready", to: "in_progress", actor: "owner", note: null }], notes: [{ kind: "note", text: "הלקוח אישר עיצוב (הדגמה)", actor: "owner" }], usage: point(3) }, { day: day(1), usage: point(1) }], progress: overview.progress[1] });
