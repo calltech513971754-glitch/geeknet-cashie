@@ -138,8 +138,8 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const menu = useConvMenu();
   const jump = (x: RequestRow) => {
     click.cancel();
-    if (!x.session_id || !x.provider) { setJumpMsg("לשורה הזו אין מזהה שיחה, ולכן אין לאן לקפוץ"); return; }
-    biz.openConversation(x.provider, x.session_id, x.channel).then(() => setJumpMsg("השיחה נפתחת…")).catch((e) => setJumpMsg(String(e)));
+    if (!x.provider) { setJumpMsg("ספק השיחה לא ידוע, ולכן אין לאן לקפוץ"); return; }
+    biz.openConversation(x.provider, x.session_id, x.channel).then((exact) => setJumpMsg(biz.openedText(exact))).catch((e) => setJumpMsg(String(e)));
   };
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const actionCol = activeRuns.length > 0 || shown.some(({ g, r }) => controllable(r ?? headRow(g)));
