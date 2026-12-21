@@ -110,6 +110,7 @@ export function quotaGroup(id: string): string {
   const l = id.toLowerCase();
   if (l.startsWith("gemini")) return "Gemini";
   if (l.startsWith("3p")) return "Claude/GPT";
+  if (l === "grok-bot") return "Grok Bot";
   // drop the window part that the label already says
   const rest = id.replace(/[-_ ]?(5h|five[-_ ]?hours?|weekly|week|7d|seven[-_ ]?days?)$/i, "").replace(/^codex[-_]?/i, "");
   return rest;

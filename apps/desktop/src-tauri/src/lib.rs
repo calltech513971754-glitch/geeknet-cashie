@@ -784,7 +784,35 @@ fn claude_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
     }
     let backup = claude_settings::apply(&path, &plan).map_err(err)?;
     state.store(|s| s.audit("user", "claude_telemetry_apply", &path.to_string_lossy(), "ok", backup.as_ref().map(|b| b.to_string_lossy().into_owned()).as_deref()))?;
-    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys, "statusline_conflict": plan.statusline_conflict}))
+    // the same for Claude Code's other folders (a second account run with CLAUDE_CONFIG_DIR)
+    let others: Vec<String> = extra_claude_settings().iter().filter_map(|p| refresh_settings_file(state.inner(), p, c.port, &token, "user")).collect();
+    Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed_keys": plan.changed_keys, "statusline_conflict": plan.statusline_conflict, "other_folders": others}))
+}
+
+/// `settings.json` of every Claude Code folder other than `~/.claude` (see `claude_dirs`).
+fn extra_claude_settings() -> Vec<std::path::PathBuf> {
+    geeknet_collector::claude_dirs::config_dirs().into_iter().filter(|d| !d.is_default).map(|d| d.settings_file()).collect()
+}
+
+/// Add or refresh our own entries in one `settings.json` (backup first). Never when another telemetry
+/// destination is set there. Returns the path when it was changed.
+fn refresh_settings_file(state: &AppState, path: &std::path::Path, port: u16, token: &str, actor: &str) -> Option<String> {
+    let existing: Value = match std::fs::read_to_string(path) {
+        Ok(s) => serde_json::from_str(&s).ok()?,
+        Err(_) => return None,
+    };
+    let (script, cmd, content) = statusline_parts(path, port, token);
+    let plan = claude_settings::plan(&existing, port, token, false, Some(&cmd)).ok()?;
+    if !plan.statusline_conflict {
+        let _ = claude_settings::write_statusline_script(&script, &content);
+    }
+    if !plan.conflicts.is_empty() || plan.changed_keys.is_empty() {
+        return None;
+    }
+    let backup = claude_settings::apply(path, &plan).ok()?;
+    let detail = format!("{} · backup {}", plan.changed_keys.join(","), backup.map(|b| b.to_string_lossy().into_owned()).unwrap_or_default());
+    let _ = state.store(|s| s.audit(actor, "claude_settings_refresh", &path.to_string_lossy(), "ok", Some(&detail)));
+    Some(path.to_string_lossy().into_owned())
 }
 
 /// After an app update: when Claude Code already reports to this app (the owner opted in before),
@@ -802,17 +830,10 @@ fn refresh_claude_settings(state: &AppState) {
     if !ours {
         return;
     }
-    let (script, cmd, content) = statusline_parts(&path, c.port, &token);
-    let Ok(plan) = claude_settings::plan(&existing, c.port, &token, false, Some(&cmd)) else { return };
-    if !plan.statusline_conflict {
-        let _ = claude_settings::write_statusline_script(&script, &content);
-    }
-    if !plan.conflicts.is_empty() || plan.changed_keys.is_empty() {
-        return;
-    }
-    if let Ok(backup) = claude_settings::apply(&path, &plan) {
-        let detail = format!("{} · backup {}", plan.changed_keys.join(","), backup.map(|b| b.to_string_lossy().into_owned()).unwrap_or_default());
-        let _ = state.store(|s| s.audit("system", "claude_settings_refresh", &path.to_string_lossy(), "ok", Some(&detail)));
+    refresh_settings_file(state, &path, c.port, &token, "system");
+    // the owner opted in for Claude Code: its other folders (a second account) report here too
+    for p in extra_claude_settings() {
+        refresh_settings_file(state, &p, c.port, &token, "system");
     }
 }
 
@@ -1028,6 +1049,33 @@ fn grok_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value>
     Ok(json!({"backup": backup.map(|b| b.to_string_lossy().into_owned()), "changed": plan.changed}))
 }
 
+/// One `/usage` check (for one Claude Code folder) → state; the windows are stored under the account's e-mail.
+fn claude_usage_one(store: &Store, app: &AppHandle, exe: Option<&str>, cwd: &std::path::Path, dir: Option<&std::path::Path>) -> Result<Value, String> {
+    Ok(match claude_usage::check_in(exe, cwd, dir) {
+        claude_usage::Outcome::Report { windows, email } => {
+            let sid = geeknet_core::plan::usage_session_id(email.as_deref());
+            if let Some(e) = &email {
+                store.set_session_email(&sid, e).map_err(err)?;
+            }
+            let n = windows.len();
+            let report = geeknet_core::plan::StatusReport { session_id: sid, session_name: None, model: None, client_version: None, windows, observed_at: None };
+            if store.record_status(&report, "anthropic", claude_usage::SOURCE).map_err(err)? {
+                let _ = app.emit("data-changed", ());
+            }
+            json!({"state": "ok", "windows": n})
+        }
+        claude_usage::Outcome::LoginNeeded => json!({"state": "login_needed"}),
+        claude_usage::Outcome::NotFound => json!({"state": "not_found"}),
+        claude_usage::Outcome::NoReport => json!({"state": "no_report"}),
+        claude_usage::Outcome::Charged => {
+            store.set_setting(claude_usage::SETTING_BLOCKED, "1").map_err(err)?;
+            store.audit("system", "claude_usage_check", "/usage", "stopped: the command reached a model", None).map_err(err)?;
+            json!({"state": "charged"})
+        }
+        claude_usage::Outcome::Failed(e) => json!({"state": "error", "detail": err(e)}),
+    })
+}
+
 /// Run Claude Code's `/usage` once and store the plan windows (incl. per model). `manual` = the
 /// user asked: clears a previous "charged" stop. Returns the new state.
 fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
@@ -1044,29 +1092,23 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
         }
         let exe = store.get_setting(claude_usage::SETTING_EXE).map_err(err)?;
         let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
-        Ok(match claude_usage::check(exe.as_deref(), &cwd) {
-            claude_usage::Outcome::Report { windows, email } => {
-                let sid = geeknet_core::plan::usage_session_id(email.as_deref());
-                if let Some(e) = &email {
-                    store.set_session_email(&sid, e).map_err(err)?;
+        let mut first = claude_usage_one(&store, app, exe.as_deref(), &cwd, None)?;
+        // Claude Code's other folders (a second account run with CLAUDE_CONFIG_DIR): each its own check
+        if first["state"] != "charged" {
+            let mut others = vec![];
+            for d in geeknet_collector::claude_dirs::config_dirs().into_iter().filter(|d| !d.is_default) {
+                let r = claude_usage_one(&store, app, exe.as_deref(), &cwd, Some(&d.root))?;
+                let stop = r["state"] == "charged";
+                others.push(json!({"folder": d.root.to_string_lossy(), "state": r["state"]}));
+                if stop {
+                    break;
                 }
-                let n = windows.len();
-                let report = geeknet_core::plan::StatusReport { session_id: sid, session_name: None, model: None, client_version: None, windows, observed_at: None };
-                if store.record_status(&report, "anthropic", claude_usage::SOURCE).map_err(err)? {
-                    let _ = app.emit("data-changed", ());
-                }
-                json!({"state": "ok", "windows": n})
             }
-            claude_usage::Outcome::LoginNeeded => json!({"state": "login_needed"}),
-            claude_usage::Outcome::NotFound => json!({"state": "not_found"}),
-            claude_usage::Outcome::NoReport => json!({"state": "no_report"}),
-            claude_usage::Outcome::Charged => {
-                store.set_setting(claude_usage::SETTING_BLOCKED, "1").map_err(err)?;
-                store.audit("system", "claude_usage_check", "/usage", "stopped: the command reached a model", None).map_err(err)?;
-                json!({"state": "charged"})
+            if !others.is_empty() {
+                first["others"] = json!(others);
             }
-            claude_usage::Outcome::Failed(e) => json!({"state": "error", "detail": err(e)}),
-        })
+        }
+        Ok(first)
     })();
     let mut v = result.unwrap_or_else(|e| json!({"state": "error", "detail": e}));
     v["at"] = json!(chrono::Utc::now().to_rfc3339());
@@ -1447,7 +1489,16 @@ pub fn run() {
                 geeknet_collector::DEFAULT_PORT,
                 machine_name(),
                 Some(Box::new(move || {
-                    let _ = h2.emit("data-changed", ());
+                    // at most one refresh a second: a first full read of old session files ingests
+                    // tens of thousands of lines, and one event each flooded the screens (seen on the
+                    // client's PC, 2026-12-21). The screens also reload every 30 s.
+                    use std::sync::atomic::{AtomicI64, Ordering};
+                    static LAST: AtomicI64 = AtomicI64::new(0);
+                    let now = chrono::Utc::now().timestamp_millis();
+                    if now - LAST.load(Ordering::Relaxed) >= 1000 {
+                        LAST.store(now, Ordering::Relaxed);
+                        let _ = h2.emit("data-changed", ());
+                    }
                 })),
             ));
             {
@@ -1472,6 +1523,8 @@ pub fn run() {
                         grok_desktop::spawn_scanner(h.tx.clone(), machine_name());
                         // Grok Build's agent log (~/.grok): real token counts per model call, read-only
                         grok_daemon_log::spawn_scanner(h.tx.clone(), machine_name());
+                        // Grok Bot desktop app: its weekly usage meter, from its own local cache file
+                        geeknet_collector::grok_bot::spawn_scanner(h.tx.clone());
                         // API gateway shares the collector's writer queue
                         let gw = tauri::async_runtime::block_on(geeknet_collector::gateway::start_gateway(
                             live.clone(),

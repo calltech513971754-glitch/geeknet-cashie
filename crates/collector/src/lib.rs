@@ -7,6 +7,7 @@
 //!   (backpressure) instead of growing memory without bound.
 
 pub mod antigravity_cli;
+pub mod claude_dirs;
 pub mod claude_settings;
 pub mod claude_transcripts;
 pub mod codex_catalog;
@@ -14,6 +15,7 @@ pub mod codex_logs;
 pub mod codex_settings;
 pub mod gemini_desktop;
 pub mod gemini_settings;
+pub mod grok_bot;
 pub mod grok_daemon_log;
 pub mod grok_desktop;
 pub mod grok_settings;
@@ -602,8 +604,9 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                     stats.duplicates.fetch_add(1, Ordering::Relaxed);
                     continue;
                 }
-                // Claude Code session-file tokens carry no account. VS Code and the terminal share Claude
-                // Code's own sign-in, so they belong to the account `claude auth status` reports now.
+                // Session-file tokens carry the account of their Claude Code folder (`.claude.json`). When that
+                // file could not be read: VS Code and the terminal share Claude Code's own sign-in, so they
+                // belong to the account `claude auth status` reports now.
                 if o.source == claude_transcripts::SOURCE && o.account_id.is_none() && matches!(o.channel.as_deref(), Some("vscode" | "cli")) {
                     o.account_id = store.claude_cli_login_account().ok().flatten();
                 }
