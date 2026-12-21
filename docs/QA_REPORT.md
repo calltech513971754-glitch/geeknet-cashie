@@ -343,3 +343,11 @@ Fixes on this branch (unit-tested; PC test pending):
 - Hand-off finds the session file in any folder.
 - `grok_bot.rs`: Grok Bot weekly % → Grok card row "שבועי · Grok Bot".
 - Tests: cargo test --workspace --release, clippy -D warnings, tsc, vitest 71/71: passed.
+
+### PR 49 on the client's PC (test build test-e866a4f, 2026-12-21 08:42–09:00 UTC)
+- Installed over 0.1.53 (NSIS "don't uninstall"). First start read the oritu75 folder: 25,658 session-file lines in one minute.
+- oritu75: 10,367 VS Code requests (latest 08:46, new lines every minute after), 130 desktop requests by workspace path; info@: 50 desktop.
+- `/usage` with CLAUDE_CONFIG_DIR: oritu75 weekly 73%, Fable 22→23%, reset 23.12 06:00 local. info@ 0% / 0% (that account is not the one in use).
+- `D:\AgentSettings\.claude-toby\settings.json` got our OTEL/hooks/status line, backup `settings.json.geeknet-backup-20261221T084556Z`.
+- Home (after a restart): oritu75 card live with 73% / 23%, Fable alert for the running Fable 5.2 session, Grok card "שבועי · Grok Bot 4%, reset 24.12".
+- Bug seen once: right after that first big read every screen stayed on "טוען" for 10+ minutes; after an app restart all screens loaded normally. Not reproduced (the data is read now). Likely cause: one data-changed event per ingested line. Fix: at most one event a second (unverified on the PC).
