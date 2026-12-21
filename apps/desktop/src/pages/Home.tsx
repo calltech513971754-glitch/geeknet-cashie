@@ -128,6 +128,11 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const pages = Math.max(1, Math.ceil(lines.length / perPage));
   const at = Math.min(page, pages - 1);
   const shown = lines.slice(at * perPage, (at + 1) * perPage);
+  // Double-click on a conversation name jumps to its window; the link is built in Rust.
+  const jump = (x: RequestRow) => {
+    if (!x.session_id || !x.provider) { setMsg("לשורה הזו אין מזהה שיחה, ולכן אין לאן לקפוץ"); return; }
+    biz.openConversation(x.provider, x.session_id, x.channel).then(() => setMsg("השיחה נפתחת…")).catch((e) => setMsg(String(e)));
+  };
   const toggle = (k: string) => setOpen((o) => { const n = new Set(o); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   const actionCol = activeRuns.length > 0 || shown.some(({ g, r }) => controllable(r ?? headRow(g)));
 
@@ -223,7 +228,8 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                             {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
-                              <div className="conv-name" dir="auto" title={name ?? (r.session_id ? fallbackTitle(r, sum.start) : undefined)}>
+                              <div className="conv-name" dir="auto" data-testid="conv-name" title={`${name ?? (r.session_id ? fallbackTitle(r, sum.start) : "")}\nלחיצה כפולה: פתח את חלון השיחה`.trim()}
+                                onDoubleClick={(e) => { e.stopPropagation(); setSelected(null); jump(r); }}>
                                 {held && <span className="badge nodot count narrow-only">{held}</span>}
                                 <bdi>{name ?? (r.session_id ? fallbackTitle(r, sum.start) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}

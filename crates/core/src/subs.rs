@@ -671,6 +671,17 @@ pub fn conversation_link(provider: &str, session_id: &str, channel: Option<&str>
     }
 }
 
+/// Why a conversation has no jump link, in plain Hebrew for the user.
+pub fn no_link_reason(provider: &str, channel: Option<&str>) -> &'static str {
+    match (provider, channel) {
+        ("anthropic", Some("desktop")) => "לשיחה באפליקציית Claude לשולחן העבודה אין קישור רשמי לפתיחה",
+        ("anthropic", _) => "שיחת Claude Code בטרמינל (CLI): אין דרך רשמית לקפוץ לחלון טרמינל",
+        ("google", _) => "שיחת Gemini / Antigravity CLI: אין דרך רשמית לקפוץ אליה. רק שיחות Gemini בדפדפן נפתחות",
+        ("xai", _) => "שיחת Grok Build: אין דרך רשמית לקפוץ אליה. רק שיחות Grok בדפדפן נפתחות",
+        _ => "אין קישור רשמי לשיחה הזו",
+    }
+}
+
 /// Is this a link the app may hand to Windows to open? Provider https sites, or the two
 /// documented app links built by [`conversation_link`].
 pub fn safe_conversation_link(url: &str) -> bool {
@@ -854,6 +865,21 @@ impl Store {
             return Err(StoreError::Invalid("no such conversation".into()));
         }
         self.audit(actor, "conversation_assign", id, "ok", Some(&format!("project={project_id:?} item={work_item_id:?}")))
+    }
+
+    /// The jump link for a conversation seen anywhere in the app (activity row, Conversations
+    /// screen). The channel comes from the stored conversation when there is one; the page's hint
+    /// is used only when none is stored. `Err` carries the reason there is no link.
+    pub fn conversation_open_link(&self, provider: &str, session_id: &str, channel_hint: Option<&str>) -> Result<std::result::Result<String, &'static str>> {
+        let stored: Option<Option<String>> = self
+            .conn
+            .query_row("SELECT channel FROM conversations WHERE source_session_id=?1 LIMIT 1", [session_id], |r| r.get(0))
+            .optional()?;
+        let channel = stored.flatten().or_else(|| channel_hint.map(str::to_string));
+        Ok(match conversation_link(provider, session_id, channel.as_deref()) {
+            Some(l) if safe_conversation_link(&l) => Ok(l),
+            _ => Err(no_link_reason(provider, channel.as_deref())),
+        })
     }
 
     pub fn list_conversations(&self, q: &ConversationQuery) -> Result<(Vec<Conversation>, i64)> {
@@ -1151,6 +1177,19 @@ mod tests {
         assert!(s.set_conversation_first_message("anthropic", "sess-aaaa1111", "\n  Build the login page please\nmore").unwrap());
         let (t, src) = s.conversation_title(Some("anthropic"), "sess-aaaa1111").unwrap().unwrap();
         assert_eq!((t.as_str(), src.as_str()), ("Build the login page please", "first_message"));
+    }
+
+    #[test]
+    fn open_link_uses_stored_channel() {
+        let s = Store::open_in_memory().unwrap();
+        s.conn
+            .execute("INSERT INTO conversations(id,provider,source_session_id,tool,channel,created_at,updated_at) VALUES('c1','anthropic','7676fdbc-f936-4a1b','x','vscode','t','t')", [])
+            .unwrap();
+        assert_eq!(s.conversation_open_link("anthropic", "7676fdbc-f936-4a1b", Some("cli")).unwrap(), Ok("vscode://anthropic.claude-code/open?session=7676fdbc-f936-4a1b".into()));
+        assert!(s.conversation_open_link("anthropic", "aaaaaaaa-bbbb", Some("cli")).unwrap().is_err());
+        assert_eq!(s.conversation_open_link("openai", "aaaaaaaa-bbbb", Some("desktop")).unwrap(), Ok("https://chatgpt.com/c/aaaaaaaa-bbbb".into()));
+        assert_eq!(s.conversation_open_link("xai", "grok.com:abcdef123", None).unwrap(), Ok("https://grok.com/c/abcdef123".into()));
+        assert!(s.conversation_open_link("google", "aaaaaaaa-bbbb", None).unwrap().unwrap_err().contains("Gemini"));
     }
 
     #[test]

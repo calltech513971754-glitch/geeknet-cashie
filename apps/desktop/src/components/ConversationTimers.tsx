@@ -74,7 +74,8 @@ function Row({ t, ov, now, say, reload, refreshOv }: { t: ConvTimer; ov: BizOver
   return (
     <div className="ct-row" data-testid="conv-timer" data-state={t.state}>
       <div className="ct-head">
-        <span className="ct-title" title={cleanName(t.title) ?? t.session_id}>{cleanName(t.title) ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`}</span>
+        <span className="ct-title" title={`${cleanName(t.title) ?? t.session_id}${t.open_link ? "\nלחיצה כפולה: קפוץ לשיחה" : ""}`}
+          onDoubleClick={() => (t.open_link ? biz.openConvTimerLink(t.id).then(() => say("השיחה נפתחת…")).catch((e) => say(err(e))) : biz.openConversation(t.provider, t.session_id).catch((e) => say(err(e))))}>{cleanName(t.title) ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`}</span>
         {t.open_link && <button className="icon-btn sm ct-open" data-testid="ct-open" title="קפוץ לשיחה" aria-label="קפוץ לשיחה"
           onClick={() => biz.openConvTimerLink(t.id).then(() => say("השיחה נפתחת…")).catch((e) => say(err(e)))}><ExternalLink size={14} /></button>}
         <strong className="ct-clock ltr">{clock(liveSeconds(t, now))}</strong>
