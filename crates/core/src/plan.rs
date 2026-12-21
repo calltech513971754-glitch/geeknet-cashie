@@ -441,6 +441,24 @@ impl Store {
         Ok(())
     }
 
+    /// The Claude account Claude Code itself is signed in to on this computer: the e-mail of the
+    /// newest `/usage` check, matched to an account id that telemetry reported for that e-mail.
+    /// `None` when either is unknown (never guessed).
+    pub fn claude_cli_login_account(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT l.account_id FROM plan_session_account p
+                   JOIN account_labels l ON lower(l.email)=lower(p.email)
+                   LEFT JOIN session_meta m ON m.session_id=p.session_id
+                  WHERE p.session_id LIKE ?1
+                  ORDER BY m.last_seen_at DESC, l.last_seen_at DESC LIMIT 1",
+                [format!("{USAGE_SESSION_PREFIX}%")],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn session_known(&self, session_id: &str) -> Result<bool> {
         Ok(self.conn.query_row("SELECT 1 FROM session_meta WHERE session_id=?1", [session_id], |_| Ok(())).optional()?.is_some())
     }
@@ -947,5 +965,17 @@ mod tests {
         assert!(s.set_plan_extra("google", Some("acc"), Some(&bad_date)).is_err());
         s.set_plan_extra("google", Some("acc"), None).unwrap();
         assert!(s.get_setting(&plan_extra_key("google", Some("acc"))).unwrap().is_none());
+    }
+
+    #[test]
+    fn cli_login_account_only_from_a_matching_usage_check() {
+        let s = Store::open_in_memory().unwrap();
+        assert_eq!(s.claude_cli_login_account().unwrap(), None);
+        let sid = usage_session_id(Some("info@example.com"));
+        s.set_session_email(&sid, "Info@Example.com").unwrap();
+        assert_eq!(s.claude_cli_login_account().unwrap(), None, "no account id seen for that e-mail yet");
+        s.set_account_label("acct-other", Some("other@example.com"), None).unwrap();
+        s.set_account_label("acct-info", Some("info@example.com"), None).unwrap();
+        assert_eq!(s.claude_cli_login_account().unwrap().as_deref(), Some("acct-info"));
     }
 }
