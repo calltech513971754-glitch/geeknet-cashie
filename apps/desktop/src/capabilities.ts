@@ -60,6 +60,6 @@ export const capabilities: CapRow[] = [
     note: "טלמטריה רשמית של Grok Build CLI (OTLP protobuf, אירוע grok_code.api_request) ל־collector מקומי, מוגדרת בהגדרות. טוקנים לכל בקשה ומודל. נבדק מול נתוני דוגמה בלבד, לא מול הכלי עצמו." },
   { provider: "xai", channel: "Grok (דפדפן)", measure: "fixture", actualModel: "unverified", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "planned", hardBudget: "unsupported",
     note: "grok.com בלבד, דרך תוסף הדפדפן: כל הודעה שנשלחת = בקשה אחת, טוקנים לא ידועים. מכסת מנוי לא נחשפת = 'לא זמינה'." },
-  { provider: "xai", channel: "Grok Bot (סוכנים בענן)", measure: "unsupported", actualModel: "unsupported", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
-    note: "סוכנים שרצים במחשב ענן של xAI (גרסה 1.0 מנובמבר 2026), לא כלולים ב־Free או Plus. השימוש השבועי מוצג רק בהגדרות Grok Bot וב־grok.com/dashboard; אין API, טלמטריה או קובץ מקומי רשמי. לכן אין ספירה, אין שליטה ואין ON/OFF." },
+  { provider: "xai", channel: "Grok Bot (סוכנים בענן)", measure: "unsupported", actualModel: "unsupported", billing: "unsupported", subscription: "fixture", history: "unsupported", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
+    note: "סוכנים שרצים במחשב ענן של xAI, לא כלולים ב־Free או Plus. האחוז השבועי ומועד האיפוס נקראים מקובץ המטמון המקומי של אפליקציית Grok Bot עצמה (weekly-usage.cache ב־%APPDATA%\\Grok Bot), בלי שיחות ובלי פרטי כניסה. הפורמט לא מתועד; נבדק מול קובץ אמיתי אחד במחשב הלקוחה (מנוי Super). אין ספירת הודעות או טוקנים, אין שליטה ואין ON/OFF." },
 ];
