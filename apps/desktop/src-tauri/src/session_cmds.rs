@@ -91,8 +91,7 @@ pub fn session_handoff(state: State<AppState>, session_id: String, launch: bool,
     if !gate_installed() {
         return Err("שער Claude Code לא מותקן ב־settings.json, ולכן אין דרך לסגור את השיחה הישנה. הפעל קודם \"ניטור בזמן אמת\"".into());
     }
-    let root = claude_transcripts::projects_dir().ok_or("תיקיית Claude Code לא נמצאה")?;
-    let file = claude_transcripts::find_session_file(&root, &session_id).ok_or("קובץ השיחה של Claude Code לא נמצא במחשב הזה")?;
+    let file = claude_transcripts::find_session_file_anywhere(&session_id).ok_or("קובץ השיחה של Claude Code לא נמצא במחשב הזה")?;
     let h = claude_transcripts::build_handoff(&file).map_err(err)?;
     let now = chrono::Utc::now();
     let md = claude_transcripts::handoff_markdown(&h, &now.to_rfc3339());
