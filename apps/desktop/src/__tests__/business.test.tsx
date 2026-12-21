@@ -58,7 +58,8 @@ describe("conversations", () => {
   it("double-click on a conversation name opens its window", async () => {
     const open = vi.spyOn(biz, "openConversation").mockResolvedValue();
     render(<Conversations />);
-    fireEvent.doubleClick(await screen.findByText("מסך תשלום חדש"));
+    // anywhere on the row, not only on the name
+    fireEvent.doubleClick((await screen.findByText("מסך תשלום חדש")).closest("tr")!.lastElementChild!);
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     expect(open.mock.calls[0][1]).toBeTruthy();
     expect(await screen.findByText("השיחה נפתחת…")).toBeTruthy();

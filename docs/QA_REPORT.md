@@ -361,3 +361,7 @@ Round 2 (test-1190ce5, PR 51 + main incl. PR 49), via computer use:
 - Home, Claude Code session inside the Claude desktop app → message "שיחה באפליקציית Claude לשולחן העבודה…" (no official link for an existing Code session). **Passed (as designed).**
 - Right-click on the row outside the name still shows WebView2's own menu (Back/Refresh/Print). Not changed.
 - Not run on PC: Conversations screen, timer pop-up, VS Code, claude.ai / Grok / Gemini web chats.
+
+## 2026-12-21 11:38 UTC — owner: "double-click doesn't work" (DESKTOP-3ADK3D0)
+- The app installed there at that time was an older unsigned test build of PR 50 (no PR 51 code): double-click opened the details drawer, right-click showed WebView2's menu. Not a bug in v0.1.55; the wrong build was installed.
+- Follow-up (this PR): double-click / right-click now work on the whole row (Home activity, Conversations), not only on the name; double-click no longer selects text; the "no link" reason shows as a large banner for 8 s (it was a small grey line that was easy to miss). Fixture-tested; PC not yet re-run.
