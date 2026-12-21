@@ -153,11 +153,52 @@ pub fn open_conv_timer_link(state: State<AppState>, id: i64) -> CmdResult<()> {
 /// Returns `true` when the conversation itself was opened, `false` when only the provider's app or
 /// site could be opened (no official link to that conversation).
 #[tauri::command]
-pub fn open_conversation(state: State<AppState>, provider: String, session_id: Option<String>, channel: Option<String>) -> CmdResult<bool> {
+pub async fn open_conversation(state: State<'_, AppState>, provider: String, session_id: Option<String>, channel: Option<String>) -> CmdResult<bool> {
     let link = state.store(|s| s.conversation_open_link(&provider, session_id.as_deref(), channel.as_deref()))?;
     match link {
-        Ok((l, exact)) => shell_open(&l).map(|_| exact),
+        Ok((l, exact)) => {
+            // Claude Code session inside the Claude desktop app: there is no link to it, but
+            // Claude Code documents `claude --desktop --resume <id>`. Try that first; only when
+            // it does not confirm, open the app's "new session" view as before.
+            if !exact && l == "claude://code/new" {
+                if let Some(sid) = session_id.filter(|s| resume_id_ok(s)) {
+                    let configured = state.store(|s| s.get_setting(crate::claude_usage::SETTING_EXE))?;
+                    let opened = tauri::async_runtime::spawn_blocking(move || resume_in_claude_desktop(&sid, configured.as_deref())).await.unwrap_or(false);
+                    if opened {
+                        return Ok(true);
+                    }
+                }
+            }
+            shell_open(&l).map(|_| exact)
+        }
         Err(why) => Err(why.into()),
+    }
+}
+
+/// A session id we are willing to pass to a program: letters, digits and `-` only.
+fn resume_id_ok(sid: &str) -> bool {
+    (8..=64).contains(&sid.len()) && !sid.starts_with('-') && sid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Did `claude --desktop --resume` say it handed the session to the desktop app?
+fn resume_confirmed(stdout: &str) -> bool {
+    stdout.contains("Opening session")
+}
+
+/// Run the documented `claude --desktop --resume <session id>` from the session's own folder.
+/// `true` only when Claude Code prints its confirmation line.
+fn resume_in_claude_desktop(sid: &str, configured: Option<&str>) -> bool {
+    use geeknet_collector::claude_transcripts;
+    let Some(exe) = crate::claude_usage::find_claude(configured) else { return false };
+    let cwd = claude_transcripts::find_session_file_anywhere(sid)
+        .and_then(|f| claude_transcripts::build_handoff(&f).ok())
+        .and_then(|h| h.cwd)
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    match crate::claude_usage::run_capture(&exe, &["--desktop", "--resume", sid], &cwd, std::time::Duration::from_secs(20)) {
+        Ok(out) => resume_confirmed(&out),
+        Err(_) => false,
     }
 }
 
@@ -700,4 +741,25 @@ pub fn spawn_background(app: AppHandle) {
             }
         })
         .expect("spawn guard loop");
+}
+
+#[cfg(test)]
+mod open_conversation_tests {
+    use super::{resume_confirmed, resume_id_ok};
+
+    #[test]
+    fn resume_takes_only_plain_session_ids() {
+        assert!(resume_id_ok("0f3a9c1e-7b2d-4e5f-8a6b-1c2d3e4f5a6b"));
+        assert!(!resume_id_ok("abc"));
+        assert!(!resume_id_ok("--dangerously-skip-permissions"));
+        assert!(!resume_id_ok("0f3a9c1e 7b2d"));
+        assert!(!resume_id_ok("0f3a9c1e&calc"));
+    }
+
+    #[test]
+    fn resume_counts_only_the_documented_confirmation() {
+        assert!(resume_confirmed("Opening session 0f3a9c1e in Claude Desktop\n"));
+        assert!(!resume_confirmed(""));
+        assert!(!resume_confirmed("error: unknown option '--desktop'"));
+    }
 }
