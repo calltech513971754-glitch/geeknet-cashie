@@ -318,4 +318,7 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 |---|---|---|
 | Installed version = latest release (0.1.52), DB schema 8 | client's PC, Updates screen | passed |
 | Timer pop-up "+" for new project (audit shows `project_add` + `conv_timer_assign` on 2026-12-20) | client's PC, DB copy | passed |
+| "קפוץ לשיחה" on a ChatGPT chat-mode timer | client's PC, computer use | **failed** on 0.1.52: ChatGPT app shows "Failed to resume chat — thread not loaded" (`codex://threads/` does not open chat-mode ids). Fixed: chat rows (channel `desktop`) open `https://chatgpt.com/c/<id>`. Test build d5cf7f8 on the client's PC: opened the right conversation in Chrome — passed |
+| ChatGPT chat rows have an account | client's PC, DB copy | **failed** on 0.1.52: 325 rows "בלי שם חשבון". `codex.db` `host_id` = `chatgpt:<account id>:<user id>` (same id as Codex `creator_account_id`). Fixed: catalog reader sets `account_id`, a replay fills old rows. Test build d5cf7f8: 109 rows of the last 8 days got the account; 216 older rows stay unassigned (outside the reader's window) — passed |
 | VS Code Claude Code sessions in Conversations | client's PC, DB copy | passed: 289 `vscode` + 313 `sdk` conversations from transcripts; hooks/OTEL data (tokens) for 22 sessions only |
+| Re-read old events don't look live (first test build showed a false Fable alert) | client's PC, test build d5cf7f8 | passed: alert gone |
