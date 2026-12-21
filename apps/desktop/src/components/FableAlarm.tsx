@@ -14,6 +14,20 @@ export const FABLE_SIREN_KEY = "fable_siren";
 const SIRENED_KEY = "fable_siren_alerted";
 const OPENED_KEY = "fable_popup_opened";
 const SIREN_SECS = 4;
+const TEST_KEY = "fable_test_at";
+const TEST_MS = 60_000;
+
+/** Settings "test" button: a pretend Fable conversation for one minute, and the pop-up comes up. */
+export async function testFableAlarm(): Promise<void> {
+  localStorage.setItem(TEST_KEY, String(Date.now()));
+  await biz.openTimersWindow();
+}
+
+function testSession(now: number): FableSession | null {
+  const at = Number(localStorage.getItem(TEST_KEY) ?? 0);
+  if (!at || now - at > TEST_MS) return null;
+  return { session_id: `test-${at}`, title: "בדיקת התראה (לא שיחה אמיתית)", account: null, channel: null, provider: "anthropic", last: new Date(at).toISOString(), tokens: null, row: {} as FableSession["row"] };
+}
 
 export const fableSirenOn = () => localStorage.getItem(FABLE_SIREN_KEY) !== "off";
 export const setFableSiren = (on: boolean) => localStorage.setItem(FABLE_SIREN_KEY, on ? "on" : "off");
@@ -32,15 +46,20 @@ export function useActiveFable(enabled = true): FableSession[] {
   const [list, setList] = useState<FableSession[]>([]);
   const load = useCallback(async () => {
     if (!enabled) { setList([]); return; }
-    const rows = await api.listRequests({ provider: "anthropic", limit: 300 });
-    setList(activeFable(rows, Date.now()));
+    const now = Date.now();
+    const test = testSession(now);
+    let real: FableSession[] = [];
+    try { real = activeFable(await api.listRequests({ provider: "anthropic", limit: 300 }), now); } catch { /* keep the test row */ }
+    setList(test ? [test, ...real] : real);
   }, [enabled]);
   useEffect(() => {
     load().catch(() => {});
     let un: (() => void) | undefined;
     onDataChanged(() => { load().catch(() => {}); }).then((u) => { un = u; });
     const iv = window.setInterval(() => { load().catch(() => {}); }, 10_000);
-    return () => { un?.(); window.clearInterval(iv); };
+    const onStorage = (e: StorageEvent) => { if (e.key === TEST_KEY) load().catch(() => {}); };
+    window.addEventListener("storage", onStorage);
+    return () => { un?.(); window.clearInterval(iv); window.removeEventListener("storage", onStorage); };
   }, [load]);
   return list;
 }
@@ -50,7 +69,8 @@ export function FablePopupOpener() {
   const list = useActiveFable(fableSirenOn());
   useEffect(() => {
     if (!fableSirenOn() || list.length === 0) return;
-    if (takeFresh(OPENED_KEY, list.map((s) => s.session_id)).length) biz.openTimersWindow().catch(() => {});
+    const real = list.filter((s) => !s.session_id.startsWith("test-")).map((s) => s.session_id);
+    if (takeFresh(OPENED_KEY, real).length) biz.openTimersWindow().catch(() => {});
   }, [list]);
   return null;
 }
