@@ -185,6 +185,7 @@ fn resume_id_ok(sid: &str) -> bool {
 }
 
 /// Did `claude --desktop --resume` say it handed the session to the desktop app?
+#[cfg(any(not(windows), test))]
 fn resume_confirmed(stdout: &str) -> bool {
     stdout.contains("Opening session")
 }
@@ -221,8 +222,17 @@ fn resume_in_claude_desktop(sid: &str, configured: Option<&str>) -> Result<(), S
         .map(std::path::PathBuf::from)
         .filter(|p| p.is_dir())
         .unwrap_or_else(std::env::temp_dir);
-    let said = run_both(&exe, &["--desktop", "--resume", sid], &cwd, Duration::from_secs(20));
-    if resume_confirmed(&said) {
+    // Claude Code refuses `--desktop` when its output is redirected ("can't run non-interactively",
+    // seen on a PC 2026-12-21), so on Windows it gets its own minimised console and we go by the
+    // exit code.
+    #[cfg(windows)]
+    let (opened, said) = (run_in_console(&exe, &["--desktop", "--resume", sid], &cwd, Duration::from_secs(20)) == Some(0), String::new());
+    #[cfg(not(windows))]
+    let (opened, said) = {
+        let said = run_both(&exe, &["--desktop", "--resume", sid], &cwd, Duration::from_secs(20));
+        (resume_confirmed(&said), said)
+    };
+    if opened {
         return Ok(());
     }
     let version = crate::claude_usage::run_capture(&exe, &["--version"], &cwd, Duration::from_secs(10)).ok().and_then(|o| parse_version(&o));
@@ -235,8 +245,40 @@ fn resume_in_claude_desktop(sid: &str, configured: Option<&str>) -> Result<(), S
     Err(why)
 }
 
+/// Run a program in its own minimised console window (so it sees a real terminal) and return its
+/// exit code, or `None` when it could not start, the path is not safe for `cmd`, or it did not
+/// finish in time.
+#[cfg(windows)]
+fn run_in_console(exe: &std::path::Path, args: &[&str], cwd: &std::path::Path, timeout: std::time::Duration) -> Option<i32> {
+    use std::os::windows::process::CommandExt;
+    let exe_s = exe.to_string_lossy();
+    let bad = |s: &str| s.chars().any(|c| matches!(c, '"' | '%' | '^' | '&' | '|' | '<' | '>' | '\n' | '\r' | '!'));
+    if bad(&exe_s) || args.iter().any(|a| bad(a) || a.contains(' ')) {
+        return None;
+    }
+    let mut c = std::process::Command::new("cmd");
+    c.raw_arg(format!("/c start \"GeekNet_Cashier\" /min /wait \"{exe_s}\""));
+    for a in args {
+        c.raw_arg(a);
+    }
+    let mut child = c.current_dir(cwd).creation_flags(0x0800_0000).spawn().ok()?;
+    let start = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.code(),
+            Ok(None) if start.elapsed() > timeout => {
+                let _ = child.kill();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) => return None,
+        }
+    }
+}
+
 /// Run a program directly (no shell, no window) and return what it printed on stdout and stderr.
 /// Killed after `timeout`; an error to start it gives an empty answer.
+#[cfg(not(windows))]
 fn run_both(exe: &std::path::Path, args: &[&str], cwd: &std::path::Path, timeout: std::time::Duration) -> String {
     use std::io::Read;
     use std::process::{Command, Stdio};
