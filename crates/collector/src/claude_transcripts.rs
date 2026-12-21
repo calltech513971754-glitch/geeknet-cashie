@@ -404,6 +404,7 @@ mod tests {
         let rows = store.list_requests(&geeknet_core::store::Filter::default()).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].usage.output_total, Some(420));
+        assert!(rows[0].last_seen_at.starts_with("2026-12-20T11:41"), "an old line is not live activity: {}", rows[0].last_seen_at);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
