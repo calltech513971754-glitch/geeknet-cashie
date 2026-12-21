@@ -457,7 +457,7 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
             };
             while let Ok(msg) = rx.recv() {
                 stats.queued.fetch_sub(1, Ordering::Relaxed);
-                let o = match msg {
+                let mut o = match msg {
                     WriterMsg::Observation(o) => o,
                     WriterMsg::Status(mut r) => {
                         if store.get_setting(SETTING_SESSION_NAMES).ok().flatten().as_deref() == Some("0") {
@@ -601,6 +601,11 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                 if o.source == codex_logs::SOURCE && o.session_id.as_deref().is_some_and(|s| store.session_has_source(s, "codex_otel").unwrap_or(false)) {
                     stats.duplicates.fetch_add(1, Ordering::Relaxed);
                     continue;
+                }
+                // Claude Code session-file tokens carry no account. VS Code and the terminal share Claude
+                // Code's own sign-in, so they belong to the account `claude auth status` reports now.
+                if o.source == claude_transcripts::SOURCE && o.account_id.is_none() && matches!(o.channel.as_deref(), Some("vscode" | "cli")) {
+                    o.account_id = store.claude_cli_login_account().ok().flatten();
                 }
                 if !o.demo {
                     if let Some(sid) = o.session_id.as_deref() {
