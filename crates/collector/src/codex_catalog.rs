@@ -162,6 +162,18 @@ mod tests {
     }
 
     #[test]
+    fn a_replay_fills_the_account_of_a_row_stored_without_one() {
+        let mut store = geeknet_core::store::Store::open_in_memory().unwrap();
+        let mut o = Observation { source: SOURCE.into(), source_event_id: "t-1:1".into(), provider: Some("openai".into()), session_id: Some("t-1".into()), is_final: true, ..Default::default() };
+        store.ingest(&o).unwrap();
+        o.account_id = Some("acct-1".into());
+        assert!(matches!(store.ingest(&o).unwrap(), geeknet_core::store::IngestOutcome::Duplicate));
+        let rows = store.list_requests(&geeknet_core::store::Filter::default()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].account_id.as_deref(), Some("acct-1"));
+    }
+
+    #[test]
     fn account_only_from_a_chatgpt_host() {
         assert_eq!(account_from_host(Some("chatgpt:7deda411-3fec:user-x")).as_deref(), Some("7deda411-3fec"));
         assert_eq!(account_from_host(Some("local")), None);
