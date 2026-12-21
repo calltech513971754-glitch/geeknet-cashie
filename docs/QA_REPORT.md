@@ -323,3 +323,31 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 | VS Code Claude Code sessions in Conversations | client's PC, DB copy | passed: 289 `vscode` + 313 `sdk` conversations from transcripts; hooks/OTEL data (tokens) for 22 sessions only |
 | Claude Code tokens from session files (`message.usage` + `requestId`, merged with telemetry by request id) | client's PC, test build d5cf7f8 (prerelease), DB copy + home screen | passed: 14,651 VS Code requests now counted and on info@'s card (month 1.47M → 199.52M tokens); the 434 telemetry requests kept their counts (no double count); no new timers from old lines. 6,048 desktop/sdk requests stay without an account (no source says which) |
 | Re-read old events don't look live (first test build showed a false Fable alert) | client's PC, test build d5cf7f8 | passed: alert gone |
+
+## Client's PC observation (DESKTOP-LQMQBQ0, app 0.1.53) — 2026-12-21 08:00 UTC
+
+Observed in the background (screenshots, read-only folders), not on her screen:
+- VS Code: Claude Code extension in use (sessions "בדיקת קונספירציות כלכליות במאמר", "גישה לתוסף חתול טראק"). None of them were in the app.
+  Cause: VS Code `settings.json` sets `claudeCode.environmentVariables` CLAUDE_CONFIG_DIR = `D:\AgentSettings\.claude-toby`.
+  That folder is signed in as **oritu75** (its `.claude.json` oauthAccount). The app read only `~/.claude`. 388 session files there since 1.12.
+  Its `settings.json` has no GeekNet OTEL/hooks/status line, so live data, stop/pause and the quota line never worked for oritu75.
+- App DB: the newest VS Code token row was from 2.12 (the default folder stopped being used then).
+- ChatGPT desktop (Chat mode) rows arrive live (4 since the update, account filled).
+- Grok Bot app in use (plan "Super"). It keeps its own weekly meter in `%APPDATA%\Grok Bot\sand-client-persistence\<base32 key>.blob`: key `…weekly-usage.cache`, 3.7%, reset 24.12.
+
+Fixes on this branch (unit-tested; PC test pending):
+- `claude_dirs.rs`: every Claude Code folder (default, CLAUDE_CONFIG_DIR, VS Code/Cursor/Windsurf `claudeCode.environmentVariables`) + its account from `.claude.json` (ids/e-mail only; `.credentials.json` never opened).
+- Transcript scanner reads all folders; CLI/VS Code tokens get the folder's account; Claude desktop sessions get the account named in their `scratch-workspaces\<account>\<org>` folder.
+- `/usage` runs once per folder (CLAUDE_CONFIG_DIR set) → a quota for each account.
+- Claude Code setup and the after-update refresh also add our entries to the other folders' `settings.json` (backup first; never over another telemetry destination).
+- Hand-off finds the session file in any folder.
+- `grok_bot.rs`: Grok Bot weekly % → Grok card row "שבועי · Grok Bot".
+- Tests: cargo test --workspace --release, clippy -D warnings, tsc, vitest 71/71: passed.
+
+### PR 49 on the client's PC (test build test-e866a4f, 2026-12-21 08:42–09:00 UTC)
+- Installed over 0.1.53 (NSIS "don't uninstall"). First start read the oritu75 folder: 25,658 session-file lines in one minute.
+- oritu75: 10,367 VS Code requests (latest 08:46, new lines every minute after), 130 desktop requests by workspace path; info@: 50 desktop.
+- `/usage` with CLAUDE_CONFIG_DIR: oritu75 weekly 73%, Fable 22→23%, reset 23.12 06:00 local. info@ 0% / 0% (that account is not the one in use).
+- `D:\AgentSettings\.claude-toby\settings.json` got our OTEL/hooks/status line, backup `settings.json.geeknet-backup-20261221T084556Z`.
+- Home (after a restart): oritu75 card live with 73% / 23%, Fable alert for the running Fable 5.2 session, Grok card "שבועי · Grok Bot 4%, reset 24.12".
+- Bug seen once: right after that first big read every screen stayed on "טוען" for 10+ minutes; after an app restart all screens loaded normally. Not reproduced (the data is read now). Likely cause: one data-changed event per ingested line. Fix: at most one event a second (unverified on the PC).
