@@ -674,11 +674,14 @@ pub fn conversation_link(provider: &str, session_id: &str, channel: Option<&str>
 /// Where to send the user when there is no link to the conversation itself: the provider's own
 /// app or site, where they pick the conversation by hand. Claude Code sessions inside the Claude
 /// desktop app get the app's documented `claude://code/new` (opens its Code view; nothing is sent).
-/// Terminal / VS Code / API rows have no such place.
+/// Terminal / VS Code / API rows and other desktop apps (Grok Build) have no such place.
 pub fn provider_home_link(provider: &str, channel: Option<&str>) -> Option<&'static str> {
     match (provider, channel) {
         ("anthropic", Some("desktop")) => Some("claude://code/new"),
-        (_, Some("cli" | "vscode" | "jetbrains" | "api")) => None,
+        // ChatGPT app chats are chatgpt.com conversations, so the site is the right place for them
+        ("openai", Some("desktop")) => Some("https://chatgpt.com/"),
+        // Grok Build and other desktop apps keep their conversations locally: their site is not it
+        (_, Some("cli" | "vscode" | "jetbrains" | "api" | "desktop")) => None,
         ("anthropic", _) => Some("https://claude.ai/recents"),
         ("openai", _) => Some("https://chatgpt.com/"),
         ("google", _) => Some("https://gemini.google.com/app"),
@@ -692,7 +695,7 @@ pub fn no_link_reason(provider: &str, channel: Option<&str>) -> &'static str {
     match (provider, channel) {
                 ("anthropic", _) => "שיחת Claude Code בטרמינל (CLI): אין דרך רשמית לקפוץ לחלון טרמינל",
         ("google", _) => "שיחת Gemini / Antigravity CLI: אין דרך רשמית לקפוץ אליה. רק שיחות Gemini בדפדפן נפתחות",
-        ("xai", _) => "שיחת Grok Build: אין דרך רשמית לקפוץ אליה. רק שיחות Grok בדפדפן נפתחות",
+        ("xai", _) => "שיחת Grok Build: ל־xAI אין קישור רשמי לפתיחת שיחה או את האפליקציה. רק שיחות Grok בדפדפן נפתחות",
         _ => "אין קישור רשמי לשיחה הזו",
     }
 }
@@ -1220,6 +1223,8 @@ mod tests {
         assert_eq!(open("openai", None, Some("browser")), Ok(("https://chatgpt.com/".into(), false)));
         // a terminal has no window we may focus
         assert!(open("anthropic", Some("aaaaaaaa-bbbb"), Some("cli")).is_err());
+        // Grok Build keeps its conversations in its own app: grok.com would be the wrong place
+        assert!(open("xai", Some("aaaaaaaa-bbbb"), Some("desktop")).unwrap_err().contains("Grok Build"));
         assert!(open("google", Some("aaaaaaaa-bbbb"), Some("cli")).unwrap_err().contains("Gemini"));
         assert!(safe_conversation_link("claude://code/new"));
         assert!(!safe_conversation_link("claude://code/new?q=rm"));
