@@ -56,16 +56,17 @@ describe("conversations", () => {
   });
 
   it("double-click on a conversation name opens its window", async () => {
-    const open = vi.spyOn(biz, "openConversation").mockResolvedValue();
+    const open = vi.spyOn(biz, "openConversation").mockResolvedValue(true);
     render(<Conversations />);
-    fireEvent.doubleClick(await screen.findByText("מסך תשלום חדש"));
+    // anywhere on the row, not only on the name
+    fireEvent.doubleClick((await screen.findByText("מסך תשלום חדש")).closest("tr")!.lastElementChild!);
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     expect(open.mock.calls[0][1]).toBeTruthy();
     expect(await screen.findByText("השיחה נפתחת…")).toBeTruthy();
   });
 
   it("right-click on a conversation name offers to open the original conversation", async () => {
-    const open = vi.spyOn(biz, "openConversation").mockResolvedValue();
+    const open = vi.spyOn(biz, "openConversation").mockResolvedValue(true);
     render(<Conversations />);
     fireEvent.contextMenu(await screen.findByText("מסך תשלום חדש"));
     fireEvent.click(await screen.findByRole("menuitem", { name: /פתח שיחה מקורית/ }));
