@@ -388,4 +388,8 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 |---|---|
 | Unit tests (session id filter, confirmation line) | passed (cloud) |
 | `cargo clippy --workspace --all-targets -- -D warnings` | passed (cloud) |
-| Real session opens in Claude desktop on a PC | not run yet |
+| PC DESKTOP-3ADK3D0, test-1804ac1 (piped stdout): double-click "Reply with just the word PING." | failed: fell back to new session |
+| Same, test-5795290 (shows Claude Code's answer) | failed, reason found: Claude Code 2.1.353 says `--desktop ... can't run non-interactively (... or redirected output)` |
+| Same, test-7e52f70 (own minimised console, exit code) | banner "השיחה נפתחת…" within 4 s (exit code 0) |
+| Claude desktop window really shows that session | not seen (Claude app is not visible to computer use); owner asked to confirm |
+| Session that is still running in the Claude app | not run |
