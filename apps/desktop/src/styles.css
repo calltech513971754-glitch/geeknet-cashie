@@ -469,6 +469,30 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .icon-btn.sm { width: 30px; height: 30px; box-shadow: none; }
 [data-theme="dark"] .ct-row { background: #221f44; border-color: #3d3770; }
 .ct-cfg { border-top: 1px solid #ece9f7; padding-top: 8px; }
+.ct-model { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.ct-model select { min-width: 0; padding: 6px 8px; font-size: 13px; }
+.ct-model .btn { gap: 5px; padding: 6px 10px; font-size: 13px; white-space: nowrap; border-radius: 10px; }
+/* Fable alarm in the timer pop-up: red banner that flashes for ~10 s, then stays red */
+.fable-alarm { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 14px; border: 2px solid #e11d48;
+  background: linear-gradient(135deg, #fff1f2, #ffe4e6); color: #9f1239; box-shadow: 0 0 0 0 rgba(225,29,72,.5); }
+.fable-alarm .fa-icon { flex: none; margin-top: 2px; color: #e11d48; }
+.fable-alarm .fa-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fable-alarm .fa-text strong { font-size: 15px; }
+.fable-alarm .fa-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+.fable-alarm .fa-sub { opacity: .85; }
+.fable-alarm .fa-tools { display: inline-flex; gap: 6px; flex: none; }
+.fable-alarm.flash { animation: fable-flash .7s ease-in-out 14; }
+.fable-alarm.flash .fa-icon { animation: fable-spin .7s linear 14; }
+@keyframes fable-flash {
+  0%, 100% { background: #fff1f2; box-shadow: 0 0 0 0 rgba(225,29,72,.55); }
+  50% { background: #e11d48; color: #fff; box-shadow: 0 0 0 6px rgba(225,29,72,.18); }
+}
+@keyframes fable-flash-row { 0%, 100% { border-color: #fecdd3; } 50% { border-color: #e11d48; box-shadow: 0 0 0 3px rgba(225,29,72,.25); } }
+@keyframes fable-spin { 0%, 100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); color: #fff; } }
+.ct-row.ct-fable { border: 2px solid #e11d48; animation: fable-flash-row .7s ease-in-out 14; }
+[data-theme="dark"] .fable-alarm { background: linear-gradient(135deg, #4c0519, #3b0a1a); color: #fecdd3; }
+[data-theme="dark"] .ct-row.ct-fable { border-color: #fb7185; }
+@media (prefers-reduced-motion: reduce) { .fable-alarm.flash, .fable-alarm.flash .fa-icon, .ct-row.ct-fable { animation: none; } }
 
 /* conversations: name on the first line, tool under it; nothing pushes the other columns out */
 .conv-table { table-layout: fixed; }

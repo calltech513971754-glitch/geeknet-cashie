@@ -100,3 +100,46 @@ describe("jump back to the conversation", () => {
     expect(screen.getByTestId("ct-new-client")).toBeTruthy();
   });
 });
+
+describe("Fable alarm and model switch in the pop-up", () => {
+  it("sirens once per new Fable conversation, flashes, and the Settings switch turns it off", async () => {
+    const { FableAlarm } = await import("../components/FableAlarm");
+    const lg = await import("../components/LoopGuard");
+    const siren = vi.spyOn(lg, "playSiren").mockReturnValue(() => {});
+    localStorage.clear();
+    const s = { session_id: "fab1", title: "בניית אתר", account: null, channel: "cli", provider: "anthropic", last: new Date().toISOString(), tokens: 10, row: {} as never };
+    const { rerender } = render(<FableAlarm list={[s]} />);
+    expect((await screen.findByTestId("fable-alarm")).className).toContain("flash");
+    expect(screen.getByText("Fable התחיל לעבוד!")).toBeTruthy();
+    rerender(<FableAlarm list={[{ ...s }]} />);
+    expect(siren).toHaveBeenCalledTimes(1);
+    cleanup();
+    render(<FableAlarm list={[s]} />); // reopened pop-up: no second siren, no flash
+    expect(siren).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("fable-alarm").className).not.toContain("flash");
+    cleanup();
+    localStorage.setItem("fable_siren", "off");
+    render(<FableAlarm list={[{ ...s, session_id: "fab2" }]} />);
+    expect(screen.queryByTestId("fable-alarm")).toBeNull();
+    expect(siren).toHaveBeenCalledTimes(1);
+    localStorage.clear();
+  });
+
+  it("offers a model switch only on a running Claude Code row and hands off to the chosen model", async () => {
+    const { canSwitchModel } = await import("../components/ConversationTimers");
+    expect(canSwitchModel(t({}))).toBe(true);
+    expect(canSwitchModel(t({ provider: "openai", tool: "Codex" }))).toBe(false);
+    expect(canSwitchModel(t({ state: "ended" }))).toBe(false);
+    const { api } = await import("../api");
+    vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 8, session_id: "abc" })], enabled: true, popup: true, idle_min: 15 });
+    vi.spyOn(biz, "overview").mockResolvedValue({ clients: [], projects: [], progress: {}, contracts: [], balances: {}, unmapped_folders: [] });
+    const ho = vi.spyOn(api, "sessionHandoff").mockResolvedValue({ path: "x", prompt: "p", cwd: "c", title: null, requests: 1, files: 0, target: "opus", launched: true, launch_error: null } as never);
+    render(<ConversationTimers compact fableIds={["abc"]} />);
+    const row = await screen.findByTestId("conv-timer");
+    expect(row.className).toContain("ct-fable");
+    fireEvent.change(row.querySelector('select[aria-label="החלף מודל"]')!, { target: { value: "opus" } });
+    fireEvent.click(screen.getByText("החלף מודל"));
+    await waitFor(() => expect(ho).toHaveBeenCalledWith("abc", true, "opus"));
+    expect(await screen.findByText(/Claude Code על Opus/)).toBeTruthy();
+  });
+});

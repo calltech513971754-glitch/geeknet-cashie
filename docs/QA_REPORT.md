@@ -393,3 +393,14 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 | Same, test-7e52f70 (own minimised console, exit code) | banner "השיחה נפתחת…" within 4 s (exit code 0) |
 | Claude desktop window really shows that session | not seen (Claude app is not visible to computer use); owner asked to confirm |
 | Session that is still running in the Claude app | not run |
+
+## PR 50: Fable siren in the timer pop-up + model switch (owner's PC DESKTOP-3ADK3D0, test build 66db7ca) — 2026-12-21
+| Check | Where | Result |
+|---|---|---|
+| Settings switch "סירנה והבהוב אדום…" and "בדוק התראת Fable" button present | owner's PC, computer use | passed |
+| Test button opens the timer pop-up with the red alarm banner; again after the pop-up was closed (hidden) | owner's PC, computer use | passed |
+| Real new Fable conversation (`claude -p --model fable`, 15:49 local) shows in the open pop-up: red row + Fable badge, banner count updated, "החלף מודל" picker on the row | owner's PC, computer use | passed |
+| Siren sound | owner's PC | **not verified** (no audio from remote) |
+| Closed pop-up comes up by itself for a new Fable conversation | owner's PC | **not verified** (d6f4b49 build at 15:04 did not; 66db7ca not re-run with the pop-up closed) |
+| "החלף מודל" actually opens a new window on the chosen model | owner's PC | **not run** (would close a real conversation) |
+| Client's PC DESKTOP-LQMQBQ0 | — | **not run** (file transfer to that PC failed) |
