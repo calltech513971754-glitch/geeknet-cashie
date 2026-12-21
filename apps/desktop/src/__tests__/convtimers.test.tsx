@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { biz, type ConvTimer } from "../bizApi";
 import { clock, ConversationTimers, liveSeconds } from "../components/ConversationTimers";
@@ -102,26 +102,32 @@ describe("jump back to the conversation", () => {
 });
 
 describe("Fable alarm and model switch in the pop-up", () => {
-  it("sirens once per new Fable conversation, flashes, and the Settings switch turns it off", async () => {
+  it("chimes softly once per new Fable conversation, pulses, and the Settings switch turns it off", async () => {
     const { FableAlarm } = await import("../components/FableAlarm");
     const lg = await import("../components/LoopGuard");
-    const siren = vi.spyOn(lg, "playSiren").mockReturnValue(() => {});
+    const siren = vi.spyOn(lg, "playSoftChime").mockReturnValue(() => {});
     localStorage.clear();
     const s = { session_id: "fab1", title: "בניית אתר", account: null, channel: "cli", provider: "anthropic", last: new Date().toISOString(), tokens: 10, row: {} as never };
     const { rerender } = render(<FableAlarm list={[s]} />);
     expect((await screen.findByTestId("fable-alarm")).className).toContain("flash");
-    expect(screen.getByText("Fable התחיל לעבוד!")).toBeTruthy();
+    expect(screen.getByText("תזכורת: שיחת Fable פעילה")).toBeTruthy();
     rerender(<FableAlarm list={[{ ...s }]} />);
     expect(siren).toHaveBeenCalledTimes(1);
     cleanup();
     render(<FableAlarm list={[s]} />); // reopened pop-up: no second siren, no flash
     expect(siren).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("fable-alarm").className).not.toContain("flash");
+    // the background loop's repeat reminder: chime again, pulse again, a dismissed banner comes back
+    fireEvent.click(screen.getByLabelText("הבנתי"));
+    expect(screen.queryByTestId("fable-alarm")).toBeNull();
+    await act(async () => { await Promise.resolve(); window.dispatchEvent(new Event("fable-remind")); });
+    expect(siren).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("fable-alarm").className).toContain("flash");
     cleanup();
     localStorage.setItem("fable_siren", "off");
     render(<FableAlarm list={[{ ...s, session_id: "fab2" }]} />);
     expect(screen.queryByTestId("fable-alarm")).toBeNull();
-    expect(siren).toHaveBeenCalledTimes(1);
+    expect(siren).toHaveBeenCalledTimes(2);
     localStorage.clear();
   });
 

@@ -72,7 +72,7 @@ export function GuardTab({ say }: { say: (m: string) => void }) {
         <div className="form">
           <label>אורך הסירנה (שניות)<input className="ltr" style={{ width: 90 }} value={loop.sirenSecs} onChange={(e) => setL({ sirenSecs: Math.min(60, /^\d+$/.test(e.target.value) ? Number(e.target.value) : 0) })} /></label>
           <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.dnd} onChange={(e) => setL({ dnd: e.target.checked })} /> נא לא להפריע: בלי סירנה (החלון והספירה נשארים)</label>
-          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" data-testid="fable-siren-toggle" checked={fable} onChange={(e) => { setFableSiren(e.target.checked); setFable(e.target.checked); }} /> סירנה והבהוב אדום בחלון הטיימר כששיחת Fable מתחילה</label>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" data-testid="fable-siren-toggle" checked={fable} onChange={(e) => { setFableSiren(e.target.checked); setFable(e.target.checked); }} /> תזכורת עדינה (צליל קצר והדגשה) בחלון הטיימר כששיחת Fable מתחילה, וחוזרת כל 5 דקות כל עוד היא פעילה</label>
         </div>
         <div className="row" style={{ marginTop: 8 }}>
           <button className="btn" onClick={() => playSiren(loop.sirenSecs)} disabled={loop.sirenSecs === 0}>השמע לבדיקה</button>
