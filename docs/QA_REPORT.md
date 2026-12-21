@@ -365,3 +365,16 @@ Round 2 (test-1190ce5, PR 51 + main incl. PR 49), via computer use:
 ## 2026-12-21 11:38 UTC — owner: "double-click doesn't work" (DESKTOP-3ADK3D0)
 - The app installed there at that time was an older unsigned test build of PR 50 (no PR 51 code): double-click opened the details drawer, right-click showed WebView2's menu. Not a bug in v0.1.55; the wrong build was installed.
 - Follow-up (this PR): double-click / right-click now work on the whole row (Home activity, Conversations), not only on the name; double-click no longer selects text; the "no link" reason shows as a large banner for 8 s (it was a small grey line that was easy to miss). Fixture-tested; PC not yet re-run.
+
+## 2026-12-21 12:22 UTC — PR 52 full QA of "open the original conversation" (DESKTOP-3ADK3D0, unsigned test build test-5d644d4, computer use)
+
+| Check | Result |
+|---|---|
+| Home: double-click on a cell that is not the name (Claude Code session inside the Claude desktop app) | Banner "אין קישור רשמי לשיחה עצמה…" shown, no text selected, row not folded. `claude://code/new` was handed to Windows; **whether the Claude app came to the front could not be seen** (the Claude app cannot be shown to computer use) — owner to confirm |
+| Home: right-click on a row cell (not the name) | Our menu "פתח שיחה מקורית" — passed |
+| Home: single click on a row with several requests | Folds open / closed as before — passed |
+| Home, OpenAI: double-click the time cell of "Reply with OK" (Codex Work) | ChatGPT app opened that conversation — passed |
+| Home, Grok: double-click a "Grok Build (app)" row | Chrome opened grok.com — **wrong place** (Grok Build conversations are not on grok.com). Fixed after this run: desktop-app rows other than Claude / ChatGPT now show the reason instead. Fix is unit-tested only |
+| Conversations screen: right-click a Claude row cell | Our menu — passed |
+| Conversations screen: double-click the project cell of "Reply with OK" | ChatGPT app opened that conversation — passed |
+| Grok browser row without id → grok.com, Gemini, claude.ai web chats, VS Code, timer pop-up | **not run** (no such live rows / no new conversation during the run) |
