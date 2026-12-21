@@ -26,6 +26,10 @@ pub const SETTING_IDLE_MIN: &str = "conv_timer_idle_min";
 pub const SETTING_ENABLED: &str = "conv_timer_enabled";
 /// Setting: "0" keeps measuring but shows no pop-up.
 pub const SETTING_POPUP: &str = "conv_timer_popup";
+/// Setting: "0" turns off the Fable alarm (pop-up opening by itself when a Fable conversation starts).
+pub const SETTING_FABLE_ALARM: &str = "fable_alarm";
+/// A Fable conversation counts as active this long after its last request (same as the screens).
+pub const FABLE_ACTIVE_MIN: i64 = 10;
 pub const DEFAULT_IDLE_MIN: i64 = 15;
 /// Activity older than this (e.g. a log file read after a restart) never starts a new timer.
 pub const LIVE_WINDOW_MIN: i64 = 10;
@@ -346,6 +350,19 @@ impl Store {
         self.conn.execute("UPDATE conversation_timers SET notified_end=1 WHERE notified_end=0 AND state<>'running'", [])?;
         Ok(TimerNews { started, ended_unassigned })
     }
+
+    /// Conversations with a request on a Fable model in the last `FABLE_ACTIVE_MIN` minutes.
+    /// The background loop uses it to open the timer pop-up even while every window is hidden.
+    pub fn active_fable_sessions(&self) -> Result<Vec<String>> {
+        let cutoff = (Utc::now() - Duration::minutes(FABLE_ACTIVE_MIN)).to_rfc3339();
+        let mut st = self.conn.prepare(
+            "SELECT DISTINCT session_id FROM requests
+             WHERE session_id IS NOT NULL AND last_seen_at >= ?1
+               AND lower(COALESCE(model_reported, model_requested, model_displayed, '')) LIKE '%fable%'",
+        )?;
+        let rows = st.query_map([cutoff], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
 }
 
 #[cfg(test)]
@@ -357,6 +374,28 @@ mod tests {
         let c = s.add_client("Acme", "client", None, None).unwrap();
         let p = s.add_project(c, "Site", "retainer").unwrap();
         (s, p)
+    }
+
+    #[test]
+    fn active_fable_sessions_only_recent_fable_requests() {
+        let mut s = Store::open_in_memory().unwrap();
+        let obs = |id: &str, sess: &str, model: &str, min: i64| crate::model::Observation {
+            source: "test".into(),
+            source_event_id: id.into(),
+            provider: Some("anthropic".into()),
+            session_id: Some(sess.into()),
+            model_reported: Some(model.into()),
+            status: Some("ok".into()),
+            event_time: Some(ago(min)),
+            started_at: Some(ago(min)),
+            is_final: true,
+            ..Default::default()
+        };
+        s.ingest(&obs("a", "fable-now", "claude-Fable-5-2", 1)).unwrap();
+        s.ingest(&obs("b", "fable-now", "claude-fable-5-2", 2)).unwrap();
+        s.ingest(&obs("c", "fable-old", "claude-fable-5-2", 30)).unwrap();
+        s.ingest(&obs("d", "sonnet-now", "claude-sonnet-5-5", 1)).unwrap();
+        assert_eq!(s.active_fable_sessions().unwrap(), vec!["fable-now".to_string()]);
     }
 
     fn ago(min: i64) -> String {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
 import { ProviderGlyph } from "./components/common";
 import { LoopGuard } from "./components/LoopGuard";
+import { FablePopupOpener } from "./components/FableAlarm";
 import { ResetAlerts } from "./components/ResetAlerts";
 import { AutoUpdater } from "./components/AutoUpdater";
 import { dirOf, LangCtx, providerTab, tFor, type Key, type Lang } from "./i18n";
@@ -36,6 +37,7 @@ export default function App() {
   const [provider, setProvider] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [pendingUpdate, setPendingUpdate] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [q, setQ] = useState("");
 
@@ -65,7 +67,14 @@ export default function App() {
             <img className="brand-img" src={logoUrl} alt="GeekNet — Network of Things" />
           </div>
           <div className="title">
-            <h1 className="ltr">GeekNet_Cashier</h1>
+            <h1 className="ltr">GeekNet_Cashier
+              {info?.version && (
+                <button className={`ver-chip ${pendingUpdate != null ? "pending" : ""}`} data-testid="ver-chip" onClick={() => setPage("updates")}
+                  title={pendingUpdate != null ? `עדכון לגרסה ${pendingUpdate} ממתין להתקנה. לחץ למסך העדכונים` : "הגרסה המותקנת"}>
+                  {pendingUpdate != null && <span className="ver-dot" aria-label="עדכון ממתין" />}{info.version}
+                </button>
+              )}
+            </h1>
             <p>{T("subtitle")}</p>
           </div>
           <div className="top-actions">
@@ -95,7 +104,7 @@ export default function App() {
         </nav>
 
         <main className="main">
-          <AutoUpdater info={info} />
+          <AutoUpdater info={info} onPending={setPendingUpdate} />
           {info?.demo && page !== "home" && <div className="banner demo">{info.preview ? T("previewPill") : T("demoPill")} — הנתונים במסך זה אינם אמיתיים</div>}
           {(page === "home" || page === "accounts") && (
             <div className="card tabs" role="tablist" aria-label="ספקים">
@@ -125,6 +134,7 @@ export default function App() {
 
         <LoopGuard />
         <ResetAlerts />
+        <FablePopupOpener />
         <footer className="footer">
           <nav className="bottombar" aria-label="ניווט מהיר">
             <button onClick={() => setPage("reports")}><BarChart3 size={20} />{T("bottom_reports")}</button>

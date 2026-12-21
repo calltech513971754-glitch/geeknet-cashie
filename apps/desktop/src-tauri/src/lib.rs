@@ -1383,8 +1383,28 @@ async fn check_update(app: tauri::AppHandle) -> CmdResult<Value> {
     use tauri_plugin_updater::UpdaterExt;
     let u = app.updater().map_err(err)?;
     match u.check().await.map_err(err)? {
-        Some(up) => Ok(json!({"configured": true, "available": true, "version": up.version, "notes": up.body, "date": up.date.map(|d| d.to_string())})),
-        None => Ok(json!({"configured": true, "available": false})),
+        Some(up) => {
+            set_main_title(&app, Some(&up.version));
+            Ok(json!({"configured": true, "available": true, "version": up.version, "notes": up.body, "date": up.date.map(|d| d.to_string())}))
+        }
+        None => {
+            set_main_title(&app, None);
+            Ok(json!({"configured": true, "available": false}))
+        }
+    }
+}
+
+/// Main window title: the installed version, and a dot with the new version while an update waits.
+fn main_title(version: &str, pending: Option<&str>) -> String {
+    match pending {
+        Some(v) => format!("GeekNet_Cashier {version}  ● עדכון {v} ממתין"),
+        None => format!("GeekNet_Cashier {version}"),
+    }
+}
+
+fn set_main_title(app: &AppHandle, pending: Option<&str>) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_title(&main_title(&app.package_info().version.to_string(), pending));
     }
 }
 
@@ -1585,6 +1605,7 @@ pub fn run() {
             // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
             biz_cmds::spawn_background(handle.clone());
             build_tray(app)?;
+            set_main_title(app.handle(), None);
             autostart_first_run(app.handle());
             Ok(())
         })
@@ -1666,6 +1687,7 @@ pub fn run() {
             biz_cmds::conv_timers,
             biz_cmds::conv_timer_action,
             biz_cmds::set_conv_timer_settings,
+            biz_cmds::set_fable_alarm,
             biz_cmds::open_timers_window,
             biz_cmds::hide_timers_window,
             biz_cmds::open_conv_timer_link,
@@ -1737,4 +1759,14 @@ pub fn run() {
         ])
         .run(ctx)
         .expect("error while running GeekNet_Cashier");
+}
+
+#[cfg(test)]
+mod title_tests {
+    #[test]
+    fn title_carries_version_and_marks_a_waiting_update() {
+        assert_eq!(super::main_title("0.1.58", None), "GeekNet_Cashier 0.1.58");
+        let t = super::main_title("0.1.58", Some("0.1.59"));
+        assert!(t.starts_with("GeekNet_Cashier 0.1.58") && t.contains('●') && t.contains("0.1.59"));
+    }
 }
