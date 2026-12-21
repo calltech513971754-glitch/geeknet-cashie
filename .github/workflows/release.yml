@@ -166,6 +166,7 @@ jobs:
           $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
           gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title "TEST $tag (not a release)" --notes "Temporary test build from a branch. Not an update; delete after the test." "$($exe.FullName)"
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
+      - name: Publish release (installed apps update from it)
         if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
