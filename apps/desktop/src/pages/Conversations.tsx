@@ -2,6 +2,8 @@
 // Never merged by email, time or title: one row = one (provider, source session id).
 import { Copy, ExternalLink, Pencil } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { useSingleClick } from "../clickDelay";
+import { useConvMenu } from "../components/ConvMenu";
 import { biz, type BizProject, type Conversation, type WorkRow } from "../bizApi";
 import { Bidi, Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "../components/common";
 import { cleanName, stamp, tokens } from "../format";
@@ -29,6 +31,13 @@ export function Conversations() {
   const [projects, setProjects] = useState<BizProject[]>([]);
   const [sel, setSel] = useState<Conversation | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const click = useSingleClick();
+  const menu = useConvMenu();
+  const jump = (c: Conversation) => {
+    click.cancel();
+    if (c.provider) biz.openConversation(c.provider, c.source_session_id, c.channel).then(() => setMsg("השיחה נפתחת…")).catch((er) => setMsg(String(er)));
+    else setMsg("ספק השיחה לא ידוע, ולכן אין לאן לקפוץ");
+  };
   const [ref, size] = useSize<HTMLDivElement>();
   const per = size ? Math.max(1, Math.floor((size.h - 34) / ROW_H)) : 25;
 
@@ -68,8 +77,8 @@ export function Conversations() {
                 <thead><tr><th style={{ width: "38%" }}>שיחה</th>{!sel && <th>חשבון</th>}<th>פרויקט</th><th style={{ width: 80 }}>בקשות</th><th style={{ width: 90 }}>טוקנים</th><th style={{ width: 120 }}>עודכן</th></tr></thead>
                 <tbody>
                   {data.items.map((c) => (
-                    <tr key={c.id} onClick={() => setSel(c)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
-                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto">{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
+                    <tr key={c.id} onClick={() => click.later(() => setSel(c))} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
+                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto" data-testid="conv-name" title="לחיצה כפולה או קליק ימני: פתח את השיחה המקורית" onDoubleClick={(e) => { e.stopPropagation(); jump(c); }} onContextMenu={menu.onContextMenu(() => jump(c))}>{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
                       {!sel && <td title={c.account_label ?? undefined}>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא ידוע</span>}</td>}
                       <td>{c.project_name ? [c.client_name, c.project_name].filter(Boolean).join(" · ") : c.folder ? <bdi>{c.folder}</bdi> : <span className="muted">—</span>}</td>
                       <td>{c.requests.toLocaleString("en-US")}</td>
@@ -83,6 +92,7 @@ export function Conversations() {
           </div>
           <Pager page={page} pages={pages} label={`עמוד ${page + 1} מתוך ${pages}`} onPage={setPage} />
         </Card>
+        {menu.node}
         {sel && <ConversationDetails c={sel} projects={projects} onClose={() => setSel(null)} onChanged={(m) => { setMsg(m); load(); }} />}
       </div>
     </div>
