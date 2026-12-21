@@ -33,6 +33,16 @@ export async function call<T>(cmd: string, args?: Record<string, unknown>): Prom
   }
 }
 
+/** Fires every few minutes while a Fable conversation stays active (sent by the app's background loop). */
+export async function onFableRemind(cb: () => void): Promise<() => void> {
+  if (!inTauri) {
+    window.addEventListener("fable-remind", cb);
+    return () => window.removeEventListener("fable-remind", cb);
+  }
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen("fable-remind", cb);
+}
+
 export async function onDataChanged(cb: () => void): Promise<() => void> {
   if (!inTauri) return () => {};
   const { listen } = await import("@tauri-apps/api/event");
