@@ -378,3 +378,14 @@ Round 2 (test-1190ce5, PR 51 + main incl. PR 49), via computer use:
 | Conversations screen: right-click a Claude row cell | Our menu — passed |
 | Conversations screen: double-click the project cell of "Reply with OK" | ChatGPT app opened that conversation — passed |
 | Grok browser row without id → grok.com, Gemini, claude.ai web chats, VS Code, timer pop-up | **not run** (no such live rows / no new conversation during the run) |
+
+## 2026-12-21 15:20 UTC — open the same Claude desktop session instead of a new one
+
+Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app Code session opens a NEW session
+(`claude://code/new`), not that conversation. Change: try `claude --desktop --resume <session id>` first.
+
+| Check | Result |
+|---|---|
+| Unit tests (session id filter, confirmation line) | passed (cloud) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | passed (cloud) |
+| Real session opens in Claude desktop on a PC | not run yet |
