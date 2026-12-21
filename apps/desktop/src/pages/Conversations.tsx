@@ -35,7 +35,7 @@ export function Conversations() {
   const menu = useConvMenu();
   const jump = (c: Conversation) => {
     click.cancel();
-    if (c.provider) biz.openConversation(c.provider, c.source_session_id, c.channel).then(() => setMsg("השיחה נפתחת…")).catch((er) => setMsg(String(er)));
+    if (c.provider) biz.openConversation(c.provider, c.source_session_id, c.channel).then((exact) => setMsg(biz.openedText(exact))).catch((er) => setMsg(String(er)));
     else setMsg("ספק השיחה לא ידוע, ולכן אין לאן לקפוץ");
   };
   const [ref, size] = useSize<HTMLDivElement>();

@@ -671,11 +671,26 @@ pub fn conversation_link(provider: &str, session_id: &str, channel: Option<&str>
     }
 }
 
+/// Where to send the user when there is no link to the conversation itself: the provider's own
+/// app or site, where they pick the conversation by hand. Claude Code sessions inside the Claude
+/// desktop app get the app's documented `claude://code/new` (opens its Code view; nothing is sent).
+/// Terminal / VS Code / API rows have no such place.
+pub fn provider_home_link(provider: &str, channel: Option<&str>) -> Option<&'static str> {
+    match (provider, channel) {
+        ("anthropic", Some("desktop")) => Some("claude://code/new"),
+        (_, Some("cli" | "vscode" | "jetbrains" | "api")) => None,
+        ("anthropic", _) => Some("https://claude.ai/recents"),
+        ("openai", _) => Some("https://chatgpt.com/"),
+        ("google", _) => Some("https://gemini.google.com/app"),
+        ("xai", _) => Some("https://grok.com/"),
+        _ => None,
+    }
+}
+
 /// Why a conversation has no jump link, in plain Hebrew for the user.
 pub fn no_link_reason(provider: &str, channel: Option<&str>) -> &'static str {
     match (provider, channel) {
-        ("anthropic", Some("desktop")) => "שיחה באפליקציית Claude לשולחן העבודה: ל־Anthropic אין קישור רשמי לפתיחת שיחה קיימת שם",
-        ("anthropic", _) => "שיחת Claude Code בטרמינל (CLI): אין דרך רשמית לקפוץ לחלון טרמינל",
+                ("anthropic", _) => "שיחת Claude Code בטרמינל (CLI): אין דרך רשמית לקפוץ לחלון טרמינל",
         ("google", _) => "שיחת Gemini / Antigravity CLI: אין דרך רשמית לקפוץ אליה. רק שיחות Gemini בדפדפן נפתחות",
         ("xai", _) => "שיחת Grok Build: אין דרך רשמית לקפוץ אליה. רק שיחות Grok בדפדפן נפתחות",
         _ => "אין קישור רשמי לשיחה הזו",
@@ -691,6 +706,9 @@ pub fn safe_conversation_link(url: &str) -> bool {
     }
     if let Some(t) = url.strip_prefix("codex://threads/") {
         return tail_ok(t);
+    }
+    if url == "claude://code/new" {
+        return true;
     }
     safe_open_url(url)
 }
@@ -869,16 +887,22 @@ impl Store {
 
     /// The jump link for a conversation seen anywhere in the app (activity row, Conversations
     /// screen). The channel comes from the stored conversation when there is one; the page's hint
-    /// is used only when none is stored. `Err` carries the reason there is no link.
-    pub fn conversation_open_link(&self, provider: &str, session_id: &str, channel_hint: Option<&str>) -> Result<std::result::Result<String, &'static str>> {
-        let stored: Option<Option<String>> = self
-            .conn
-            .query_row("SELECT channel FROM conversations WHERE source_session_id=?1 LIMIT 1", [session_id], |r| r.get(0))
-            .optional()?;
+    /// is used only when none is stored. `Ok((link, true))` opens the conversation itself,
+    /// `Ok((link, false))` only the provider's app or site ([`provider_home_link`]); `Err` carries
+    /// the reason there is nothing to open.
+    pub fn conversation_open_link(&self, provider: &str, session_id: Option<&str>, channel_hint: Option<&str>) -> Result<std::result::Result<(String, bool), &'static str>> {
+        let stored: Option<Option<String>> = match session_id {
+            Some(sid) => self.conn.query_row("SELECT channel FROM conversations WHERE source_session_id=?1 LIMIT 1", [sid], |r| r.get(0)).optional()?,
+            None => None,
+        };
         let channel = stored.flatten().or_else(|| channel_hint.map(str::to_string));
-        Ok(match conversation_link(provider, session_id, channel.as_deref()) {
-            Some(l) if safe_conversation_link(&l) => Ok(l),
-            _ => Err(no_link_reason(provider, channel.as_deref())),
+        let exact = session_id.and_then(|sid| conversation_link(provider, sid, channel.as_deref())).filter(|l| safe_conversation_link(l));
+        Ok(match exact {
+            Some(l) => Ok((l, true)),
+            None => match provider_home_link(provider, channel.as_deref()) {
+                Some(l) if safe_conversation_link(l) => Ok((l.to_string(), false)),
+                _ => Err(no_link_reason(provider, channel.as_deref())),
+            },
         })
     }
 
@@ -1185,11 +1209,20 @@ mod tests {
         s.conn
             .execute("INSERT INTO conversations(id,provider,source_session_id,tool,channel,created_at,updated_at) VALUES('c1','anthropic','7676fdbc-f936-4a1b','x','vscode','t','t')", [])
             .unwrap();
-        assert_eq!(s.conversation_open_link("anthropic", "7676fdbc-f936-4a1b", Some("cli")).unwrap(), Ok("vscode://anthropic.claude-code/open?session=7676fdbc-f936-4a1b".into()));
-        assert!(s.conversation_open_link("anthropic", "aaaaaaaa-bbbb", Some("cli")).unwrap().is_err());
-        assert_eq!(s.conversation_open_link("openai", "aaaaaaaa-bbbb", Some("desktop")).unwrap(), Ok("https://chatgpt.com/c/aaaaaaaa-bbbb".into()));
-        assert_eq!(s.conversation_open_link("xai", "grok.com:abcdef123", None).unwrap(), Ok("https://grok.com/c/abcdef123".into()));
-        assert!(s.conversation_open_link("google", "aaaaaaaa-bbbb", None).unwrap().unwrap_err().contains("Gemini"));
+        let open = |p: &str, sid: Option<&str>, ch: Option<&str>| s.conversation_open_link(p, sid, ch).unwrap();
+        assert_eq!(open("anthropic", Some("7676fdbc-f936-4a1b"), Some("cli")), Ok(("vscode://anthropic.claude-code/open?session=7676fdbc-f936-4a1b".into(), true)));
+        assert_eq!(open("openai", Some("aaaaaaaa-bbbb"), Some("desktop")), Ok(("https://chatgpt.com/c/aaaaaaaa-bbbb".into(), true)));
+        assert_eq!(open("xai", Some("grok.com:abcdef123"), None), Ok(("https://grok.com/c/abcdef123".into(), true)));
+        // no link to the conversation itself: the provider's app or site, marked as not exact
+        assert_eq!(open("anthropic", Some("aaaaaaaa-bbbb"), Some("desktop")), Ok(("claude://code/new".into(), false)));
+        assert_eq!(open("xai", None, Some("browser")), Ok(("https://grok.com/".into(), false)));
+        assert_eq!(open("google", None, None), Ok(("https://gemini.google.com/app".into(), false)));
+        assert_eq!(open("openai", None, Some("browser")), Ok(("https://chatgpt.com/".into(), false)));
+        // a terminal has no window we may focus
+        assert!(open("anthropic", Some("aaaaaaaa-bbbb"), Some("cli")).is_err());
+        assert!(open("google", Some("aaaaaaaa-bbbb"), Some("cli")).unwrap_err().contains("Gemini"));
+        assert!(safe_conversation_link("claude://code/new"));
+        assert!(!safe_conversation_link("claude://code/new?q=rm"));
     }
 
     #[test]

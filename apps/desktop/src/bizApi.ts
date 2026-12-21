@@ -75,7 +75,9 @@ export const biz = {
   hideTimersWindow: () => call<void>("hide_timers_window"),
   openConvTimerLink: (id: number) => call<void>("open_conv_timer_link", { id }),
   /** Double-click on a conversation name: open its window (link built in Rust). */
-  openConversation: (provider: string, sessionId: string, channel?: string | null) => call<void>("open_conversation", { provider, sessionId, channel: channel ?? null }),
+  openConversation: (provider: string, sessionId: string | null, channel?: string | null) => call<boolean>("open_conversation", { provider, sessionId, channel: channel ?? null }),
+  /** What to tell the user after openConversation: the conversation itself, or only the provider's app/site. */
+  openedText: (exact: boolean) => (exact ? "השיחה נפתחת…" : "אין קישור רשמי לשיחה עצמה, אז נפתחה האפליקציה או האתר של הספק. בחר שם את השיחה."),
   subscriptions: () => call<{ items: SubItem[]; pending: PendingAccount[] }>("subscriptions_overview"),
   addSubscription: (sub: Partial<Subscription> & { provider: string; label: string }) => call<Subscription>("add_subscription", { sub: { id: "", plan_source: "user", archived: false, created_at: "", updated_at: "", account_email: null, workspace: null, plan_kind: null, connection_kind: null, monthly_price: null, price_currency: null, ...sub } }),
   updateSubscription: (sub: Subscription) => call<void>("update_subscription", { sub }),
