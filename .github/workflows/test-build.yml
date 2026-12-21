@@ -1,0 +1,25 @@
+name: test-build
+on:
+  push:
+    branches: ["claude/test-build-*"]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  prerelease:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GeekNet_Cashier-windows-unsigned-e866a4f7369bab2e45e49909fecf7ac34e69a8c0
+          run-id: 50759550967
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: art
+      - name: Prerelease for a PC test (not used by the updater)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -R art
+          exe=$(find art -name '*.exe' -path '*nsis*' | head -1)
+          cp "$exe" GeekNet_Cashier-test-e866a4f-setup.exe
+          gh release create test-e866a4f GeekNet_Cashier-test-e866a4f-setup.exe --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Test build e866a4f (PR 49, not a release)" --notes "Unsigned test build of PR 49 for a check on one PC. Will be deleted."
