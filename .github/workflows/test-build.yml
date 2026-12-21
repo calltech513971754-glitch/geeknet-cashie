@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: GeekNet_Cashier-windows-unsigned-e866a4f7369bab2e45e49909fecf7ac34e69a8c0
+          name: GeekNet_Cashier-windows-unsigned-f0665ef30165c5c7168e65697269bef17537667c
           run-id: 50759550967
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: art
