@@ -55,6 +55,28 @@ export function saveLoopSettings(s: LoopSettings) {
 export type LoopHit = { run_id: string; label: string; provider: string | null; project: string | null; signals: { rule: string; evidence_he: string; evidence_en: string }[] };
 
 /** Synthesised siren (no audio file): a tone sweeping up and down, for `secs` seconds. */
+/** Soft two-note reminder (about one second, quiet). Returns a function that stops it. */
+export function playSoftChime(): () => void {
+  const AC = (window as unknown as { AudioContext?: typeof AudioContext }).AudioContext
+    ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return () => {};
+  try {
+    const ctx = new AC();
+    [660, 880].forEach((f, i) => {
+      const o = ctx.createOscillator(); const g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+      const t0 = ctx.currentTime + i * 0.28;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.08, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
+      o.start(t0); o.stop(t0 + 0.62);
+    });
+    const close = () => { ctx.close().catch(() => {}); };
+    window.setTimeout(close, 1300);
+    return close;
+  } catch {
+    return () => {};
+  }
+}
+
 export function playSiren(secs: number): () => void {
   if (secs <= 0) return () => {};
   const AC = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext

@@ -102,15 +102,15 @@ describe("jump back to the conversation", () => {
 });
 
 describe("Fable alarm and model switch in the pop-up", () => {
-  it("sirens once per new Fable conversation, flashes, and the Settings switch turns it off", async () => {
+  it("chimes softly once per new Fable conversation, pulses, and the Settings switch turns it off", async () => {
     const { FableAlarm } = await import("../components/FableAlarm");
     const lg = await import("../components/LoopGuard");
-    const siren = vi.spyOn(lg, "playSiren").mockReturnValue(() => {});
+    const siren = vi.spyOn(lg, "playSoftChime").mockReturnValue(() => {});
     localStorage.clear();
     const s = { session_id: "fab1", title: "בניית אתר", account: null, channel: "cli", provider: "anthropic", last: new Date().toISOString(), tokens: 10, row: {} as never };
     const { rerender } = render(<FableAlarm list={[s]} />);
     expect((await screen.findByTestId("fable-alarm")).className).toContain("flash");
-    expect(screen.getByText("Fable התחיל לעבוד!")).toBeTruthy();
+    expect(screen.getByText("תזכורת: שיחת Fable פעילה")).toBeTruthy();
     rerender(<FableAlarm list={[{ ...s }]} />);
     expect(siren).toHaveBeenCalledTimes(1);
     cleanup();
