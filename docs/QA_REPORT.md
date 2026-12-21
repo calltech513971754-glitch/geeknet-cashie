@@ -312,3 +312,12 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 | A prompt in a paused session is really blocked by Claude Code | owner's PC | **not run** (no command line or Claude app access from this session) |
 | Stop now at the next tool call; clear old; new session / other agent window launch | owner's PC | **not run** |
 | Fable alert sound on a real Fable conversation | owner's PC | **not run** (no Fable activity in the last 10 minutes) |
+
+## Client's PC check (DESKTOP-LQMQBQ0, app 0.1.52) and ChatGPT chat-mode fixes — 2026-12-21
+| Check | Where | Result |
+|---|---|---|
+| Installed version = latest release (0.1.52), DB schema 8 | client's PC, Updates screen | passed |
+| Timer pop-up "+" for new project (audit shows `project_add` + `conv_timer_assign` on 2026-12-20) | client's PC, DB copy | passed |
+| "קפוץ לשיחה" on a ChatGPT chat-mode timer | client's PC, computer use | **failed** on 0.1.52: ChatGPT app shows "Failed to resume chat — thread not loaded" (`codex://threads/` does not open chat-mode ids). Fixed: chat rows (channel `desktop`) open `https://chatgpt.com/c/<id>`; unit test only, not yet seen on a PC |
+| ChatGPT chat rows have an account | client's PC, DB copy | **failed** on 0.1.52: 325 rows "בלי שם חשבון". `codex.db` `host_id` = `chatgpt:<account id>:<user id>` (same id as Codex `creator_account_id`). Fixed: catalog reader sets `account_id`; fixture-tested only |
+| VS Code Claude Code sessions in Conversations | client's PC, DB copy | passed: 289 `vscode` + 313 `sdk` conversations from transcripts; hooks/OTEL data (tokens) for 22 sessions only |
