@@ -3,11 +3,12 @@
 // right away (pop-up) or after the conversation ended. Several conversations run at once: each row
 // is its own measurement. An ended + assigned timer becomes a draft time entry (approval as usual).
 import { cleanName } from "../format";
-import { Check, ExternalLink, EyeOff, Maximize2, Plus, Square, Timer, X } from "lucide-react";
+import { ArrowLeftRight, Check, ExternalLink, EyeOff, Maximize2, Plus, Square, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, onDataChanged } from "../api";
+import { api, onDataChanged, type HandoffTarget } from "../api";
 import { biz, type BizOverview, type ConvTimer, type ConvTimers } from "../bizApi";
 import { providerName } from "../i18n";
+import { FableAlarm, fableSirenOn, useActiveFable } from "./FableAlarm";
 
 const err = (e: unknown) => "שגיאה: " + String(e).replace(/^Error:\s*/, "");
 
@@ -63,7 +64,42 @@ function NewItem({ kind, clientName, say, onDone }: { kind: "client" | "project"
   );
 }
 
-function Row({ t, ov, now, say, reload, refreshOv }: { t: ConvTimer; ov: BizOverview | null; now: number; say: (m: string) => void; reload: () => void | Promise<void>; refreshOv: () => Promise<void> }) {
+/** Only Claude Code goes through the app's gate hook, so only it can be moved to another model. */
+export const canSwitchModel = (t: Pick<ConvTimer, "provider" | "tool" | "state">) =>
+  t.provider === "anthropic" && t.state === "running" && /claude[\s_]?code/i.test(t.tool ?? "");
+
+const MODELS: { v: HandoffTarget; label: string }[] = [
+  { v: "sonnet", label: "Sonnet (זול יותר)" },
+  { v: "opus", label: "Opus" },
+  { v: "codex", label: "Codex (מנוי OpenAI)" },
+];
+
+/** Switch model = summary note + new Claude Code (or Codex) window on the chosen model; the old
+ *  conversation is closed by the gate. A running conversation's model can't be changed from outside. */
+function ModelSwitch({ t, say }: { t: ConvTimer; say: (m: string) => void }) {
+  const [to, setTo] = useState<HandoffTarget>("sonnet");
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const h = await api.sessionHandoff(t.session_id, true, to);
+      const who = to === "codex" ? "Codex" : `Claude Code על ${to === "sonnet" ? "Sonnet" : "Opus"}`;
+      if (!h.launched) { try { await navigator.clipboard.writeText(h.prompt); } catch { /* no clipboard */ } }
+      say(h.launched ? `נפתח חלון ${who} שממשיך מהשיחה. השיחה הישנה נסגרה.` : `השיחה הישנה נסגרה, אבל חלון חדש לא נפתח${h.launch_error ? ` (${h.launch_error})` : ""}. ההנחיה הועתקה: הדבק אותה ב־${who}.`);
+    } catch (e) { say(err(e)); }
+    setBusy(false);
+  };
+  return (
+    <div className="ct-model" data-testid="ct-model">
+      <select aria-label="החלף מודל" value={to} disabled={busy} onChange={(e) => setTo(e.target.value as HandoffTarget)}>
+        {MODELS.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}
+      </select>
+      <button className="btn" disabled={busy} onClick={() => void go()} title="שומר סיכום, סוגר את השיחה הזו ופותח חלון חדש על המודל שבחרת"><ArrowLeftRight size={14} /> החלף מודל</button>
+    </div>
+  );
+}
+
+function Row({ t, ov, now, say, reload, refreshOv, fable }: { t: ConvTimer; ov: BizOverview | null; now: number; say: (m: string) => void; reload: () => void | Promise<void>; refreshOv: () => Promise<void>; fable?: boolean }) {
   const [client, setClient] = useState<number | null>(t.client_id);
   const [project, setProject] = useState<number | null>(t.project_id);
   const [adding, setAdding] = useState<"client" | "project" | null>(null);
@@ -72,12 +108,13 @@ function Row({ t, ov, now, say, reload, refreshOv }: { t: ConvTimer; ov: BizOver
   const open = t.state === "running" || t.state === "ended";
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); say(ok); await reload(); } catch (e) { say(err(e)); } };
   return (
-    <div className="ct-row" data-testid="conv-timer" data-state={t.state}>
+    <div className={`ct-row ${fable ? "ct-fable" : ""}`} data-testid="conv-timer" data-state={t.state}>
       <div className="ct-head">
         <span className="ct-title" title={cleanName(t.title) ?? t.session_id}>{cleanName(t.title) ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`}</span>
         {t.open_link && <button className="icon-btn sm ct-open" data-testid="ct-open" title="קפוץ לשיחה" aria-label="קפוץ לשיחה"
           onClick={() => biz.openConvTimerLink(t.id).then(() => say("השיחה נפתחת…")).catch((e) => say(err(e)))}><ExternalLink size={14} /></button>}
         <strong className="ct-clock ltr">{clock(liveSeconds(t, now))}</strong>
+        {fable && <span className="badge bad">Fable</span>}
         <span className={`badge ${t.state === "running" ? "ok" : t.state === "ended" ? "warn" : ""}`}>{stateLabel(t)}</span>
       </div>
       <div className="hint ct-meta">{toolLabel(t)}{t.folder ? ` · ${t.folder}` : ""} · התחיל {new Date(t.started_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
@@ -128,13 +165,14 @@ function Row({ t, ov, now, say, reload, refreshOv }: { t: ConvTimer; ov: BizOver
           {t.state === "running" && <button className="btn" title="השיחה הסתיימה: עצור את המדידה עכשיו" onClick={() => act(() => biz.convTimerAction("stop", t.id), "המדידה נעצרה")}><Square size={14} /> סיים</button>}
           <button className="btn" title="לא עבודה ללקוח: סגור בלי רישום שעות" onClick={() => act(() => biz.convTimerAction("dismiss", t.id), "נסגר בלי רישום שעות")}><X size={14} /> לא לחיוב</button>
           </div>
+          {canSwitchModel(t) && <ModelSwitch t={t} say={say} />}
         </div>
       )}
     </div>
   );
 }
 
-export function ConversationTimers({ compact = false }: { compact?: boolean }) {
+export function ConversationTimers({ compact = false, fableIds = [] }: { compact?: boolean; fableIds?: string[] }) {
   const [data, setData] = useState<ConvTimers | null>(null);
   const [ov, setOv] = useState<BizOverview | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -187,7 +225,7 @@ export function ConversationTimers({ compact = false }: { compact?: boolean }) {
           {compact && <button className="btn" onClick={() => api.focusMainWindow().catch(() => {})}>הוסף לקוח</button>}
         </div>
       )}
-      {open.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={afterAction} refreshOv={refreshOv} />)}
+      {open.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={afterAction} refreshOv={refreshOv} fable={t.provider === "anthropic" && fableIds.includes(t.session_id)} />)}
       {done.length > 0 && <div className="ct-done"><div className="hint">נסגרו לאחרונה</div>{done.map((t) => <Row key={t.id} t={t} ov={ov} now={now} say={setMsg} reload={load} refreshOv={refreshOv} />)}</div>}
       {!compact && cfg && (
         <div className="mini-form ct-cfg">
@@ -203,6 +241,7 @@ export function ConversationTimers({ compact = false }: { compact?: boolean }) {
 
 /** Always-on-top pop-up (`#timers`), opened by the app when a conversation starts or ends unassigned. */
 export function TimersPopup() {
+  const fable = useActiveFable(fableSirenOn());
   return (
     <div className="mini tp" dir="rtl" data-testid="timers-popup">
       <div className="tp-head">
@@ -212,7 +251,8 @@ export function TimersPopup() {
           <button className="icon-btn sm" title="הסתר (המדידה ממשיכה)" aria-label="הסתר" onClick={() => biz.hideTimersWindow().catch(() => {})}><X size={14} /></button>
         </span>
       </div>
-      <ConversationTimers compact />
+      <FableAlarm list={fable} />
+      <ConversationTimers compact fableIds={fable.map((s) => s.session_id)} />
     </div>
   );
 }

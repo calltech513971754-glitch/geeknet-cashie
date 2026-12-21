@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { applyAppearance, defaultAppearance, fonts, loadAppearance, saveAppearance, type Appearance } from "../appearance";
 import { biz, type Branding, type GuardConfig } from "../bizApi";
 import { Card, More } from "../components/common";
+import { fableSirenOn, setFableSiren } from "../components/FableAlarm";
 import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
 
 const err = (e: unknown) => "שגיאה: " + String(e).replace(/^Error:\s*/, "");
@@ -45,6 +46,7 @@ export function GuardTab({ say }: { say: (m: string) => void }) {
   const [loop, setLoop] = useState<LoopSettings>(loadLoopSettings);
   useEffect(() => { biz.getGuardConfig().then(setCfg).catch((e) => say(err(e))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const setL = (p: Partial<LoopSettings>) => { const n = { ...loop, ...p }; setLoop(n); saveLoopSettings(n); };
+  const [fable, setFable] = useState(fableSirenOn);
   const num = (v: string, lo: number, hi: number) => Math.min(hi, Math.max(lo, /^\d+$/.test(v) ? Number(v) : lo));
   if (!cfg) return <Card title="התראת לולאה"><p className="hint">טוען…</p></Card>;
   const set = (p: Partial<GuardConfig>) => setCfg({ ...cfg, ...p });
@@ -70,6 +72,7 @@ export function GuardTab({ say }: { say: (m: string) => void }) {
         <div className="form">
           <label>אורך הסירנה (שניות)<input className="ltr" style={{ width: 90 }} value={loop.sirenSecs} onChange={(e) => setL({ sirenSecs: Math.min(60, /^\d+$/.test(e.target.value) ? Number(e.target.value) : 0) })} /></label>
           <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" checked={loop.dnd} onChange={(e) => setL({ dnd: e.target.checked })} /> נא לא להפריע: בלי סירנה (החלון והספירה נשארים)</label>
+          <label style={{ flexDirection: "row", alignItems: "center", gap: 8 }}><input type="checkbox" data-testid="fable-siren-toggle" checked={fable} onChange={(e) => { setFableSiren(e.target.checked); setFable(e.target.checked); }} /> סירנה והבהוב אדום בחלון הטיימר כששיחת Fable מתחילה</label>
         </div>
         <div className="row" style={{ marginTop: 8 }}>
           <button className="btn" onClick={() => playSiren(loop.sirenSecs)} disabled={loop.sirenSecs === 0}>השמע לבדיקה</button>
