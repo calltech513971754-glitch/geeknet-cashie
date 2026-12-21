@@ -17,6 +17,11 @@ on:
   push:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      publish_test:
+        description: "Dry run only (not main): also publish the installer as a temporary PRERELEASE test-<sha> for a PC test. Never marked latest, so installed apps ignore it. Delete it after the test."
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -151,7 +156,16 @@ jobs:
             latest.json
           if-no-files-found: error
           retention-days: 3
-      - name: Publish release (installed apps update from it)
+      - name: Dry run - temporary test prerelease for a PC test (not main, only when asked)
+        if: github.ref != 'refs/heads/main' && inputs.publish_test
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "test-" + $env:GITHUB_SHA.Substring(0, 7)
+          $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title "TEST $tag (not a release)" --notes "Temporary test build from a branch. Not an update; delete after the test." "$($exe.FullName)"
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
         if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
