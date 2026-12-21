@@ -11,8 +11,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: GeekNet_Cashier-windows-unsigned-00b46cc7cb7e25a48d804e6d568251e3dd2a4c6e
-          run-id: 50764244082
+          name: GeekNet_Cashier-windows-unsigned-1e84c40dbf96696664cffaa4534dd9760935439f
+          run-id: 50770571222
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: art
       - name: Prerelease for a PC test (not used by the updater)
@@ -20,5 +20,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           exe=$(find art -name '*.exe' -path '*nsis*' | head -1)
-          cp "$exe" GeekNet_Cashier-test-e966bd8-setup.exe
-          gh release create test-e966bd8 GeekNet_Cashier-test-e966bd8-setup.exe --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Test build e966bd8 (PR 51, not a release)" --notes "Unsigned test build of PR 51 for a check on one PC. Will be deleted."
+          cp "$exe" GeekNet_Cashier-test-1190ce5-setup.exe
+          gh release create test-1190ce5 GeekNet_Cashier-test-1190ce5-setup.exe --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Test build 1190ce5 (PR 51, not a release)" --notes "Unsigned test build of PR 51 for a check on one PC. Will be deleted."
