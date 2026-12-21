@@ -1687,6 +1687,7 @@ pub fn run() {
             biz_cmds::conv_timers,
             biz_cmds::conv_timer_action,
             biz_cmds::set_conv_timer_settings,
+            biz_cmds::set_fable_alarm,
             biz_cmds::open_timers_window,
             biz_cmds::hide_timers_window,
             biz_cmds::open_conv_timer_link,

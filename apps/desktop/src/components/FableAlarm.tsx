@@ -30,7 +30,11 @@ function testSession(now: number): FableSession | null {
 }
 
 export const fableSirenOn = () => localStorage.getItem(FABLE_SIREN_KEY) !== "off";
-export const setFableSiren = (on: boolean) => localStorage.setItem(FABLE_SIREN_KEY, on ? "on" : "off");
+export const setFableSiren = (on: boolean) => {
+  localStorage.setItem(FABLE_SIREN_KEY, on ? "on" : "off");
+  // the background check that opens the pop-up while the windows are hidden reads it from the database
+  void biz.setFableAlarm(on).catch(() => {});
+};
 
 /** Ids not seen under `key` yet; records them (shared by every window of the app on this PC). */
 export function takeFresh(key: string, ids: string[]): string[] {
