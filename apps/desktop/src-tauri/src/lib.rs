@@ -16,6 +16,7 @@ mod demo;
 mod env_probe;
 mod providers;
 mod session_cmds;
+mod sound;
 
 use geeknet_collector::{antigravity_cli, claude_settings, codex_logs, codex_settings, gemini_desktop, gemini_settings, grok_daemon_log, grok_desktop, grok_settings};
 use geeknet_core::model::RunState;
@@ -1688,6 +1689,7 @@ pub fn run() {
             biz_cmds::conv_timer_action,
             biz_cmds::set_conv_timer_settings,
             biz_cmds::set_fable_alarm,
+            biz_cmds::play_fable_chime,
             biz_cmds::open_timers_window,
             biz_cmds::hide_timers_window,
             biz_cmds::open_conv_timer_link,
