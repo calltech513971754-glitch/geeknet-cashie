@@ -61,6 +61,8 @@ pub struct ConvTimer {
     pub client_name: Option<String>,
     pub work_item_id: Option<i64>,
     pub time_entry_id: Option<i64>,
+    /// false = measured and recorded in the project's hours, but never charged.
+    pub billable: bool,
     /// Measured seconds so far (running: until now; ended: until the end).
     pub seconds: i64,
     /// Where a click jumps back into the conversation (see `subs::conversation_link`).
@@ -100,15 +102,16 @@ impl Store {
         // future timestamps (clock skew) count as now
         let at_t = at.and_then(parse).map(|t| t.min(now_t)).unwrap_or(now_t);
         let at_s = at_t.to_rfc3339();
-        let last: Option<(i64, String, String, Option<i64>, Option<i64>, Option<String>)> = self
+        #[allow(clippy::type_complexity)]
+        let last: Option<(i64, String, String, Option<i64>, Option<i64>, Option<String>, bool)> = self
             .conn
             .query_row(
-                "SELECT id, state, MAX(COALESCE(ended_at, last_activity_at), last_activity_at), project_id, work_item_id, end_reason FROM conversation_timers WHERE provider=?1 AND session_id=?2 ORDER BY id DESC LIMIT 1",
+                "SELECT id, state, MAX(COALESCE(ended_at, last_activity_at), last_activity_at), project_id, work_item_id, end_reason, billable FROM conversation_timers WHERE provider=?1 AND session_id=?2 ORDER BY id DESC LIMIT 1",
                 params![provider, sid],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
             )
             .optional()?;
-        if let Some((id, state, last_at, _, _, _)) = &last {
+        if let Some((id, state, last_at, ..)) = &last {
             if state == "running" {
                 if parse(last_at).is_none_or(|l| at_t > l) {
                     self.conn.execute("UPDATE conversation_timers SET last_activity_at=?2 WHERE id=?1", params![id, at_s])?;
@@ -133,7 +136,7 @@ impl Store {
         }
         // the previous segment's project (or the conversation's / folder's) carries over
         let (project_id, work_item_id) = match &last {
-            Some((_, _, _, p @ Some(_), w, _)) => (*p, *w),
+            Some((_, _, _, p @ Some(_), w, ..)) => (*p, *w),
             _ => {
                 let folder = self.session_project(sid)?;
                 (self.project_of_session(Some(sid), folder.as_deref())?, None)
@@ -141,15 +144,17 @@ impl Store {
         };
         // an anonymous conversation stays anonymous (and quiet) in its next segments
         let anon = project_id.is_none() && last.as_ref().is_some_and(|l| l.5.as_deref() == Some(ANON));
+        // so does the billing channel the owner chose for it
+        let billable = last.as_ref().is_none_or(|l| l.6);
         let idle_d = Duration::minutes(self.conv_timer_idle_min()?);
         // stopped by hand but still working on the same project: carry on measuring without asking again
         let resumed_assigned = project_id.is_some()
             && last.as_ref().is_some_and(|l| l.5.as_deref() == Some("manual") && parse(&l.2).is_some_and(|e| at_t - e < idle_d));
         let tool = tool.map(str::trim).filter(|t| !t.is_empty()).map(|t| t.chars().take(60).collect::<String>());
         self.conn.execute(
-            "INSERT INTO conversation_timers(provider,session_id,tool,started_at,last_activity_at,state,project_id,work_item_id,end_reason,notified_start,notified_end,created_at)
-             VALUES(?1,?2,?3,?4,?4,'running',?5,?6,?7,?8,?8,?9)",
-            params![provider, sid, tool, at_s, project_id, work_item_id, anon.then_some(ANON), (anon || resumed_assigned) as i64, now()],
+            "INSERT INTO conversation_timers(provider,session_id,tool,started_at,last_activity_at,state,project_id,work_item_id,end_reason,notified_start,notified_end,created_at,billable)
+             VALUES(?1,?2,?3,?4,?4,'running',?5,?6,?7,?8,?8,?9,?10)",
+            params![provider, sid, tool, at_s, project_id, work_item_id, anon.then_some(ANON), (anon || resumed_assigned) as i64, now(), billable],
         )?;
         Ok(Some(self.conn.last_insert_rowid()))
     }
@@ -219,6 +224,16 @@ impl Store {
         self.get_conv_timer(id)?.ok_or_else(|| StoreError::Invalid("vanished".into()))
     }
 
+    /// Choose the channel of an open timer: billable, or measured without billing. The measuring
+    /// itself does not change, and later segments of the conversation keep the choice.
+    pub fn set_conv_timer_billable(&self, id: i64, billable: bool, actor: &str) -> Result<()> {
+        let n = self.conn.execute("UPDATE conversation_timers SET billable=?2 WHERE id=?1 AND state IN ('running','ended')", params![id, billable])?;
+        if n == 0 {
+            return Err(StoreError::Invalid("this timer is already closed; change its time entry instead".into()));
+        }
+        self.audit(actor, "conv_timer_billable", &id.to_string(), "ok", Some(if billable { "billable" } else { "not_billable" }))
+    }
+
     /// Not client work: close the timer without any time entry (audited).
     pub fn dismiss_conv_timer(&self, id: i64, actor: &str) -> Result<()> {
         let n = self.conn.execute(
@@ -270,9 +285,9 @@ impl Store {
         let desc: String = desc.chars().take(1000).collect();
         let tx = self.conn.transaction()?;
         tx.execute(
-            "INSERT INTO time_entries(project_id,work_item_id,user_name,source,started_at,ended_at,minutes,work_date,description,state,created_at)
-             VALUES(?1,?2,'owner','timer',?3,?4,?5,?6,?7,'draft',?8)",
-            params![project_id, t.work_item_id, t.started_at, t.ended_at, minutes, day, desc, now()],
+            "INSERT INTO time_entries(project_id,work_item_id,user_name,source,started_at,ended_at,minutes,work_date,description,state,created_at,billable)
+             VALUES(?1,?2,'owner','timer',?3,?4,?5,?6,?7,'draft',?8,?9)",
+            params![project_id, t.work_item_id, t.started_at, t.ended_at, minutes, day, desc, now(), t.billable],
         )?;
         let entry = tx.last_insert_rowid();
         tx.execute("UPDATE conversation_timers SET state='recorded', time_entry_id=?2 WHERE id=?1 AND state='ended'", params![id, entry])?;
@@ -299,7 +314,7 @@ impl Store {
                     (SELECT COALESCE(c.manual_title,c.source_title,c.first_message_title) FROM conversations c WHERE c.source_session_id=t.session_id LIMIT 1),
                     (SELECT project FROM session_projects s WHERE s.session_id=t.session_id),
                     t.started_at,t.last_activity_at,t.ended_at,t.state,t.end_reason,t.project_id,p.name,p.client_id,cl.name,t.work_item_id,t.time_entry_id,
-                    (SELECT c.channel FROM conversations c WHERE c.source_session_id=t.session_id LIMIT 1)
+                    (SELECT c.channel FROM conversations c WHERE c.source_session_id=t.session_id LIMIT 1),t.billable
                FROM conversation_timers t LEFT JOIN biz_projects p ON p.id=t.project_id LEFT JOIN clients cl ON cl.id=p.client_id
                {filter} ORDER BY t.id DESC"
         );
@@ -332,6 +347,7 @@ impl Store {
                 client_name: r.get(14)?,
                 work_item_id: r.get(15)?,
                 time_entry_id: r.get(16)?,
+                billable: r.get(18)?,
                 seconds,
                 open_link,
             })
@@ -402,6 +418,34 @@ mod tests {
 
     fn ago(min: i64) -> String {
         (Utc::now() - Duration::minutes(min)).to_rfc3339()
+    }
+
+    #[test]
+    fn unbilled_channel_is_measured_recorded_and_never_charged() {
+        let (mut s, p) = store_with_project();
+        let client = s.get_project(p).unwrap().unwrap().client_id;
+        let c = s
+            .add_contract(&crate::biz::Contract { client_id: client, name: "Bank".into(), period_start: "2020-01-01".into(), ..Default::default() }, 600, "owner")
+            .unwrap();
+        let id = s.touch_conv_timer(Some("anthropic"), "s1", Some("Claude Code"), Some(&ago(5))).unwrap().unwrap();
+        s.set_conv_timer_billable(id, false, "owner").unwrap();
+        s.assign_conv_timer(id, p, None, "owner").unwrap();
+        assert_eq!(s.get_conv_timer(id).unwrap().unwrap().state, "running", "keeps measuring");
+        let entry = s.stop_conv_timer(id, "owner").unwrap().time_entry_id.unwrap();
+        let e = s.get_time_entry(entry).unwrap().unwrap();
+        assert!(!e.billable && e.minutes.unwrap() >= 4);
+        assert_eq!(s.bank_balance(c, None).unwrap().pending_minutes, 0);
+        let e = s.approve_time_entry(entry, "owner").unwrap();
+        assert_eq!((e.state.as_str(), e.deducted_minutes, e.overage_minutes), ("approved", 0, 0));
+        assert_eq!(s.bank_balance(c, None).unwrap().balance_minutes, 600);
+        assert!(s.set_time_entry_billable(entry, true, "owner").is_err(), "approved entries are only corrected");
+        // the next segment of the same conversation keeps the choice; other conversations are billable
+        let next = s.touch_conv_timer(Some("anthropic"), "s1", None, None).unwrap();
+        if let Some(n) = next {
+            assert!(!s.get_conv_timer(n).unwrap().unwrap().billable);
+        }
+        let other = s.touch_conv_timer(Some("anthropic"), "s2", None, None).unwrap().unwrap();
+        assert!(s.get_conv_timer(other).unwrap().unwrap().billable);
     }
 
     #[test]

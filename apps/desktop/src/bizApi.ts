@@ -36,7 +36,7 @@ export type WorkItem = {
   blockers: string | null; blocker_owner: string | null; next_action: string | null; weight: string; artifact_ref: string | null; created_at: string; updated_at: string;
 };
 export type WorkRow = { item: WorkItem; minutes: { worked: number; deducted: number; overage: number; pending: number }; decision: { decision: string; billed_minutes: number; waived_minutes: number; approver: string; reason: string | null } | null };
-export type TimeEntry = { id: number; project_id: number; work_item_id: number | null; user_name: string; source: string; started_at: string | null; ended_at: string | null; minutes: number | null; work_date: string; description: string | null; state: string; approved_by: string | null; supersedes: number | null; deducted_minutes: number; overage_minutes: number };
+export type TimeEntry = { id: number; project_id: number; work_item_id: number | null; user_name: string; source: string; started_at: string | null; ended_at: string | null; minutes: number | null; work_date: string; description: string | null; state: string; approved_by: string | null; supersedes: number | null; deducted_minutes: number; overage_minutes: number; billable?: boolean };
 export type FxRate = { rate_date: string; rate: string; source: "boi" | "manual"; fetched_at: string; note: string | null };
 export type DayPoint = {
   day: string; requests: number; has_activity: boolean; partial: boolean; input_tokens: number | null; output_tokens: number | null; cache_read_tokens: number | null; cache_write_tokens: number | null;
@@ -63,6 +63,8 @@ export type ConvTimer = {
   id: number; provider: string; session_id: string; tool: string | null; title: string | null; folder: string | null; started_at: string; last_activity_at: string;
   ended_at: string | null; state: "running" | "ended" | "recorded" | "dismissed"; end_reason: string | null; project_id: number | null; project_name: string | null;
   client_id: number | null; client_name: string | null; work_item_id: number | null; time_entry_id: number | null; seconds: number; open_link?: string | null;
+  /** false = measured and recorded, never charged */
+  billable?: boolean;
 };
 export type ConvTimers = { items: ConvTimer[]; enabled: boolean; popup: boolean; idle_min: number };
 
@@ -70,7 +72,7 @@ export type ClaudeAppProbe = { supported: boolean; windows: number; controls: nu
 
 export const biz = {
   convTimers: () => call<ConvTimers>("conv_timers"),
-  convTimerAction: (action: "assign" | "stop" | "dismiss" | "anonymous", id: number, projectId?: number | null, workItemId?: number | null) =>
+  convTimerAction: (action: "assign" | "stop" | "dismiss" | "anonymous" | "billable" | "not_billable", id: number, projectId?: number | null, workItemId?: number | null) =>
     call<void>("conv_timer_action", { action, id, projectId: projectId ?? null, workItemId: workItemId ?? null }),
   setFableAlarm: (on: boolean, quiet: boolean) => call<void>("set_fable_alarm", { on, quiet }),
   playFableChime: () => call<void>("play_fable_chime"),
@@ -117,6 +119,7 @@ export const biz = {
   addNote: (projectId: number, day: string, kind: string, text: string) => call<number>("add_project_note", { projectId, day, kind, text }),
   timeline: (projectId: number, from: string, to: string) => call<{ days: { day: string; events?: { code: string; title: string; event: string; from: string | null; to: string | null; actor: string; note: string | null }[]; notes?: { kind: string; text: string; actor: string }[]; usage?: DayPoint }[]; progress: Progress }>("project_timeline", { projectId, from, to }),
   timeEntries: (projectId: number | null, clientId: number | null, from?: string, to?: string) => call<TimeEntry[]>("list_time_entries", { projectId, clientId, from: from ?? null, to: to ?? null }),
+  setTimeBillable: (id: number, billable: boolean) => call<void>("set_time_entry_billable", { id, billable }),
   timer: (action: "start" | "pause" | "resume" | "stop" | "void", a: { id?: number; projectId?: number; workItemId?: number | null; description?: string }) =>
     call<unknown>("timer_action", { action, id: a.id ?? null, projectId: a.projectId ?? null, workItemId: a.workItemId ?? null, description: a.description ?? null }),
   addManualTime: (projectId: number, workItemId: number | null, workDate: string, minutes: number, description?: string) => call<number>("add_manual_time", { projectId, workItemId, workDate, minutes, description: description || null }),

@@ -449,6 +449,11 @@ pub fn project_timeline(state: State<AppState>, project_id: i64, from: String, t
 // ------------------------------------------------------------------ time and hour bank
 
 #[tauri::command]
+pub fn set_time_entry_billable(state: State<AppState>, id: i64, billable: bool) -> CmdResult<()> {
+    state.store(|s| s.set_time_entry_billable(id, billable, ACTOR))
+}
+
+#[tauri::command]
 pub fn list_time_entries(state: State<AppState>, project_id: Option<i64>, client_id: Option<i64>, from: Option<String>, to: Option<String>) -> CmdResult<Value> {
     state.store(|s| Ok(serde_json::to_value(s.list_time_entries(project_id, client_id, from.as_deref(), to.as_deref())?)?))
 }
@@ -502,6 +507,8 @@ pub fn conv_timer_action(app: AppHandle, state: State<AppState>, action: String,
             }
             "dismiss" => s.dismiss_conv_timer(id, ACTOR)?,
             "anonymous" => s.anonymous_conv_timer(id, ACTOR)?,
+            "billable" => s.set_conv_timer_billable(id, true, ACTOR)?,
+            "not_billable" => s.set_conv_timer_billable(id, false, ACTOR)?,
             _ => return Err(geeknet_core::store::StoreError::Invalid("unknown action".into())),
         }
         Ok(())
