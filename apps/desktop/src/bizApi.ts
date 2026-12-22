@@ -66,12 +66,17 @@ export type ConvTimer = {
 };
 export type ConvTimers = { items: ConvTimer[]; enabled: boolean; popup: boolean; idle_min: number };
 
+export type ClaudeAppProbe = { supported: boolean; windows: number; controls: number; label: string | null; in_front: boolean; error: string | null };
+
 export const biz = {
   convTimers: () => call<ConvTimers>("conv_timers"),
   convTimerAction: (action: "assign" | "stop" | "dismiss" | "anonymous", id: number, projectId?: number | null, workItemId?: number | null) =>
     call<void>("conv_timer_action", { action, id, projectId: projectId ?? null, workItemId: workItemId ?? null }),
   setFableAlarm: (on: boolean, quiet: boolean) => call<void>("set_fable_alarm", { on, quiet }),
   playFableChime: () => call<void>("play_fable_chime"),
+  /** Fable in the Claude app's own chat window (model picker of the window, read by the background loop). */
+  claudeAppFable: () => call<{ id: string; label: string } | null>("claude_app_fable"),
+  claudeAppProbe: () => call<ClaudeAppProbe>("claude_app_probe"),
   setConvTimerSettings: (enabled: boolean, popup: boolean, idleMin: number) => call<void>("set_conv_timer_settings", { enabled, popup, idleMin }),
   openTimersWindow: () => call<void>("open_timers_window"),
   hideTimersWindow: () => call<void>("hide_timers_window"),

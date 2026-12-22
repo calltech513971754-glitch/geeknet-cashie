@@ -529,6 +529,18 @@ pub fn play_fable_chime() {
     super::sound::play_chime();
 }
 
+/// Fable in the Claude desktop app's chat window, as last seen by the background loop (no new look).
+#[tauri::command]
+pub fn claude_app_fable() -> Option<super::claude_app_window::AppFable> {
+    super::claude_app_window::current()
+}
+
+/// Settings check button: what the app can see of the Claude app's window right now.
+#[tauri::command]
+pub async fn claude_app_probe() -> super::claude_app_window::Probe {
+    tauri::async_runtime::spawn_blocking(super::claude_app_window::probe).await.unwrap_or_default()
+}
+
 #[tauri::command]
 pub fn set_conv_timer_settings(state: State<AppState>, enabled: bool, popup: bool, idle_min: i64) -> CmdResult<()> {
     use geeknet_core::convtimer::{SETTING_ENABLED, SETTING_IDLE_MIN, SETTING_POPUP};
@@ -782,6 +794,7 @@ pub fn spawn_background(app: AppHandle) {
             let mut tick: u64 = 0;
             let mut fable_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
             let mut fable_reminded = std::time::Instant::now();
+            let mut app_fable: Option<String> = None;
             loop {
                 tick += 1;
                 std::thread::sleep(std::time::Duration::from_secs(2));
@@ -862,6 +875,15 @@ pub fn spawn_background(app: AppHandle) {
                     use geeknet_core::convtimer::{SETTING_FABLE_ALARM, SETTING_FABLE_QUIET};
                     Ok((s.active_fable_sessions()?, s.get_setting(SETTING_FABLE_ALARM)?.as_deref() != Some("0"), s.get_setting(SETTING_FABLE_QUIET)?.as_deref() == Some("1")))
                 }) {
+                    // the Claude app's own chat window leaves no request rows: its model picker is looked at
+                    // every ~10 s, and only while the switch is on (see claude_app_window.rs)
+                    if on && tick.is_multiple_of(5) {
+                        app_fable = super::claude_app_window::tick().map(|a| a.id);
+                    } else if !on {
+                        app_fable = None;
+                    }
+                    let mut active = active;
+                    active.extend(app_fable.clone());
                     let fresh = active.iter().any(|id| !fable_seen.contains(id));
                     let any = !active.is_empty();
                     fable_seen = active.into_iter().collect();
