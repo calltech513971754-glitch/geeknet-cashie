@@ -4,7 +4,7 @@
 // Each conversation alarms once. Settings switch: "fable_siren" = "off" turns it off on this PC.
 import { Bell, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, onDataChanged, onFableRemind } from "../api";
+import { api, inTauri, onDataChanged, onFableRemind } from "../api";
 import { biz } from "../bizApi";
 import { cleanName } from "../format";
 import { activeFable, type FableSession } from "./FableWatch";
@@ -32,8 +32,10 @@ export const fableSirenOn = () => localStorage.getItem(FABLE_SIREN_KEY) !== "off
 export const setFableSiren = (on: boolean) => {
   localStorage.setItem(FABLE_SIREN_KEY, on ? "on" : "off");
   // the background check that opens the pop-up while the windows are hidden reads it from the database
-  void biz.setFableAlarm(on).catch(() => {});
+  syncFableAlarm();
 };
+/** Copies the switch and "נא לא להפריע" to the database, where the background loop reads them. */
+export const syncFableAlarm = () => { void biz.setFableAlarm(fableSirenOn(), loadLoopSettings().dnd).catch(() => {}); };
 
 /** Ids not seen under `key` yet; records them (shared by every window of the app on this PC). */
 export function takeFresh(key: string, ids: string[]): string[] {
@@ -71,6 +73,11 @@ export function useActiveFable(enabled = true): FableSession[] {
 export function FablePopupOpener() {
   const list = useActiveFable(fableSirenOn());
   useEffect(() => {
+    syncFableAlarm();
+    window.addEventListener("loop-settings-changed", syncFableAlarm);
+    return () => window.removeEventListener("loop-settings-changed", syncFableAlarm);
+  }, []);
+  useEffect(() => {
     if (!fableSirenOn() || list.length === 0) return;
     const real = list.filter((s) => !s.session_id.startsWith("test-")).map((s) => s.session_id);
     if (takeFresh(OPENED_KEY, real).length) biz.openTimersWindow().catch(() => {});
@@ -89,7 +96,9 @@ export function FableAlarm({ list }: { list: FableSession[] }) {
     if (!f.length) return;
     setFresh((p) => [...p, ...f]);
     setHidden((h) => h.filter((id) => !f.includes(id)));
-    if (!loadLoopSettings().dnd) { stop.current(); stop.current = playSoftChime(); }
+    // in the app Windows plays the chime (background loop); here only the test button's pretend session
+    if (inTauri) { if (f.every((id) => id.startsWith("test-")) && !loadLoopSettings().dnd) biz.playFableChime().catch(() => {}); }
+    else if (!loadLoopSettings().dnd) { stop.current(); stop.current = playSoftChime(); }
   }, [list]);
   useEffect(() => () => stop.current(), []);
   // repeat reminder every few minutes while Fable is still active: chime again, pulse again, banner back
@@ -102,7 +111,7 @@ export function FableAlarm({ list }: { list: FableSession[] }) {
       if (!fableSirenOn() || !active.current) return;
       setHidden([]);
       setRound((r) => r + 1);
-      if (!loadLoopSettings().dnd) { stop.current(); stop.current = playSoftChime(); }
+      if (!inTauri && !loadLoopSettings().dnd) { stop.current(); stop.current = playSoftChime(); }
     }).then((u) => { un = u; });
     return () => un?.();
   }, []);
