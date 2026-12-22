@@ -70,7 +70,8 @@ export const biz = {
   convTimers: () => call<ConvTimers>("conv_timers"),
   convTimerAction: (action: "assign" | "stop" | "dismiss" | "anonymous", id: number, projectId?: number | null, workItemId?: number | null) =>
     call<void>("conv_timer_action", { action, id, projectId: projectId ?? null, workItemId: workItemId ?? null }),
-  setFableAlarm: (on: boolean) => call<void>("set_fable_alarm", { on }),
+  setFableAlarm: (on: boolean, quiet: boolean) => call<void>("set_fable_alarm", { on, quiet }),
+  playFableChime: () => call<void>("play_fable_chime"),
   setConvTimerSettings: (enabled: boolean, popup: boolean, idleMin: number) => call<void>("set_conv_timer_settings", { enabled, popup, idleMin }),
   openTimersWindow: () => call<void>("open_timers_window"),
   hideTimersWindow: () => call<void>("hide_timers_window"),

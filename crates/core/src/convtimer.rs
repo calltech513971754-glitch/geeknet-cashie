@@ -28,6 +28,8 @@ pub const SETTING_ENABLED: &str = "conv_timer_enabled";
 pub const SETTING_POPUP: &str = "conv_timer_popup";
 /// Setting: "0" turns off the Fable alarm (pop-up opening by itself when a Fable conversation starts).
 pub const SETTING_FABLE_ALARM: &str = "fable_alarm";
+/// Setting: "1" keeps the Fable alarm silent (the pop-up still opens); follows "נא לא להפריע".
+pub const SETTING_FABLE_QUIET: &str = "fable_alarm_quiet";
 /// A Fable conversation counts as active this long after its last request (same as the screens).
 pub const FABLE_ACTIVE_MIN: i64 = 10;
 pub const DEFAULT_IDLE_MIN: i64 = 15;
