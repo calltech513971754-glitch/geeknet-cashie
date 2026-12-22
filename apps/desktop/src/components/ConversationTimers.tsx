@@ -3,7 +3,7 @@
 // right away (pop-up) or after the conversation ended. Several conversations run at once: each row
 // is its own measurement. An ended + assigned timer becomes a draft time entry (approval as usual).
 import { cleanName } from "../format";
-import { ArrowLeftRight, Check, ExternalLink, EyeOff, Maximize2, Plus, Square, Timer, X } from "lucide-react";
+import { ArrowLeftRight, Check, ExternalLink, EyeOff, Maximize2, Pencil, Plus, Square, Timer, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged, type HandoffTarget } from "../api";
 import { useConvMenu } from "./ConvMenu";
@@ -104,18 +104,33 @@ function Row({ t, ov, now, say, reload, refreshOv, fable }: { t: ConvTimer; ov: 
   const [client, setClient] = useState<number | null>(t.client_id);
   const [project, setProject] = useState<number | null>(t.project_id);
   const [adding, setAdding] = useState<"client" | "project" | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const clientName = ov?.clients.find((c) => c.id === client)?.name;
   const projects = (ov?.projects ?? []).filter((p) => !p.archived && (client == null || p.client_id === client));
   const open = t.state === "running" || t.state === "ended";
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); say(ok); await reload(); } catch (e) { say(err(e)); } };
+  // choosing a project IS the assignment: no second "assign" press (the owner asked what it was for)
+  const assign = (id: number) => act(() => biz.convTimerAction("assign", t.id, id), t.state === "running" ? "שויך לפרויקט. המדידה ממשיכה." : "שויך ונרשם כטיוטה בשעות (ממתין לאישור).");
+  const shown = cleanName(t.title) ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`;
+  const saveName = async () => {
+    const name = (renaming ?? "").trim();
+    setRenaming(null);
+    if (name === (cleanName(t.title) ?? "")) return;
+    await act(() => api.renameSession(t.provider || null, t.session_id, name || null), name ? "שם השיחה עודכן" : "השם הידני הוסר");
+  };
   const menu = useConvMenu();
   const jump = () => { (t.open_link ? biz.openConvTimerLink(t.id).then(() => true) : biz.openConversation(t.provider, t.session_id)).then((exact) => say(biz.openedText(exact))).catch((e) => say(err(e))); };
   return (
     <div className={`ct-row ${fable ? "ct-fable" : ""}`} data-testid="conv-timer" data-state={t.state}>
       {menu.node}
       <div className="ct-head">
-        <span className="ct-title" title={`${cleanName(t.title) ?? t.session_id}${t.open_link ? "\nלחיצה כפולה או קליק ימני: פתח את השיחה המקורית" : ""}`}
-          onDoubleClick={jump} onContextMenu={menu.onContextMenu(jump)}>{cleanName(t.title) ?? `${toolLabel(t)} · ${t.folder ?? "שיחה חדשה"}`}</span>
+        {renaming != null
+          ? <input className="ct-rename" autoFocus aria-label="שם השיחה" value={renaming} maxLength={120} placeholder="שם או נושא השיחה"
+              onChange={(e) => setRenaming(e.target.value)} onBlur={() => void saveName()}
+              onKeyDown={(e) => { if (e.key === "Enter") void saveName(); if (e.key === "Escape") setRenaming(null); }} />
+          : <span className="ct-title" title={`${cleanName(t.title) ?? t.session_id}${t.open_link ? "\nלחיצה כפולה או קליק ימני: פתח את השיחה המקורית" : ""}`}
+              onDoubleClick={jump} onContextMenu={menu.onContextMenu(jump)}>{shown}</span>}
+        {renaming == null && <button className="icon-btn sm" data-testid="ct-rename" title="שנה את שם השיחה" aria-label="שנה את שם השיחה" onClick={() => setRenaming(cleanName(t.title) ?? "")}><Pencil size={13} /></button>}
         {t.open_link && <button className="icon-btn sm ct-open" data-testid="ct-open" title="קפוץ לשיחה" aria-label="קפוץ לשיחה"
           onClick={() => biz.openConvTimerLink(t.id).then(() => say("השיחה נפתחת…")).catch((e) => say(err(e)))}><ExternalLink size={14} /></button>}
         <strong className="ct-clock ltr">{clock(liveSeconds(t, now))}</strong>
@@ -141,7 +156,10 @@ function Row({ t, ov, now, say, reload, refreshOv, fable }: { t: ConvTimer; ov: 
             setAdding(null);
             const id = e.target.value ? Number(e.target.value) : null;
             setProject(id);
-            if (id != null) setClient(ov?.projects.find((p) => p.id === id)?.client_id ?? client);
+            if (id != null) {
+              setClient(ov?.projects.find((p) => p.id === id)?.client_id ?? client);
+              if (id !== t.project_id) void assign(id);
+            }
           }}>
             <option value="">פרויקט…</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{client == null ? `${p.client_name} / ` : ""}{p.name}</option>)}
@@ -160,11 +178,10 @@ function Row({ t, ov, now, say, reload, refreshOv, fable }: { t: ConvTimer; ov: 
             const id = await biz.addProject(client, name, kind);
             await refreshOv();
             setProject(id); setAdding(null);
-            say(`הפרויקט "${name}" נוסף. לחץ "שייך".`);
+            await assign(id);
           }} />}
           <div className="ct-buttons">
-          <button className="btn primary" disabled={project == null || project === t.project_id} onClick={() => act(() => biz.convTimerAction("assign", t.id, project),
-            t.state === "running" ? "שויך. המדידה ממשיכה." : "שויך ונרשם כטיוטה בשעות (ממתין לאישור).")}><Check size={14} /> שייך</button>
+          {t.project_id != null && <span className="ct-assigned" data-testid="ct-assigned" title="המדידה נרשמת על הפרויקט הזה. כדי לשנות, בחר פרויקט אחר למעלה."><Check size={14} /> משויך</span>}
           {!isAnon(t) && <button className="btn" data-testid="ct-anon" title="בלי לקוח ובלי פרויקט: המדידה נשמרת והחלון לא ישאל שוב" onClick={() => act(() => biz.convTimerAction("anonymous", t.id),
             "נשמר כאנונימי, בלי לקוח ופרויקט")}><EyeOff size={14} /> אנונימי</button>}
           {t.state === "running" && <button className="btn" title="השיחה הסתיימה: עצור את המדידה עכשיו" onClick={() => act(() => biz.convTimerAction("stop", t.id), "המדידה נעצרה")}><Square size={14} /> סיים</button>}

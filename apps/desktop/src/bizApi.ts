@@ -76,6 +76,7 @@ export const biz = {
   playFableChime: () => call<void>("play_fable_chime"),
   /** Fable in the Claude app's own chat window (model picker of the window, read by the background loop). */
   claudeAppFable: () => call<{ id: string; label: string } | null>("claude_app_fable"),
+  claudeAppFocus: () => call<boolean>("claude_app_focus"),
   claudeAppProbe: () => call<ClaudeAppProbe>("claude_app_probe"),
   setConvTimerSettings: (enabled: boolean, popup: boolean, idleMin: number) => call<void>("set_conv_timer_settings", { enabled, popup, idleMin }),
   openTimersWindow: () => call<void>("open_timers_window"),
