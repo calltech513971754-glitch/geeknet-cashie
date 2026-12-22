@@ -404,3 +404,21 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 | Closed pop-up comes up by itself for a new Fable conversation | owner's PC | **not verified** (d6f4b49 build at 15:04 did not; 66db7ca not re-run with the pop-up closed) |
 | "החלף מודל" actually opens a new window on the chosen model | owner's PC | **not run** (would close a real conversation) |
 | Client's PC DESKTOP-LQMQBQ0 | — | **not run** (file transfer to that PC failed) |
+
+## PR 57: Fable reminder for the Claude app window (client's PC DESKTOP-LQMQBQ0, test build 46fa6f2) — 2026-12-22
+| Check | Where | Result |
+|---|---|---|
+| Settings → "בדוק זיהוי באפליקציית Claude" | client's PC, computer use | first press: not found (6 controls); second press: "Fable 5.2" found (205 controls) |
+| Claude window brought to the front → timer pop-up comes up by itself with the reminder | client's PC, computer use | passed once (within about 20 s) |
+| Reminder sound | client's PC | not checked in this test; project notes say the owner confirmed hearing it (v0.1.61) in another thread |
+| Repeat every 5 minutes for the Claude app | client's PC | **not observed** |
+
+## PR 58: timer pop-up (client's PC DESKTOP-LQMQBQ0, signed test build d2f9117) — 2026-12-22
+| Check | Where | Result |
+|---|---|---|
+| Install over 0.1.62; title shows 0.1.63 | client's PC, computer use | passed |
+| Buttons on one row, no "שייך" button | client's PC, computer use | passed |
+| Claude window in front on Fable → reminder with "פתח שיחה"; Claude minimized → the button brings it back to the front | client's PC, computer use | passed |
+| Rename from the pencil, shown in the pop-up and on the Conversations screen; original name restored | client's PC, computer use + database | passed |
+| Choosing a project assigns at once | browser (Chromium) with sample data | passed; **not run** on the PC (it would write hours to the client's real projects) |
+| "פתח שיחה" for a recorded Fable conversation (VS Code) | client's PC | **not run** (none was active) |

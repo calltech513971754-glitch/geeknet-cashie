@@ -456,8 +456,16 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .ct-new { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; }
 .ct-new input, .ct-new select { min-width: 0; padding: 6px 8px; font-size: 13px; }
 .ct-new .btn { padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
-.ct-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 6px; }
-.ct-buttons .btn { justify-content: center; gap: 5px; padding: 6px 8px; font-size: 13px; white-space: nowrap; border-radius: 10px; }
+/* one row, always: the buttons share the width instead of wrapping to a second line */
+.ct-buttons { display: flex; flex-wrap: nowrap; gap: 5px; align-items: stretch; }
+.ct-buttons .btn { flex: 1 1 auto; min-width: 0; justify-content: center; gap: 4px; padding: 6px 4px; font-size: 12.5px; white-space: nowrap; border-radius: 10px; }
+.ct-assigned { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 6px 6px; font-size: 12.5px; white-space: nowrap;
+  border-radius: 10px; background: var(--primary-soft); color: var(--ink-2); }
+.ct-rename { flex: 1; min-width: 0; padding: 4px 8px; font-size: 13px; border-radius: 8px; }
+.fable-alarm .fa-conv { display: flex; align-items: center; gap: 8px; }
+.fable-alarm .fa-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fable-alarm .fa-open { flex: none; gap: 4px; padding: 3px 8px; font-size: 12px; border-radius: 8px; white-space: nowrap; }
+.fable-alarm .fa-text .fa-note, .fable-alarm .fa-text .fa-sub { font-size: 12px; white-space: normal; }
 .ct-note { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--primary-soft); color: var(--ink-2); font-size: 12.5px; }
 .ct-note span { flex: 1; min-width: 0; }
 .ct-note .btn { flex: none; padding: 5px 10px; font-size: 12.5px; white-space: nowrap; }
