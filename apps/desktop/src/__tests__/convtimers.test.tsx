@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import { biz, type ConvTimer } from "../bizApi";
 import { clock, ConversationTimers, liveSeconds } from "../components/ConversationTimers";
 
@@ -18,7 +19,7 @@ describe("conversation timers", () => {
     expect(liveSeconds(t({ state: "ended", seconds: 60 }), Date.now())).toBe(60);
   });
 
-  it("shows every parallel conversation with its own timer and assigns a project", async () => {
+  it("shows every parallel conversation with its own timer and assigns as soon as a project is chosen", async () => {
     vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 1 }), t({ id: 2, tool: "Codex", provider: "openai", title: null }), t({ id: 3, state: "ended", seconds: 600 })], enabled: true, popup: true, idle_min: 15 });
     vi.spyOn(biz, "overview").mockResolvedValue({ clients: [{ id: 7, name: "Acme", kind: "client", contact: null, notes: null, has_logo: false, archived: false }],
       projects: [{ id: 9, client_id: 7, client_name: "Acme", name: "Site", kind: "retainer", archived: false, mappings: [] }], progress: {}, contracts: [], balances: {}, unmapped_folders: [] });
@@ -29,7 +30,8 @@ describe("conversation timers", () => {
     const ended = screen.getAllByTestId("conv-timer")[2];
     await waitFor(() => expect(ended.querySelectorAll("option").length).toBeGreaterThan(2));
     fireEvent.change(ended.querySelector('select[aria-label="פרויקט"]')!, { target: { value: "9" } });
-    fireEvent.click(ended.querySelector("button.primary")!);
+    // choosing the project is the assignment: there is no separate "assign" button any more
+    expect(ended.querySelector("button.primary")).toBeNull();
     await waitFor(() => expect(assign).toHaveBeenCalledWith("assign", 3, 9));
   });
 });
@@ -53,7 +55,7 @@ describe("anonymous answer in the pop-up", () => {
 });
 
 describe("new client and project from the pop-up", () => {
-  it("creates a client, then a project under it, and selects it for assigning", async () => {
+  it("creates a client, then a project under it, and assigns the timer to it", async () => {
     vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 4 })], enabled: true, popup: true, idle_min: 15 });
     const base = { progress: {}, contracts: [], balances: {}, unmapped_folders: [] };
     const acme = { id: 7, name: "Acme", kind: "client" as const, contact: null, notes: null, has_logo: false, archived: false };
@@ -75,8 +77,21 @@ describe("new client and project from the pop-up", () => {
     fireEvent.click(screen.getByTestId("ct-new-project").querySelector("button")!);
     await waitFor(() => expect(addProject).toHaveBeenCalledWith(7, "Site", "retainer"));
     await waitFor(() => expect((row.querySelector('select[aria-label="פרויקט"]') as HTMLSelectElement).value).toBe("9"));
-    fireEvent.click(row.querySelector(".ct-buttons button.primary")!);
     await waitFor(() => expect(action).toHaveBeenCalledWith("assign", 4, 9));
+  });
+});
+
+describe("fixing the conversation name from the pop-up", () => {
+  it("renames the conversation by its session, from the pencil in the timer row", async () => {
+    vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 8, title: "New chat" })], enabled: true, popup: true, idle_min: 15 });
+    vi.spyOn(biz, "overview").mockResolvedValue({ clients: [], projects: [], progress: {}, contracts: [], balances: {}, unmapped_folders: [] });
+    const rename = vi.spyOn(api, "renameSession").mockResolvedValue();
+    render(<ConversationTimers compact />);
+    fireEvent.click(await screen.findByTestId("ct-rename"));
+    const box = screen.getByLabelText("שם השיחה");
+    fireEvent.change(box, { target: { value: "אתר Acme: דף הבית" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(rename).toHaveBeenCalledWith(expect.anything(), expect.any(String), "אתר Acme: דף הבית"));
   });
 });
 

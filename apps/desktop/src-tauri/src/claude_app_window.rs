@@ -140,10 +140,19 @@ pub fn probe() -> Probe {
     platform::probe()
 }
 
+/// Brings the Claude app's window to the front (the banner's "open" button). The window where
+/// Fable was last seen is preferred. Returns false when no Claude window is open.
+pub fn focus() -> bool {
+    platform::focus()
+}
+
 #[cfg(not(windows))]
 mod platform {
     pub fn front_fable() -> Option<String> {
         None
+    }
+    pub fn focus() -> bool {
+        false
     }
     pub fn probe() -> super::Probe {
         super::Probe::default()
@@ -169,9 +178,14 @@ mod platform {
         UIA_NamePropertyId, UIA_SplitButtonControlTypeId,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use std::sync::atomic::{AtomicIsize, Ordering};
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetForegroundWindow, GetWindowThreadProcessId, IsWindowVisible,
+        EnumWindows, GetForegroundWindow, GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic,
+        IsWindow, IsWindowVisible, SetForegroundWindow, ShowWindow, SW_RESTORE,
     };
+
+    /// The Claude window where Fable was last seen (0 = none yet).
+    static LAST_SEEN: AtomicIsize = AtomicIsize::new(0);
 
     /// True when the window belongs to the Claude desktop app (its program file is claude.exe).
     fn is_claude(hwnd: HWND) -> bool {
@@ -265,7 +279,31 @@ mod platform {
         if front.is_invalid() || !is_claude(front) || !person_is_here() {
             return None;
         }
-        scan(&automation().ok()?, front).ok()?.1
+        let label = scan(&automation().ok()?, front).ok()?.1;
+        if label.is_some() {
+            LAST_SEEN.store(front.0 as isize, Ordering::Relaxed);
+        }
+        label
+    }
+
+    pub fn focus() -> bool {
+        let last = HWND(LAST_SEEN.load(Ordering::Relaxed) as *mut core::ffi::c_void);
+        let mut list: Vec<HWND> = Vec::new();
+        // SAFETY: window handle queries; the callback only pushes into `list`, which outlives EnumWindows.
+        unsafe {
+            let target = if !last.is_invalid() && IsWindow(Some(last)).as_bool() && is_claude(last) {
+                Some(last)
+            } else {
+                let _ = EnumWindows(Some(collect), LPARAM(&mut list as *mut _ as isize));
+                // helper windows have no title; the app's real window does
+                list.into_iter().find(|h| GetWindowTextLengthW(*h) > 0)
+            };
+            let Some(hwnd) = target else { return false };
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            SetForegroundWindow(hwnd).as_bool()
+        }
     }
 
     unsafe extern "system" fn collect(hwnd: HWND, out: LPARAM) -> BOOL {
