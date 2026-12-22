@@ -1,24 +1,24 @@
-name: test-build
+name: test-build-cleanup
+# One-time cleanup the owner approved on a decision card (2026-12-22): removes only the three
+# temporary test prereleases of PR 50 and their tags. Nothing else is touched.
 on:
   push:
-    branches: ["claude/test-build-*"]
+    branches: ["claude/test-build-66db7ca"]
 permissions:
   contents: write
-  actions: read
 jobs:
-  prerelease:
+  cleanup:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: GeekNet_Cashier-windows-unsigned-bfffbe5f8cba702711c591caa50748cbf4fd2745
-          run-id: 50812224029
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: art
-      - name: Prerelease for a PC test (not used by the updater)
+      - name: Delete the three PR 50 test prereleases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          exe=$(find art -name '*.exe' -path '*nsis*' | head -1)
-          cp "$exe" GeekNet_Cashier-test-66db7ca-setup.exe
-          gh release create test-66db7ca GeekNet_Cashier-test-66db7ca-setup.exe --repo "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Test build 66db7ca (PR 50, not a release)" --notes "Unsigned test build of PR 50 (Fable siren) for PC checks. Will be deleted."
+          for tag in test-b4385e6 test-d6f4b49 test-66db7ca; do
+            if [ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = "true" ]; then
+              gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+              echo "deleted $tag"
+            else
+              echo "skipped $tag (missing or not a prerelease)"
+            fi
+          done
