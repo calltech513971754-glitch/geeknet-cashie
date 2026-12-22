@@ -2,7 +2,7 @@
 // first time the app sees a conversation on a Fable model become active (a real request within
 // the last 10 minutes, counted by the app; old re-read events keep their own time, see PR 48).
 // Each conversation alarms once. Settings switch: "fable_siren" = "off" turns it off on this PC.
-import { Bell, X } from "lucide-react";
+import { Bell, ExternalLink, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, inTauri, onDataChanged, onFableRemind } from "../api";
 import { biz } from "../bizApi";
@@ -59,7 +59,7 @@ export function useActiveFable(enabled = true): FableSession[] {
     let app: FableSession[] = [];
     try {
       const a = inTauri ? await biz.claudeAppFable() : null;
-      if (a) app = [{ session_id: a.id, title: `אפליקציית Claude (חלון הצ'אט) · ${a.label}`, account: null, channel: "desktop", provider: "anthropic", last: new Date(now).toISOString(), tokens: null, row: {} as FableSession["row"] }];
+      if (a) app = [{ session_id: a.id, title: `${a.label} · צ'אט באפליקציית Claude`, account: null, channel: "desktop", provider: "anthropic", last: new Date(now).toISOString(), tokens: null, row: {} as FableSession["row"] }];
     } catch { /* older backend or not Windows */ }
     setList([...(test ? [test] : []), ...app, ...real]);
   }, [enabled]);
@@ -121,6 +121,15 @@ export function FableAlarm({ list }: { list: FableSession[] }) {
     }).then((u) => { un = u; });
     return () => un?.();
   }, []);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => { if (!note) return; const h = window.setTimeout(() => setNote(null), 8000); return () => window.clearTimeout(h); }, [note]);
+  // the reminder must lead straight to the conversation: nobody should have to look for it
+  const jump = (s: FableSession) => {
+    const done = s.session_id.startsWith("claude-app-")
+      ? biz.claudeAppFocus().then((ok) => (ok ? "החלון של Claude עלה לפניך. השיחה על Fable היא זו שפתוחה בו." : "לא נמצא חלון פתוח של אפליקציית Claude"))
+      : biz.openConversation(s.provider ?? "anthropic", s.session_id, s.channel).then((exact) => biz.openedText(exact));
+    done.then(setNote).catch((e) => setNote(String(e).replace(/^Error:\s*/, "")));
+  };
   const shown = list.filter((s) => !hidden.includes(s.session_id));
   if (!fableSirenOn() || shown.length === 0) return null;
   const flashing = round > 0 || shown.some((s) => fresh.includes(s.session_id));
@@ -129,7 +138,13 @@ export function FableAlarm({ list }: { list: FableSession[] }) {
       <Bell size={18} className="fa-icon" />
       <div className="fa-text">
         <strong>{shown.length === 1 ? "תזכורת: שיחת Fable פעילה" : `תזכורת: ${shown.length} שיחות Fable פעילות`}</strong>
-        <span>{shown.map((s) => cleanName(s.title) ?? `#${s.session_id.slice(0, 8)}`).join(" · ")}</span>
+        {shown.map((s) => (
+          <span key={s.session_id} className="fa-conv">
+            <span className="fa-name">{cleanName(s.title) ?? `#${s.session_id.slice(0, 8)}`}</span>
+            {!s.session_id.startsWith("test-") && <button className="btn fa-open" data-testid="fable-open" title="פתח את השיחה הזו" onClick={() => jump(s)}><ExternalLink size={13} /> פתח שיחה</button>}
+          </span>
+        ))}
+        {note && <span className="fa-note">{note}</span>}
         <span className="fa-sub">מודל יקר. תזכורת חוזרת כל 5 דקות עד שמחליפים מודל או שהשיחה נעצרת.</span>
       </div>
       <span className="fa-tools">

@@ -535,6 +535,12 @@ pub fn claude_app_fable() -> Option<super::claude_app_window::AppFable> {
     super::claude_app_window::current()
 }
 
+/// "Open" on the Fable reminder of a Claude-app chat: brings the Claude window to the front.
+#[tauri::command]
+pub fn claude_app_focus() -> bool {
+    super::claude_app_window::focus()
+}
+
 /// Settings check button: what the app can see of the Claude app's window right now.
 #[tauri::command]
 pub async fn claude_app_probe() -> super::claude_app_window::Probe {

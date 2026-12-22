@@ -1693,6 +1693,7 @@ pub fn run() {
             biz_cmds::play_fable_chime,
             biz_cmds::claude_app_fable,
             biz_cmds::claude_app_probe,
+            biz_cmds::claude_app_focus,
             biz_cmds::open_timers_window,
             biz_cmds::hide_timers_window,
             biz_cmds::open_conv_timer_link,
