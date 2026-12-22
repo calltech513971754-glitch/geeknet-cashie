@@ -314,7 +314,7 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
           </div>
         </Card>
       </div>
-      <Card className="fit-card grow" title={`רשומות זמן (${visible.length}, 62 ימים)`}>
+      <Card className="fit-card grow time-entries" title={`רשומות זמן (${visible.length}, 62 ימים)`}>
         <div className="fit" ref={paged.ref}>
           {visible.length === 0 ? <Empty>אין רשומות זמן בתקופה.</Empty> : (
             <table>
