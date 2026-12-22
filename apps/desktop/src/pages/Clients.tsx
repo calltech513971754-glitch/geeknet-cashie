@@ -264,7 +264,7 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
   const toMin = (s: string) => { const m = /^(\d+)(?::(\d{1,2}))?$/.exec(s.trim()); return m ? Number(m[1]) * (m[2] != null ? 60 : 1) + Number(m[2] ?? 0) : NaN; };
   return (
     <>
-      <Card title="טיימרים לשיחות AI" extra={<More iconOnly title="איך זה עובד"><p>כל שיחה חדשה עם AI (Claude Code, Codex, Grok ועוד) מקבלת טיימר משלה ברגע שהאפליקציה רואה אותה, וקופץ חלון קטן. כמה שיחות במקביל נמדדות כל אחת בנפרד.</p><p>אפשר לשייך לקוח ופרויקט מיד או אחרי שהשיחה הסתיימה. שיחה מסתיימת לבד אחרי זמן בלי פעילות (ברירת מחדל 15 דקות), והזמן הנמדד הוא מההתחלה עד הפעילות האחרונה. אחרי סיום ושיוך נוצרת רשומת זמן כטיוטה שממתינה לאישור, ורק אחרי אישור היא יורדת מהבנק.</p></More>}>
+      <Card title="טיימרים לשיחות AI" extra={<More iconOnly title="איך זה עובד"><p>כל שיחה חדשה עם AI (Claude Code, Codex, Grok ועוד) מקבלת טיימר משלה ברגע שהאפליקציה רואה אותה, וקופץ חלון קטן. כמה שיחות במקביל נמדדות כל אחת בנפרד.</p><p>אפשר לשייך לקוח ופרויקט מיד או אחרי שהשיחה הסתיימה. שיחה מסתיימת לבד אחרי זמן בלי פעילות (ברירת מחדל 15 דקות), והזמן הנמדד הוא מההתחלה עד הפעילות האחרונה. אחרי סיום ושיוך נוצרת רשומת זמן כטיוטה שממתינה לאישור, ורק אחרי אישור היא יורדת מהבנק.</p><p>לכל שיחה בוחרים ערוץ: עם חיוב, או בלי חיוב. בשניהם הזמן נמדד ונרשם בפרויקט, אבל זמן בלי חיוב לא יורד מבנק השעות גם אחרי אישור.</p></More>}>
         <ConversationTimers />
       </Card>
       <div className="split">
@@ -318,7 +318,7 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
         <div className="fit" ref={paged.ref}>
           {visible.length === 0 ? <Empty>אין רשומות זמן בתקופה.</Empty> : (
             <table>
-              <thead><tr><th style={{ width: 108 }}>תאריך</th><th>פרויקט</th><th>תיאור</th><th style={{ width: 70 }}>משך</th><th>מצב</th><th style={{ width: 200 }}>פעולה</th></tr></thead>
+              <thead><tr><th style={{ width: 108 }}>תאריך</th><th>פרויקט</th><th>תיאור</th><th style={{ width: 70 }}>משך</th><th>מצב</th><th style={{ width: 230 }}>פעולה</th></tr></thead>
               <tbody>
                 {paged.slice.map((e) => (
                   <tr key={e.id}>
@@ -326,9 +326,9 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
                     <td>{ov.projects.find((p) => p.id === e.project_id)?.name}</td>
                     <td title={e.description ?? ""}>{e.description ?? <span className="muted">—</span>}</td>
                     <td className="ltr">{hm(e.minutes)}</td>
-                    <td>{e.state === "approved" ? <span className="badge ok">אושר{e.overage_minutes ? ` · חריגה ${hm(e.overage_minutes)}` : ""}</span> : e.state === "draft" ? <span className="badge warn">ממתין לאישור</span> : <span className="badge muted">{e.state === "running" ? "רץ" : e.state === "paused" ? "מושהה" : e.state}</span>}</td>
+                    <td>{e.state === "approved" ? <span className="badge ok">אושר{e.overage_minutes ? ` · חריגה ${hm(e.overage_minutes)}` : ""}</span> : e.state === "draft" ? <span className="badge warn">ממתין לאישור</span> : <span className="badge muted">{e.state === "running" ? "רץ" : e.state === "paused" ? "מושהה" : e.state}</span>}{e.billable === false && <> <span className="badge muted" title="נמדד ונרשם, לא יורד מבנק השעות">בלי חיוב</span></>}</td>
                     <td onClick={(x) => x.stopPropagation()}>
-                      {e.state === "draft" && <><button className="btn" onClick={() => act(() => biz.approveTime(e.id), "אושר וירד מהבנק")}>אשר</button> <button className="btn" onClick={() => act(() => biz.timer("void", { id: e.id }), "בוטל")}>בטל</button></>}
+                      {e.state === "draft" && <><button className="btn" onClick={() => act(() => biz.approveTime(e.id), e.billable === false ? "אושר בלי חיוב" : "אושר וירד מהבנק")}>אשר</button> <button className="btn" title="העבר בין מדידה עם חיוב למדידה בלי חיוב" onClick={() => act(() => biz.setTimeBillable(e.id, e.billable === false), e.billable === false ? "הרשומה לחיוב" : "הרשומה בלי חיוב")}>{e.billable === false ? "לחיוב" : "בלי חיוב"}</button> <button className="btn" onClick={() => act(() => biz.timer("void", { id: e.id }), "בוטל")}>בטל</button></>}
                       {e.state === "approved" && <button className="btn" onClick={() => setFix({ id: e.id, minutes: hm(e.minutes), reason: "" })}>תקן</button>}
                     </td>
                   </tr>
