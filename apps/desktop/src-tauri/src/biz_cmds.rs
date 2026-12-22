@@ -515,8 +515,18 @@ const FABLE_REMIND_EVERY: std::time::Duration = std::time::Duration::from_secs(5
 
 /// Settings switch of the Fable alarm, kept in the database so the background loop can read it.
 #[tauri::command]
-pub fn set_fable_alarm(state: State<AppState>, on: bool) -> CmdResult<()> {
-    state.store(|s| s.set_setting(geeknet_core::convtimer::SETTING_FABLE_ALARM, if on { "1" } else { "0" }))
+pub fn set_fable_alarm(state: State<AppState>, on: bool, quiet: bool) -> CmdResult<()> {
+    use geeknet_core::convtimer::{SETTING_FABLE_ALARM, SETTING_FABLE_QUIET};
+    state.store(|s| {
+        s.set_setting(SETTING_FABLE_ALARM, if on { "1" } else { "0" })?;
+        s.set_setting(SETTING_FABLE_QUIET, if quiet { "1" } else { "0" })
+    })
+}
+
+/// The Settings test button: lets the owner hear the reminder exactly as it will sound.
+#[tauri::command]
+pub fn play_fable_chime() {
+    super::sound::play_chime();
 }
 
 #[tauri::command]
@@ -848,7 +858,10 @@ pub fn spawn_background(app: AppHandle) {
                 }
                 // 2c. Fable alarm: a conversation that just became active on a Fable model opens the timer
                 // pop-up from here, because the app's windows do not run their own checks while hidden.
-                if let Ok((active, on)) = st.store(|s| Ok((s.active_fable_sessions()?, s.get_setting(geeknet_core::convtimer::SETTING_FABLE_ALARM)?.as_deref() != Some("0")))) {
+                if let Ok((active, on, quiet)) = st.store(|s| {
+                    use geeknet_core::convtimer::{SETTING_FABLE_ALARM, SETTING_FABLE_QUIET};
+                    Ok((s.active_fable_sessions()?, s.get_setting(SETTING_FABLE_ALARM)?.as_deref() != Some("0"), s.get_setting(SETTING_FABLE_QUIET)?.as_deref() == Some("1")))
+                }) {
                     let fresh = active.iter().any(|id| !fable_seen.contains(id));
                     let any = !active.is_empty();
                     fable_seen = active.into_iter().collect();
@@ -856,10 +869,16 @@ pub fn spawn_background(app: AppHandle) {
                         changed = true;
                         fable_reminded = std::time::Instant::now();
                         let _ = super::show_timers(&app);
+                        if !quiet {
+                            super::sound::play_chime();
+                        }
                     } else if any && on && fable_reminded.elapsed() >= FABLE_REMIND_EVERY {
                         // still active: a soft reminder every few minutes until the model is switched or the chat stops
                         fable_reminded = std::time::Instant::now();
                         let _ = super::show_timers(&app);
+                        if !quiet {
+                            super::sound::play_chime();
+                        }
                         let _ = app.emit("fable-remind", ());
                     }
                 }
