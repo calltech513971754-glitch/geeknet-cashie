@@ -11,6 +11,7 @@ pub fn native_host_main(origin: &str) -> i32 {
 }
 mod agy_usage;
 mod antigravity_local;
+mod claude_app_window;
 mod claude_usage;
 mod demo;
 mod env_probe;
@@ -1690,6 +1691,8 @@ pub fn run() {
             biz_cmds::set_conv_timer_settings,
             biz_cmds::set_fable_alarm,
             biz_cmds::play_fable_chime,
+            biz_cmds::claude_app_fable,
+            biz_cmds::claude_app_probe,
             biz_cmds::open_timers_window,
             biz_cmds::hide_timers_window,
             biz_cmds::open_conv_timer_link,
