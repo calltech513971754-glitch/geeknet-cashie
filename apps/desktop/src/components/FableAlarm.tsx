@@ -55,7 +55,13 @@ export function useActiveFable(enabled = true): FableSession[] {
     const test = testSession(now);
     let real: FableSession[] = [];
     try { real = activeFable(await api.listRequests({ provider: "anthropic", limit: 300 }), now); } catch { /* keep the test row */ }
-    setList(test ? [test, ...real] : real);
+    // a chat in the Claude app itself has no request rows: the background loop reads its model picker
+    let app: FableSession[] = [];
+    try {
+      const a = inTauri ? await biz.claudeAppFable() : null;
+      if (a) app = [{ session_id: a.id, title: `אפליקציית Claude (חלון הצ'אט) · ${a.label}`, account: null, channel: "desktop", provider: "anthropic", last: new Date(now).toISOString(), tokens: null, row: {} as FableSession["row"] }];
+    } catch { /* older backend or not Windows */ }
+    setList([...(test ? [test] : []), ...app, ...real]);
   }, [enabled]);
   useEffect(() => {
     load().catch(() => {});

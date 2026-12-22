@@ -1,7 +1,7 @@
 // Settings tabs added in 0.2: appearance, loop guard (backend rules), report branding and exchange rates.
 import { useEffect, useState } from "react";
 import { applyAppearance, defaultAppearance, fonts, loadAppearance, saveAppearance, type Appearance } from "../appearance";
-import { biz, type Branding, type GuardConfig } from "../bizApi";
+import { biz, type Branding, type ClaudeAppProbe, type GuardConfig } from "../bizApi";
 import { Card, More } from "../components/common";
 import { fableSirenOn, setFableSiren, testFableAlarm } from "../components/FableAlarm";
 import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
@@ -77,12 +77,24 @@ export function GuardTab({ say }: { say: (m: string) => void }) {
         <div className="row" style={{ marginTop: 8 }}>
           <button className="btn" onClick={() => playSiren(loop.sirenSecs)} disabled={loop.sirenSecs === 0}>השמע לבדיקה</button>
           <button className="btn" data-testid="fable-test" disabled={!fable} onClick={() => testFableAlarm().then(() => say("חלון הטיימר אמור לקפוץ עכשיו עם התראת Fable לבדיקה")).catch((e) => say(err(e)))}>בדוק התראת Fable</button>
+          <button className="btn" data-testid="claude-app-probe" onClick={() => biz.claudeAppProbe().then((p) => say(probeText(p))).catch((e) => say(err(e)))}>בדוק זיהוי באפליקציית Claude</button>
           <button className="btn" onClick={() => { setLoop(defaultLoopSettings); saveLoopSettings(defaultLoopSettings); }}>ברירת מחדל</button>
         </div>
+        <p className="hint">צ'אט באפליקציית Claude לא משאיר רישום מקומי. שם התזכורת נשענת רק על שם המודל שמוצג בחלון האפליקציה (נקרא דרך ממשק הנגישות של Windows, רק שמות כפתורים, בלי תוכן השיחה), ורק כשהחלון מלפנים ועובדים במחשב. אין טוקנים ואין שם שיחה.</p>
         <p className="hint">חל על סוכנים שהופעלו מתוך האפליקציה (רק אותם אפשר לעצור בבטחה). פעילות בכלים אחרים מנוטרת בלבד.</p>
       </Card>
     </div>
   );
+}
+
+/** What the Claude-app check saw, in plain words (numbers as Windows reported them, nothing guessed). */
+export function probeText(p: ClaudeAppProbe): string {
+  if (!p.supported) return "הזיהוי באפליקציית Claude זמין רק ב-Windows";
+  if (p.windows === 0) return "לא נמצא חלון פתוח של אפליקציית Claude";
+  const base = `חלונות Claude: ${p.windows} · כפתורים שנקראו: ${p.controls} · החלון ${p.in_front ? "מלפנים" : "לא מלפנים"}`;
+  if (p.label) return `זוהה ${p.label} באפליקציית Claude. ${base}`;
+  if (p.controls === 0) return `Windows לא החזיר כפתורים מחלון Claude, ולכן אי אפשר לזהות שם מודל. ${base}${p.error ? ` · ${p.error}` : ""}`;
+  return `לא נמצא Fable בבורר המודל של אפליקציית Claude. ${base}`;
 }
 
 export function BrandTab({ say, preview }: { say: (m: string) => void; preview: boolean }) {
