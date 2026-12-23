@@ -32,7 +32,7 @@ const toolLabel = (t: ConvTimer) => {
   return tool || (providerName as Record<string, string>)[t.provider] || t.provider || "AI";
 };
 
-const stateHe: Record<ConvTimer["state"], string> = { running: "רץ", ended: "ממתין לשיוך", recorded: "נרשם כטיוטה", dismissed: "לא לחיוב" };
+const stateHe: Record<ConvTimer["state"], string> = { running: "רץ", ended: "ממתין לשיוך", recorded: "נרשם כטיוטה", dismissed: "לא נרשם" };
 
 /** "Anonymous": no client, no project. Keeps measuring, never asks again, no time entry. */
 export const isAnon = (t: ConvTimer) => t.end_reason === "anonymous";
@@ -181,11 +181,19 @@ function Row({ t, ov, now, say, reload, refreshOv, fable }: { t: ConvTimer; ov: 
             await assign(id);
           }} />}
           <div className="ct-buttons">
-          {t.project_id != null && <span className="ct-assigned" data-testid="ct-assigned" title="המדידה נרשמת על הפרויקט הזה. כדי לשנות, בחר פרויקט אחר למעלה."><Check size={14} /> משויך</span>}
+          {!isAnon(t) && (
+            <span className="ct-channel" role="radiogroup" aria-label="ערוץ מדידה">
+              {[true, false].map((b) => {
+                const on = (t.billable !== false) === b;
+                return <button key={String(b)} className={`btn ${on ? "on" : ""}`} role="radio" aria-checked={on} data-testid={b ? "ct-billable" : "ct-unbilled"}
+                  title={b ? "הזמן נמדד, נרשם בפרויקט ונכנס לחיוב אחרי אישור" : "הזמן נמדד ונרשם בפרויקט, ולא יורד מבנק השעות"}
+                  onClick={() => { if (!on) void act(() => biz.convTimerAction(b ? "billable" : "not_billable", t.id), b ? "נמדד עם חיוב" : "נמדד בלי חיוב. הזמן עדיין נרשם בפרויקט."); }}>{on && <Check size={13} />} {b ? "עם חיוב" : "בלי חיוב"}</button>;
+              })}
+            </span>
+          )}
           {!isAnon(t) && <button className="btn" data-testid="ct-anon" title="בלי לקוח ובלי פרויקט: המדידה נשמרת והחלון לא ישאל שוב" onClick={() => act(() => biz.convTimerAction("anonymous", t.id),
             "נשמר כאנונימי, בלי לקוח ופרויקט")}><EyeOff size={14} /> אנונימי</button>}
           {t.state === "running" && <button className="btn" title="השיחה הסתיימה: עצור את המדידה עכשיו" onClick={() => act(() => biz.convTimerAction("stop", t.id), "המדידה נעצרה")}><Square size={14} /> סיים</button>}
-          <button className="btn" title="לא עבודה ללקוח: סגור בלי רישום שעות" onClick={() => act(() => biz.convTimerAction("dismiss", t.id), "נסגר בלי רישום שעות")}><X size={14} /> לא לחיוב</button>
           </div>
           {canSwitchModel(t) && <ModelSwitch t={t} say={say} />}
         </div>

@@ -422,3 +422,11 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 | Rename from the pencil, shown in the pop-up and on the Conversations screen; original name restored | client's PC, computer use + database | passed |
 | Choosing a project assigns at once | browser (Chromium) with sample data | passed; **not run** on the PC (it would write hours to the client's real projects) |
 | "פתח שיחה" for a recorded Fable conversation (VS Code) | client's PC | **not run** (none was active) |
+
+## PR 59: billable / measured without billing (client's PC DESKTOP-LQMQBQ0, signed test build 7a7a77e) — 2026-12-23
+| Check | Where | Result |
+|---|---|---|
+| Install over 0.1.63; schema v8 → v9 with an automatic backup; all 52 time entries (529 minutes) kept and billable | client's PC, database | passed |
+| Running conversation → "בלי חיוב": saved, timer keeps running; back to "עם חיוב" | client's PC, computer use + database | passed |
+| Time-entries table visible under a long list of timers, with the channel button on drafts | client's PC, computer use | passed |
+| Channel button on a draft entry; approving an unbilled entry | client's PC | **not run** (real hours); the bank is not charged per unit test |
