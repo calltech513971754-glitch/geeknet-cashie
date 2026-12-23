@@ -113,6 +113,8 @@ pub struct TimeEntry {
     pub supersedes: Option<i64>,
     pub deducted_minutes: i64,
     pub overage_minutes: i64,
+    /// false = recorded work that is never charged to an hour bank.
+    pub billable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -666,7 +668,7 @@ impl Store {
     fn entry_cols() -> &'static str {
         "t.id,t.project_id,t.work_item_id,t.user_name,t.source,t.started_at,t.ended_at,t.pause_started_at,t.paused_secs,t.minutes,t.work_date,t.description,t.state,t.approved_at,t.approved_by,t.supersedes,
          COALESCE((SELECT -SUM(minutes) FROM bank_ledger b WHERE b.time_entry_id=t.id AND b.kind='deduction'),0),
-         COALESCE((SELECT SUM(minutes) FROM bank_ledger b WHERE b.time_entry_id=t.id AND b.kind='overage'),0)"
+         COALESCE((SELECT SUM(minutes) FROM bank_ledger b WHERE b.time_entry_id=t.id AND b.kind='overage'),0),t.billable"
     }
 
     fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<TimeEntry> {
@@ -689,6 +691,7 @@ impl Store {
             supersedes: r.get(15)?,
             deducted_minutes: r.get(16)?,
             overage_minutes: r.get(17)?,
+            billable: r.get(18)?,
         })
     }
 
@@ -797,6 +800,15 @@ impl Store {
         self.audit(actor, "time_void", &id.to_string(), "ok", None)
     }
 
+    /// Move a draft between the two channels (billable / measured without billing).
+    pub fn set_time_entry_billable(&self, id: i64, billable: bool, actor: &str) -> Result<()> {
+        let n = self.conn.execute("UPDATE time_entries SET billable=?2 WHERE id=?1 AND state='draft'", params![id, billable])?;
+        if n == 0 {
+            return Err(StoreError::Invalid("only a draft can change; correct an approved entry first".into()));
+        }
+        self.audit(actor, "time_billable", &id.to_string(), "ok", Some(if billable { "billable" } else { "not_billable" }))
+    }
+
     /// The bank contract that covers a project on a date (project-specific first, then client-wide).
     pub fn contract_for(&self, project_id: i64, day: &str) -> Result<Option<i64>> {
         Ok(self
@@ -816,8 +828,8 @@ impl Store {
     pub fn approve_time_entry(&mut self, id: i64, actor: &str) -> Result<TimeEntry> {
         self.require_role(actor, ROLE_APPROVE_HOURS)?;
         let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let (project_id, minutes, day): (i64, Option<i64>, String) = tx
-            .query_row("SELECT project_id, minutes, work_date FROM time_entries WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        let (project_id, minutes, day, billable): (i64, Option<i64>, String, bool) = tx
+            .query_row("SELECT project_id, minutes, work_date, billable FROM time_entries WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             .optional()?
             .ok_or_else(|| StoreError::Invalid("no such entry".into()))?;
         let n = tx.execute("UPDATE time_entries SET state='approved', approved_at=?2, approved_by=?3 WHERE id=?1 AND state='draft'", params![id, now(), actor])?;
@@ -832,7 +844,8 @@ impl Store {
                     |r| r.get(0),
                 )
                 .optional()?;
-            if let Some(c) = contract {
+            // measured without billing: approved as work done, the bank is not touched
+            if let Some(c) = contract.filter(|_| billable) {
                 let balance: i64 = tx.query_row(
                     "SELECT COALESCE(SUM(minutes),0) FROM bank_ledger WHERE contract_id=?1 AND kind<>'overage'",
                     [c],
@@ -884,9 +897,9 @@ impl Store {
             )?;
         }
         tx.execute(
-            "INSERT INTO time_entries(project_id,work_item_id,user_name,source,started_at,ended_at,minutes,work_date,description,state,supersedes,created_at)
-             VALUES(?1,?2,?3,'correction',?4,?5,?6,?7,?8,'draft',?9,?10)",
-            params![old.project_id, old.work_item_id, old.user_name, old.started_at, old.ended_at, minutes, old.work_date, old.description, id, now()],
+            "INSERT INTO time_entries(project_id,work_item_id,user_name,source,started_at,ended_at,minutes,work_date,description,state,supersedes,created_at,billable)
+             VALUES(?1,?2,?3,'correction',?4,?5,?6,?7,?8,'draft',?9,?10,?11)",
+            params![old.project_id, old.work_item_id, old.user_name, old.started_at, old.ended_at, minutes, old.work_date, old.description, id, now(), old.billable],
         )?;
         let new_id = tx.last_insert_rowid();
         tx.commit()?;
@@ -1008,7 +1021,7 @@ impl Store {
         let c = self.list_contracts(None)?.into_iter().find(|c| c.id == contract_id).ok_or_else(|| StoreError::Invalid("no such contract".into()))?;
         let pending: i64 = self.conn.query_row(
             "SELECT COALESCE(SUM(t.minutes),0) FROM time_entries t JOIN biz_projects p ON p.id=t.project_id
-              WHERE t.state='draft' AND p.client_id=?1 AND (?2 IS NULL OR t.project_id=?2) AND t.work_date>=?3 AND (?4 IS NULL OR t.work_date<=?4)",
+              WHERE t.state='draft' AND t.billable=1 AND p.client_id=?1 AND (?2 IS NULL OR t.project_id=?2) AND t.work_date>=?3 AND (?4 IS NULL OR t.work_date<=?4)",
             params![c.client_id, c.project_id, c.period_start, c.period_end],
             |r| r.get(0),
         )?;

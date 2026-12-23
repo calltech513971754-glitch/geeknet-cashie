@@ -81,6 +81,20 @@ describe("new client and project from the pop-up", () => {
   });
 });
 
+describe("two measuring channels", () => {
+  it("switches a conversation to measured-without-billing and keeps it open", async () => {
+    vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 8 })], enabled: true, popup: true, idle_min: 15 });
+    vi.spyOn(biz, "overview").mockResolvedValue({ clients: [], projects: [], progress: {}, contracts: [], balances: {}, unmapped_folders: [] });
+    const action = vi.spyOn(biz, "convTimerAction").mockResolvedValue();
+    render(<ConversationTimers compact />);
+    expect((await screen.findByTestId("ct-billable")).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByTestId("ct-billable"));
+    expect(action).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("ct-unbilled"));
+    await waitFor(() => expect(action).toHaveBeenCalledWith("not_billable", 8));
+  });
+});
+
 describe("fixing the conversation name from the pop-up", () => {
   it("renames the conversation by its session, from the pencil in the timer row", async () => {
     vi.spyOn(biz, "convTimers").mockResolvedValue({ items: [t({ id: 8, title: "New chat" })], enabled: true, popup: true, idle_min: 15 });

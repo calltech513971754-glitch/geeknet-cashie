@@ -542,6 +542,12 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX conversation_timers_session ON conversation_timers(provider, session_id, id);
     CREATE INDEX conversation_timers_state ON conversation_timers(state);
     "#,
+    // v9: two measuring channels. Non-billable time is measured and recorded in the project's
+    // hours like any other, but approving it never touches the hour bank.
+    r#"
+    ALTER TABLE conversation_timers ADD COLUMN billable INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE time_entries ADD COLUMN billable INTEGER NOT NULL DEFAULT 1;
+    "#,
 ];
 
 pub struct Store {
