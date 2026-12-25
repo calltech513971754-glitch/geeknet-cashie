@@ -35,7 +35,7 @@ export type WorkItem = {
   completed_at: string | null; owner_approved_at: string | null; delivered_at: string | null; client_approved_at: string | null; status: string;
   blockers: string | null; blocker_owner: string | null; next_action: string | null; weight: string; artifact_ref: string | null; created_at: string; updated_at: string;
 };
-export type WorkRow = { item: WorkItem; minutes: { worked: number; deducted: number; overage: number; pending: number }; decision: { decision: string; billed_minutes: number; waived_minutes: number; approver: string; reason: string | null } | null };
+export type WorkRow = { item: WorkItem; minutes: { worked: number; deducted: number; overage: number; pending: number; /** overage that no billing decision covers yet */ undecided?: number }; decision: { decision: string; billed_minutes: number; waived_minutes: number; approver: string; reason: string | null } | null };
 export type TimeEntry = { id: number; project_id: number; work_item_id: number | null; user_name: string; source: string; started_at: string | null; ended_at: string | null; minutes: number | null; work_date: string; description: string | null; state: string; approved_by: string | null; supersedes: number | null; deducted_minutes: number; overage_minutes: number; billable?: boolean };
 export type FxRate = { rate_date: string; rate: string; source: "boi" | "manual"; fetched_at: string; note: string | null };
 export type DayPoint = {
@@ -120,6 +120,8 @@ export const biz = {
   timeline: (projectId: number, from: string, to: string) => call<{ days: { day: string; events?: { code: string; title: string; event: string; from: string | null; to: string | null; actor: string; note: string | null }[]; notes?: { kind: string; text: string; actor: string }[]; usage?: DayPoint }[]; progress: Progress }>("project_timeline", { projectId, from, to }),
   timeEntries: (projectId: number | null, clientId: number | null, from?: string, to?: string) => call<TimeEntry[]>("list_time_entries", { projectId, clientId, from: from ?? null, to: to ?? null }),
   setTimeBillable: (id: number, billable: boolean) => call<void>("set_time_entry_billable", { id, billable }),
+  /** Put time that has no task on a task of the same project, so its overage can be decided. */
+  setTimeItem: (id: number, workItemId: number) => call<void>("set_time_entry_item", { id, workItemId }),
   timer: (action: "start" | "pause" | "resume" | "stop" | "void", a: { id?: number; projectId?: number; workItemId?: number | null; description?: string }) =>
     call<unknown>("timer_action", { action, id: a.id ?? null, projectId: a.projectId ?? null, workItemId: a.workItemId ?? null, description: a.description ?? null }),
   addManualTime: (projectId: number, workItemId: number | null, workDate: string, minutes: number, description?: string) => call<number>("add_manual_time", { projectId, workItemId, workDate, minutes, description: description || null }),
@@ -163,6 +165,18 @@ function blankItem(p: Partial<WorkItem>): WorkItem {
 }
 
 export const hm = (m: number | null | undefined) => (m == null ? "—" : `${m < 0 ? "-" : ""}${Math.floor(Math.abs(m) / 60)}:${String(Math.abs(m) % 60).padStart(2, "0")}`);
+/** Overage of a task that still waits for a billing decision. */
+export const undecidedOf = (r: WorkRow) => r.minutes.undecided ?? Math.max(0, r.minutes.overage - (r.decision?.billed_minutes ?? 0) - (r.decision?.waived_minutes ?? 0));
+/** Approved billable time that no hour bank covered: nothing was deducted and it is not overage. */
+export const notCovered = (e: TimeEntry) => e.state === "approved" && e.billable !== false && (e.minutes ?? 0) > 0 && !e.deducted_minutes && !e.overage_minutes;
+/** What an approval really did to the hour bank, from the entry the backend returned. */
+export function approvedText(e: TimeEntry): string {
+  if (e.billable === false) return "אושר בלי חיוב. לא ירד מהבנק.";
+  if (e.deducted_minutes && e.overage_minutes) return `אושר. ירדו מהבנק ${hm(e.deducted_minutes)}, והשאר חריגה של ${hm(e.overage_minutes)}`;
+  if (e.deducted_minutes) return "אושר וירד מהבנק";
+  if (e.overage_minutes) return `אושר, אבל לא נשארו שעות בבנק. הכול נרשם כחריגה של ${hm(e.overage_minutes)}`;
+  return notCovered(e) ? "אושר, אבל לא ירד מהבנק: אין בנק שעות שמכסה את התאריך הזה" : "אושר";
+}
 export const statusHe: Record<string, string> = {
   new: "חדש", planning: "בתכנון", ready: "מוכן לעבודה", in_progress: "בביצוע", in_review: "בבדיקה", blocked: "חסום", waiting_client: "ממתין ללקוח",
   waiting_owner: "ממתין לאישור בעל העסק", done: "הושלם", delivered: "נמסר ללקוח", client_approved: "אושר על ידי הלקוח", paused: "מושהה", cancelled: "בוטל", reopened: "נפתח מחדש", closed: "נסגר",
