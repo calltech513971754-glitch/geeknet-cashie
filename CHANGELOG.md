@@ -1,6 +1,24 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-25 — prices, hard budgets, timers and export
+### Fixed
+- Prices: Opus 5.6 and Sonnet 5.6 had the price of Opus 5 and Sonnet 5, because their rows matched every later 5.x model.
+  Each has its own row now, and a model that is not on the list shows "unknown" instead of an older model's price. On the
+  first start, costs that came from the old list are worked out again; costs a tool reported itself and prices entered by
+  hand stay as they were.
+- Hard budgets: a budget on an account counts and blocks its own requests; a budget on a model also counts requests that
+  were answered with a dated model id; a cancelled request or a restart gives back the amount that was held.
+- Gemini CLI and Grok Build: model calls of one user turn were merged into one request. Each call is its own request now
+  (the prompt id was the turn's, not the request's). Calls that were already merged cannot be recovered.
+- Conversation timer: sleep, or time with the app closed, is no longer counted when the conversation goes on before the
+  timer was ended. The segment ends at the last activity and a new one starts on the same project.
+- CSV export holds every request of the filter (was: silently the newest 1000).
+- Settings of Claude Code, Codex and Grok: a file that exists but cannot be read is left alone, with a message.
+### Changed
+- With a hard budget, paid calls whose price cannot be known in advance (embeddings, images, audio, batches) are refused by
+  the gateway instead of passing unmetered. Without a hard budget nothing changes.
+
 ## [Unreleased] - 2026-12-25 — client report totals add up
 ### Fixed
 - Client report: approved time without a task was left out. It now has its own line per project ("עבודה ללא משימה") and is
