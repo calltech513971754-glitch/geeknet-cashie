@@ -172,6 +172,26 @@ pub struct BillingDecision {
     pub superseded: bool,
 }
 
+/// Part of one overage entry that the item's billing decision covers. The rest is undecided.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize)]
+pub struct BillingShare {
+    pub overage_minutes: i64,
+    pub billed_minutes: i64,
+    pub waived_minutes: i64,
+    /// The entry was already approved when the current decision was made.
+    pub in_decision: bool,
+}
+
+/// Movement of a bank inside a period, by the day the work was done (`Store::bank_period`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BankPeriod {
+    pub opening_minutes: i64,
+    pub added_minutes: i64,
+    pub used_minutes: i64,
+    pub adjusted_minutes: i64,
+    pub closing_minutes: i64,
+}
+
 fn txt(s: Option<&str>, max: usize) -> Option<String> {
     s.map(str::trim).filter(|s| !s.is_empty()).map(|s| s.chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect())
 }
@@ -809,6 +829,26 @@ impl Store {
         self.audit(actor, "time_billable", &id.to_string(), "ok", Some(if billable { "billable" } else { "not_billable" }))
     }
 
+    /// Put time that has no task on a task of the same project, so that its overage can be decided.
+    /// A task that already has a billing decision is refused for approved time: that decision was
+    /// made about other hours and must not spread to these.
+    pub fn set_time_entry_item(&self, id: i64, work_item_id: i64, actor: &str) -> Result<()> {
+        self.require_role(actor, ROLE_APPROVE_HOURS)?;
+        let e = self.get_time_entry(id)?.ok_or_else(|| StoreError::Invalid("no such entry".into()))?;
+        self.check_item_project(e.project_id, Some(work_item_id))?;
+        if e.state == "approved" && !self.billing_decisions(work_item_id, true)?.is_empty() {
+            return Err(StoreError::Invalid("this task already has a billing decision; choose another task or open a new one".into()));
+        }
+        let n = self.conn.execute(
+            "UPDATE time_entries SET work_item_id=?2 WHERE id=?1 AND work_item_id IS NULL AND state IN ('draft','approved')",
+            params![id, work_item_id],
+        )?;
+        if n == 0 {
+            return Err(StoreError::Invalid("only a draft or approved entry without a task can be put on a task".into()));
+        }
+        self.audit(actor, "time_task", &id.to_string(), "ok", Some(&format!("task {work_item_id}")))
+    }
+
     /// The bank contract that covers a project on a date (project-specific first, then client-wide).
     pub fn contract_for(&self, project_id: i64, day: &str) -> Result<Option<i64>> {
         Ok(self
@@ -1006,10 +1046,50 @@ impl Store {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// What happened in a bank between two days (inclusive). A deduction counts on the work date of
+    /// its entry, like the hours in the report, and a corrected entry is netted with its reversal;
+    /// the opening hours count from the first day of the bank; anything else on its day in `tz`.
+    pub fn bank_period(&self, contract: &Contract, start: NaiveDate, end: NaiveDate, tz: chrono_tz::Tz) -> Result<BankPeriod> {
+        let mut st = self.conn.prepare(
+            "SELECT b.kind, b.minutes, b.at, t.work_date FROM bank_ledger b LEFT JOIN time_entries t ON t.id=b.time_entry_id
+              WHERE b.contract_id=?1 AND b.kind<>'overage'",
+        )?;
+        let rows: Vec<(String, i64, String, Option<String>)> =
+            st.query_map([contract.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<std::result::Result<_, _>>()?;
+        let mut b = BankPeriod::default();
+        for (kind, minutes, at, work_date) in rows {
+            let plain = |d: &str| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok();
+            let day = match (&work_date, kind.as_str()) {
+                (Some(d), _) => plain(d),
+                (None, "purchase") => plain(&contract.period_start),
+                _ => local_date(&at, tz),
+            };
+            match day {
+                Some(d) if d > end => continue,
+                Some(d) if d >= start => {}
+                _ => {
+                    b.opening_minutes += minutes;
+                    continue;
+                }
+            }
+            if work_date.is_some() {
+                b.used_minutes -= minutes;
+            } else if matches!(kind.as_str(), "purchase" | "addition" | "rollover") {
+                b.added_minutes += minutes;
+            } else {
+                b.adjusted_minutes += minutes;
+            }
+        }
+        b.closing_minutes = b.opening_minutes + b.added_minutes - b.used_minutes + b.adjusted_minutes;
+        Ok(b)
+    }
+
     /// Balance as of a moment (`until` exclusive, RFC 3339), or now.
     pub fn bank_balance(&self, contract_id: i64, until: Option<&str>) -> Result<BankBalance> {
         let rows = self.ledger(contract_id)?;
-        let rows: Vec<&LedgerRow> = rows.iter().filter(|r| until.is_none_or(|u| r.at.as_str() < u)).collect();
+        // compare moments, not text: the ledger is in UTC and `until` may carry another offset
+        let until = until.map(|u| DateTime::parse_from_rfc3339(u).map_err(|_| StoreError::Invalid(format!("bad time {u}")))).transpose()?;
+        let rows: Vec<&LedgerRow> = rows.iter().filter(|r| until.is_none_or(|u| DateTime::parse_from_rfc3339(&r.at).is_ok_and(|a| a < u))).collect();
         let sum = |k: &str| rows.iter().filter(|r| r.kind == k).map(|r| r.minutes).sum::<i64>();
         let purchased = sum("purchase");
         let added = sum("addition") + sum("rollover");
@@ -1118,6 +1198,57 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Which overage entries the item's billing decision covers, by entry id.
+    ///
+    /// A decision holds minutes for the whole item, so it is spread over the item's overage once:
+    /// oldest work first (work date, then id), billed before waived, and only on entries that were
+    /// already approved when it was made (a correction counts as the entry it corrects). Work that
+    /// was approved later stays undecided. Decisions are replayed in order, and a revised one keeps
+    /// what the earlier one gave to an entry as far as its minutes allow, so months that were
+    /// already reported stay as they were. Computed from the stored rows: nothing to migrate.
+    pub fn billing_shares(&self, work_item_id: i64) -> Result<std::collections::HashMap<i64, BillingShare>> {
+        let mut st = self.conn.prepare(
+            "WITH RECURSIVE chain(entry,id,supersedes,approved_at) AS (
+                SELECT id,id,supersedes,approved_at FROM time_entries WHERE work_item_id=?1 AND state='approved'
+                UNION ALL SELECT c.entry,p.id,p.supersedes,p.approved_at FROM chain c JOIN time_entries p ON p.id=c.supersedes)
+             SELECT t.id, b.minutes, c.approved_at
+               FROM time_entries t JOIN bank_ledger b ON b.time_entry_id=t.id AND b.kind='overage' JOIN chain c ON c.entry=t.id AND c.supersedes IS NULL
+              WHERE t.work_item_id=?1 AND t.state='approved' ORDER BY t.work_date, c.id",
+        )?;
+        let rows: Vec<(i64, i64, Option<String>)> = st.query_map([work_item_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<std::result::Result<_, _>>()?;
+        let time = |t: &str| DateTime::parse_from_rfc3339(t).ok();
+        let approved: Vec<_> = rows.iter().map(|(_, _, a)| a.as_deref().and_then(time)).collect();
+        let mut shares: Vec<BillingShare> = rows.iter().map(|(_, m, _)| BillingShare { overage_minutes: *m, ..Default::default() }).collect();
+        for d in self.billing_decisions(work_item_id, true)?.iter().rev() {
+            let at = time(&d.at);
+            let (mut bill, mut waive) = (d.billed_minutes, d.waived_minutes);
+            for (s, a) in shares.iter_mut().zip(&approved) {
+                s.in_decision = match (a, at) {
+                    (Some(a), Some(at)) => *a <= at,
+                    _ => true,
+                };
+                s.billed_minutes = if s.in_decision { s.billed_minutes.min(bill) } else { 0 };
+                s.waived_minutes = if s.in_decision { s.waived_minutes.min(waive) } else { 0 };
+                bill -= s.billed_minutes;
+                waive -= s.waived_minutes;
+            }
+            for s in shares.iter_mut().filter(|s| s.in_decision) {
+                let b = bill.min(s.overage_minutes - s.billed_minutes - s.waived_minutes);
+                s.billed_minutes += b;
+                bill -= b;
+                let w = waive.min(s.overage_minutes - s.billed_minutes - s.waived_minutes);
+                s.waived_minutes += w;
+                waive -= w;
+            }
+        }
+        Ok(rows.iter().map(|r| r.0).zip(shares).collect())
+    }
+
+    /// Overage minutes of an item that no billing decision covers yet.
+    pub fn work_item_undecided(&self, work_item_id: i64) -> Result<i64> {
+        Ok(self.billing_shares(work_item_id)?.values().map(|s| s.overage_minutes - s.billed_minutes - s.waived_minutes).sum())
     }
 }
 
@@ -1306,5 +1437,44 @@ pub(crate) mod tests {
         s.bank_entry(k, "expiry", -60, "contract ended", "owner").unwrap();
         assert_eq!(s.bank_balance(k, None).unwrap().balance_minutes, 0);
         assert!(s.add_contract(&Contract { client_id: c, name: "b".into(), period_start: "2026-05-01".into(), period_end: Some("2026-01-01".into()), ..Default::default() }, 60, "owner").is_err());
+    }
+
+    #[test]
+    fn overage_without_a_task_can_be_put_on_a_task_and_decided() {
+        let mut s = Store::open_in_memory().unwrap();
+        let (c, p) = seed(&s);
+        s.add_contract(&Contract { client_id: c, name: "b".into(), period_start: "2026-01-01".into(), ..Default::default() }, 0, "owner").unwrap();
+        let e = s.add_manual_time(p, None, "owner", "2026-12-01", 60, None).unwrap();
+        s.approve_time_entry(e, "owner").unwrap();
+        let decided = item(&s, p, "Old", "fix");
+        let e2 = s.add_manual_time(p, Some(decided), "owner", "2026-12-02", 30, None).unwrap();
+        s.approve_time_entry(e2, "owner").unwrap();
+        s.decide_billing(decided, "overage_billed", 30, 0, "none", "owner", None).unwrap();
+        assert!(s.set_time_entry_item(e, decided, "owner").is_err(), "the old decision must not spread to these hours");
+        let w = item(&s, p, "Support", "maintenance");
+        assert!(s.set_time_entry_item(e, w, "intern").is_err());
+        let other = s.add_project(c, "Other", "adhoc").unwrap();
+        assert!(s.set_time_entry_item(e, item(&s, other, "x", "fix"), "owner").is_err(), "a task of another project");
+        s.set_time_entry_item(e, w, "owner").unwrap();
+        assert!(s.set_time_entry_item(e, item(&s, p, "Third", "fix"), "owner").is_err(), "only once");
+        assert_eq!((s.work_item_undecided(w).unwrap(), s.work_item_undecided(decided).unwrap()), (60, 0));
+        s.decide_billing(w, "overage_waived", 0, 60, "none", "owner", Some("goodwill")).unwrap();
+        assert_eq!(s.work_item_undecided(w).unwrap(), 0);
+        // new overage on the same task is undecided again
+        let e3 = s.add_manual_time(p, Some(w), "owner", "2026-12-03", 15, None).unwrap();
+        s.approve_time_entry(e3, "owner").unwrap();
+        assert_eq!(s.work_item_undecided(w).unwrap(), 15);
+    }
+
+    #[test]
+    fn bank_balance_compares_moments_not_text() {
+        let s = Store::open_in_memory().unwrap();
+        let (c, _) = seed(&s);
+        let k = s.add_contract(&Contract { client_id: c, name: "b".into(), period_start: "2026-01-01".into(), ..Default::default() }, 60, "owner").unwrap();
+        // the same moment written in two offsets, one second either side of the purchase
+        let at = DateTime::parse_from_rfc3339(&s.ledger(k).unwrap()[0].at).unwrap().with_timezone(&chrono::FixedOffset::west_opt(11 * 3600).unwrap());
+        let until = |secs| (at + chrono::Duration::seconds(secs)).to_rfc3339();
+        assert_eq!(s.bank_balance(k, Some(&until(1))).unwrap().balance_minutes, 60);
+        assert_eq!(s.bank_balance(k, Some(&until(-1))).unwrap().balance_minutes, 0);
     }
 }
