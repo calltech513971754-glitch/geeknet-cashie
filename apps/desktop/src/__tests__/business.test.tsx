@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyAppearance, defaultAppearance, loadAppearance, saveAppearance } from "../appearance";
-import { biz, hm } from "../bizApi";
+import { approvedText, biz, hm, type TimeEntry, type WorkRow } from "../bizApi";
 import { Charts } from "../pages/Charts";
 import { Clients } from "../pages/Clients";
 import { Conversations } from "../pages/Conversations";
@@ -98,6 +98,58 @@ describe("clients", () => {
     fireEvent.change(await screen.findByLabelText("החלטה"), { target: { value: "overage_waived" } });
     fireEvent.click(screen.getByText("שמור החלטה"));
     expect(await screen.findByText(/a waiver needs a reason/)).toBeTruthy();
+  });
+});
+
+describe("approving hours", () => {
+  const entry = (p: Partial<TimeEntry>): TimeEntry => ({
+    id: 3, project_id: 1, work_item_id: 2, user_name: "owner", source: "manual", started_at: null, ended_at: null, minutes: 60, work_date: "2026-12-10", description: null,
+    state: "approved", approved_by: "owner", supersedes: null, deducted_minutes: 0, overage_minutes: 0, billable: true, ...p,
+  });
+  const openTime = async () => {
+    render(<Clients />);
+    await screen.findAllByText("לקוח הדגמה בע״מ");
+    fireEvent.click(screen.getByRole("tab", { name: "שעות ובנק שעות" }));
+  };
+
+  it("the message says what the bank really gave", () => {
+    expect(approvedText(entry({ deducted_minutes: 60 }))).toBe("אושר וירד מהבנק");
+    expect(approvedText(entry({ deducted_minutes: 20, overage_minutes: 40 }))).toContain("0:20");
+    expect(approvedText(entry({ overage_minutes: 60 }))).toContain("חריגה של 1:00");
+    expect(approvedText(entry({}))).toContain("לא ירד מהבנק");
+    expect(approvedText(entry({ billable: false }))).toContain("בלי חיוב");
+  });
+
+  it("an approval that deducted nothing is not announced as deducted", async () => {
+    vi.spyOn(biz, "approveTime").mockResolvedValue(entry({}));
+    await openTime();
+    fireEvent.click(await screen.findByText("אשר"));
+    expect(await screen.findByText(/אין בנק שעות שמכסה את התאריך/)).toBeTruthy();
+    expect(screen.queryByText("אושר וירד מהבנק")).toBeNull();
+  });
+
+  it("overage without a task is marked undecided and can be put on a task", async () => {
+    vi.spyOn(biz, "timeEntries").mockResolvedValue([entry({ id: 7, work_item_id: null, overage_minutes: 60 }), entry({ id: 8 })]);
+    const link = vi.spyOn(biz, "setTimeItem").mockResolvedValue();
+    await openTime();
+    expect(await screen.findByText("חריגה 1:00 · להחלטה")).toBeTruthy();
+    expect(screen.getByText("אושר · לא ירד מהבנק")).toBeTruthy();
+    fireEvent.click(screen.getByText("שייך למשימה"));
+    fireEvent.change(await screen.findByLabelText("משימה לשיוך"), { target: { value: "2" } });
+    fireEvent.click(screen.getByText("שייך"));
+    await waitFor(() => expect(link).toHaveBeenCalledWith(7, 2));
+  });
+
+  it("a task with a decision still shows newer overage as undecided", async () => {
+    const [, w] = await biz.workItems(1, null);
+    const row: WorkRow = { ...w, minutes: { worked: 120, deducted: 0, overage: 120, pending: 0, undecided: 60 }, decision: { decision: "overage_billed", billed_minutes: 60, waived_minutes: 0, approver: "owner", reason: null } };
+    vi.spyOn(biz, "workItems").mockResolvedValue([row]);
+    render(<Clients />);
+    await screen.findAllByText("לקוח הדגמה בע״מ");
+    fireEvent.click(screen.getByRole("tab", { name: "משימות" }));
+    expect(await screen.findByText("ממתין להחלטה 1:00")).toBeTruthy();
+    fireEvent.click(screen.getByText(row.item.title));
+    expect(await screen.findByText(/לחיוב 1:00, ויתור 0:00/)).toBeTruthy();
   });
 });
 

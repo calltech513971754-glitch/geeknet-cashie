@@ -1,6 +1,41 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-25 — prices, hard budgets, timers and export
+### Fixed
+- Prices: Opus 5.6 and Sonnet 5.6 had the price of Opus 5 and Sonnet 5, because their rows matched every later 5.x model.
+  Each has its own row now, and a model that is not on the list shows "unknown" instead of an older model's price. On the
+  first start, costs that came from the old list are worked out again; costs a tool reported itself and prices entered by
+  hand stay as they were.
+- Hard budgets: a budget on an account counts and blocks its own requests; a budget on a model also counts requests that
+  were answered with a dated model id; a cancelled request or a restart gives back the amount that was held.
+- Gemini CLI and Grok Build: model calls of one user turn were merged into one request. Each call is its own request now
+  (the prompt id was the turn's, not the request's). Calls that were already merged cannot be recovered.
+- Conversation timer: sleep, or time with the app closed, is no longer counted when the conversation goes on before the
+  timer was ended. The segment ends at the last activity and a new one starts on the same project.
+- CSV export holds every request of the filter (was: silently the newest 1000).
+- Settings of Claude Code, Codex and Grok: a file that exists but cannot be read is left alone, with a message.
+### Changed
+- With a hard budget, paid calls whose price cannot be known in advance (embeddings, images, audio, batches) are refused by
+  the gateway instead of passing unmetered. Without a hard budget nothing changes.
+
+## [Unreleased] - 2026-12-25 — client report totals add up
+### Fixed
+- Client report: approved time without a task was left out. It now has its own line per project ("עבודה ללא משימה") and is
+  in all totals; its overage shows as waiting for a decision. Hours on a task whose request date is after the period count too.
+- A billing decision was applied again in every later month. It is now used once over the task's whole history: oldest work
+  first, only on work already approved when the decision was made; newer overage stays undecided. No database change, so
+  existing data gives the right result; reports already issued are not changed. Issue a corrected version where needed.
+- Bank table: hours used follow the work date, like the hours table (was: the approval time); additions follow the day in the
+  report's time zone; opening hours count from the first day of the bank; a corrected entry is no longer counted twice.
+- A report for a whole client includes a bank that belongs to one project, one table per bank. Overage is valued at the rate
+  of its own bank; different currencies are never added up, and overage without a rate is said to be missing from the amount.
+- "אושר וירד מהבנק" is shown only when hours were really deducted; otherwise the message says overage, or that no bank covers the date.
+### Added
+- Report lines "עבודה בלי חיוב" and "לא מכוסות בבנק שעות", so worked = deducted + overage + without billing + not covered.
+- "שייך למשימה" on approved time without a task, so that its overage can be decided (not on a task that already has a decision).
+- Tasks list and decision box show overage that still waits for a decision.
+
 ## [Unreleased] - 2026-12-21 — security scan fixes (release pipeline hardening)
 ### Security
 - `release.yml`: the updater signing key and the Authenticode certificate are no longer job-wide; each is passed

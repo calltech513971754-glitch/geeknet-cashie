@@ -112,7 +112,15 @@ impl Store {
             )
             .optional()?;
         if let Some((id, state, last_at, ..)) = &last {
-            if state == "running" {
+            // The computer slept or the app was closed: the time until this activity was not work.
+            // The segment ends where the work stopped (the next sweep records it), and a new one starts.
+            let gap = state == "running" && parse(last_at).is_some_and(|l| at_t - l > Duration::minutes(self.conv_timer_idle_min().unwrap_or(DEFAULT_IDLE_MIN)));
+            if gap {
+                self.conn.execute(
+                    "UPDATE conversation_timers SET state='ended', ended_at=last_activity_at, end_reason=CASE WHEN end_reason='anonymous' THEN end_reason ELSE 'idle' END WHERE id=?1 AND state='running'",
+                    [id],
+                )?;
+            } else if state == "running" {
                 if parse(last_at).is_none_or(|l| at_t > l) {
                     self.conn.execute("UPDATE conversation_timers SET last_activity_at=?2 WHERE id=?1", params![id, at_s])?;
                 }
@@ -176,7 +184,18 @@ impl Store {
             )?;
             self.settle_conv_timer(*id)?;
         }
-        Ok(ids.len())
+        // segments that `touch_conv_timer` ended because of a gap still need their draft entry
+        let waiting: Vec<i64> = {
+            let mut st = self.conn.prepare("SELECT id FROM conversation_timers WHERE state='ended' AND time_entry_id IS NULL")?;
+            let rows = st.query_map([], |r| r.get(0))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        let mut late = 0;
+        for id in waiting.iter().filter(|id| !ids.contains(id)) {
+            self.settle_conv_timer(*id)?;
+            late += self.get_conv_timer(*id)?.is_some_and(|t| t.state != "ended") as usize;
+        }
+        Ok(ids.len() + late)
     }
 
     /// Stop a timer by hand now (the owner says the conversation is over).
@@ -564,6 +583,24 @@ mod tests {
         let id3 = s.touch_conv_timer(Some("anthropic"), "s1", None, None).unwrap().unwrap();
         assert_eq!(s.get_conv_timer(id3).unwrap().unwrap().project_id, Some(p));
         assert!(s.take_conv_timer_news().unwrap().started.is_empty());
+    }
+
+    /// The computer slept at night with a timer running, and the next prompt arrived before a sweep.
+    #[test]
+    fn sleep_is_not_counted_as_work() {
+        let (mut s, p) = store_with_project();
+        let id = s.touch_conv_timer(Some("anthropic"), "s1", None, None).unwrap().unwrap();
+        s.assign_conv_timer(id, p, None, "owner").unwrap();
+        s.conn.execute("UPDATE conversation_timers SET started_at=?2, last_activity_at=?3 WHERE id=?1", params![id, ago(910), ago(900)]).unwrap();
+        let next = s.touch_conv_timer(Some("anthropic"), "s1", None, None).unwrap().expect("a new segment starts");
+        assert_ne!(next, id);
+        assert_eq!(s.sweep_conv_timers().unwrap(), 1);
+        assert_eq!(s.sweep_conv_timers().unwrap(), 0, "recorded once");
+        let night = s.get_conv_timer(id).unwrap().unwrap();
+        assert_eq!(night.state, "recorded");
+        assert_eq!(s.get_time_entry(night.time_entry_id.unwrap()).unwrap().unwrap().minutes, Some(10));
+        let now = s.get_conv_timer(next).unwrap().unwrap();
+        assert_eq!((now.state.as_str(), now.project_id), ("running", Some(p)), "the project carries over");
     }
 
     #[test]
