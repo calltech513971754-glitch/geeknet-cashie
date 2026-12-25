@@ -9,7 +9,7 @@ const he = {
   search: "חיפוש",
   all: "הכל",
   nav_overview: "קופה ראשית", nav_accounts: "חשבונות", nav_agents: "סוכנים", nav_computers: "מחשבים", nav_projects: "פרויקטים",
-  nav_budgets: "תקציבים", nav_alerts: "התראות", nav_reports: "דוחות", nav_updates: "GitHub ועדכונים", nav_settings: "הגדרות", nav_guide: "מדריך", nav_conversations: "שיחות", nav_clients: "לקוחות ופרויקטים", nav_charts: "גרפים והיסטוריה",
+  nav_budgets: "תקציבים", nav_alerts: "התראות", nav_reports: "דוחות", nav_updates: "GitHub ועדכונים", nav_settings: "הגדרות", nav_guide: "מדריך", nav_conversations: "שיחות", nav_clients: "לקוחות ופרויקטים", nav_charts: "גרפים והיסטוריה", nav_offers: "חדשות ומבצעים", offers_new: "מבצעים חדשים",
   kpi_cost: "עלות API היום", kpi_cost_note: "עלות משוערת", kpi_tokens: "טוקנים היום", kpi_tokens_note: "מכסת מנוי: נפרדת",
   kpi_agents: "סוכנים פעילים", kpi_alerts: "התראות",
   live_activity: "פעילות בזמן אמת", stop_managed: "עצור פעילות מנוהלת",
@@ -33,7 +33,7 @@ type Dict = Record<Key, string>;
 const en: Dict = {
   subtitle: "AI usage monitoring and control", demoPill: "Demo • sample data", previewPill: "Browser preview • sample data", search: "Search", all: "All",
   nav_overview: "Main Cashier", nav_accounts: "Accounts", nav_agents: "Agents", nav_computers: "Computers", nav_projects: "Projects", nav_budgets: "Budgets",
-  nav_alerts: "Alerts", nav_reports: "Reports", nav_updates: "GitHub & updates", nav_settings: "Settings", nav_guide: "Guide", nav_conversations: "Conversations", nav_clients: "Clients & projects", nav_charts: "Charts & weekly history",
+  nav_alerts: "Alerts", nav_reports: "Reports", nav_updates: "GitHub & updates", nav_settings: "Settings", nav_guide: "Guide", nav_conversations: "Conversations", nav_clients: "Clients & projects", nav_charts: "Charts & weekly history", nav_offers: "News & offers", offers_new: "new offers",
   kpi_cost: "API cost today", kpi_cost_note: "Estimated cost", kpi_tokens: "Tokens today", kpi_tokens_note: "Subscription quota: separate", kpi_agents: "Active agents", kpi_alerts: "Alerts",
   live_activity: "Live activity", stop_managed: "Stop managed activity",
   col_provider: "Provider", col_model: "Model", col_project: "Project", col_machine: "Computer", col_state: "State", col_action: "Action",
@@ -49,8 +49,9 @@ const en: Dict = {
   bottom_reports: "Reports", bottom_agents: "Agents", bottom_home: "Home", bottom_accounts: "Accounts", bottom_settings: "Settings", updates: "Updates",
 };
 
-// Arabic: structure and RTL are prepared; strings fall back to English until translated.
-const dicts: Record<Lang, Dict> = { he, en, ar: en };
+// Arabic: structure and RTL are prepared; strings fall back to English until translated (the offers tab is translated).
+const ar: Dict = { ...en, nav_offers: "أخبار وعروض", offers_new: "عروض جديدة" };
+const dicts: Record<Lang, Dict> = { he, en, ar };
 
 export const dirOf = (l: Lang) => (l === "en" ? "ltr" : "rtl");
 export const LangCtx = createContext<Lang>("he");

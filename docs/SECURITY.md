@@ -41,6 +41,11 @@ collector (loopback) ↔ local exporters; native host ↔ Chrome extension.
 - **Reports**: HTML is built with escaping of every field (`report::esc`); the in-app preview iframe is `sandbox=""` (no scripts).
   PDF printing uses the system Edge/Chrome headless with a temporary profile; only the app's own child process is killed on timeout.
 - **Exchange rate**: one fixed official URL (Bank of Israel SDMX); rates outside (0, 100] are rejected; failures are shown, never 0.
+- **News and offers** (2026-12-25): one fixed https address (`offers::FEED_URL`), GET only, no redirects, at most 256 KB, no
+  cookies or identifiers (the host sees the computer's IP address, as with any download). No key in the app; the list is
+  public and is data only: each entry is validated and bad ones are skipped, texts are shown as plain text, and an older or
+  unreadable file never replaces the last good list. A link must be https on a plain ASCII host name (no user name, port, IP
+  or punycode); it opens only on a click, by offer id, from the checked list, and its host name is shown on the button.
 - **Roles**: approving hours, waivers, delivery and issuing reports check the actor's role (`actor_roles` setting; single owner by default).
 - **Audit**: power changes, attribution links, renames, assignments, approvals, corrections, waivers, rates and reports are written
   to the audit log with actor and time.

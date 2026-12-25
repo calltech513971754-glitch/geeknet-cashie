@@ -1,6 +1,18 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-25 — news and offers
+### Added
+- "חדשות ומבצעים" tab: offers, quota resets and news of the AI makers. For each one: what it is, for whom, until when
+  (Israel time), what to do, a link, and whether it was read on the maker's own page. Hebrew, English and Arabic.
+- Every new offer opens a pop-up that stays until "אישור צפייה" or "דחיית המבצע"; Esc or a click outside do not close it.
+  Several offers are pages of one window, with "אישור צפייה לכולם". The answer is kept on this computer, so the same offer
+  does not come back. Ended offers and plain news never pop up. A new offer brings the window up once, with the soft chime
+  (silent on "נא לא להפריע"). The pop-up can be switched off per computer, at the top of the tab.
+- The list is a small public file that the app downloads every half hour (nothing about the person or the computer is sent),
+  so a new offer needs no new version. A list ships with the app for the first start and for working offline.
+- Guide, topic 10.
+
 ## [Unreleased] - 2026-12-25 — prices, hard budgets, timers and export
 ### Fixed
 - Prices: Opus 5.6 and Sonnet 5.6 had the price of Opus 5 and Sonnet 5, because their rows matched every later 5.x model.

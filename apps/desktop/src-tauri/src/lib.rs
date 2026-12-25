@@ -3,6 +3,7 @@
 mod billing;
 mod bug_report;
 mod biz_cmds;
+mod offers_cmds;
 mod pdf;
 mod browser_ext;
 
@@ -1612,6 +1613,7 @@ pub fn run() {
 
             // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
             biz_cmds::spawn_background(handle.clone());
+            offers_cmds::spawn(handle.clone());
             build_tray(app)?;
             set_main_title(app.handle(), None);
             autostart_first_run(app.handle());
@@ -1766,6 +1768,11 @@ pub fn run() {
             bug_report::bug_report_details,
             bug_report::send_bug_report,
             bug_report::capture_app_window,
+            offers_cmds::offers_state,
+            offers_cmds::offers_refresh,
+            offers_cmds::answer_offers,
+            offers_cmds::set_offers_popup,
+            offers_cmds::open_offer,
             biz_cmds::guard_alerts,
             biz_cmds::guard_decide,
             biz_cmds::get_guard_config,

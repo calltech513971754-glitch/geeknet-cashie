@@ -1,3 +1,14 @@
+# Handoff — 2026-12-25 (news and offers)
+
+New tab "חדשות ומבצעים" and a pop-up per offer. `crates/core/src/offers.rs` holds the list format, its validation, the answers
+(`settings`: `offers_feed`, `offers_answers`, `offers_announced`, `offers_popup`; no migration) and the address of the public
+list. `crates/core/offers.json` is the list that ships with the app and the example of the format. The app reads the list
+25 s after the start and every 30 minutes (`offers_cmds.rs`); a file with an older `updated_at` is ignored, so every change of
+the list must carry a newer time. An offer keeps its `id` for good: a new id pops up again.
+`kind: "news"` shows in the tab only. `confirmed: true` only when the maker's own page was read.
+Without a published hour: `ends_exact: false` and `ends_at` = the end of that day in Israel.
+Open: the public address is live only after the owner's OK; tray, focus and chime on a real Windows PC.
+
 # Handoff — 2026-12-17 (automatic conversation timers, schema v8)
 
 Hour bank: every AI conversation gets its own timer the moment the app first sees it live (`crates/core/src/convtimer.rs`,
