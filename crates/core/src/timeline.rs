@@ -277,7 +277,7 @@ impl Store {
         }
         totals.cost_usd = tot_usd.map(|d| d.round_dp(6).normalize().to_string());
         totals.cost_ils = tot_ils.map(|d| d.round_dp(6).normalize().to_string());
-        totals.ai_wall_secs = (!all_iv.is_empty()).then(|| union_ms(&all_iv) / 1000);
+        totals.ai_wall_secs = (!all_iv.is_empty()).then_some(union_ms(&all_iv) / 1000);
         Ok(Series { tz: tz.name().to_string(), days: days.into_values().collect(), totals })
     }
 

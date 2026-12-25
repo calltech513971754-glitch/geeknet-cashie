@@ -39,6 +39,18 @@ pub struct Totals {
     pub overage_waived_minutes: i64,
     pub overage_undecided_minutes: i64,
     pub pending_minutes: i64,
+    /// Approved work measured without billing: never deducted, never overage.
+    #[serde(default)]
+    pub non_billable_minutes: i64,
+    /// Approved billable work on a day no hour bank covered.
+    #[serde(default)]
+    pub uncovered_minutes: i64,
+    /// Decided overage (billed or waived) whose bank has no rate: not in the amounts.
+    #[serde(default)]
+    pub unpriced_minutes: i64,
+    /// Rates in more than one currency: amounts are shown per line and never added up.
+    #[serde(default)]
+    pub mixed_currency: bool,
     pub amount_before_waiver: Option<String>,
     pub waived_amount: Option<String>,
     pub final_amount: Option<String>,
@@ -69,6 +81,21 @@ pub struct ItemLine {
     pub billed_minutes: i64,
     pub waived_minutes: i64,
     pub pending_minutes: i64,
+    #[serde(default)]
+    pub undecided_minutes: i64,
+    #[serde(default)]
+    pub non_billable_minutes: i64,
+    #[serde(default)]
+    pub uncovered_minutes: i64,
+    /// Time reported on a project without a task (one line per project).
+    #[serde(default)]
+    pub no_task: bool,
+    /// Project name on a line without a task, when the report covers several projects.
+    #[serde(default)]
+    pub project: Option<String>,
+    /// Currency of the amounts on this line.
+    #[serde(default)]
+    pub currency: Option<String>,
     pub decision: Option<String>,
     pub decision_reason: Option<String>,
     pub decision_by: Option<String>,
@@ -110,6 +137,9 @@ pub struct Snapshot {
     pub progress: Option<serde_json::Value>,
     pub items: Vec<ItemLine>,
     pub bank: Option<BankSummary>,
+    /// Every bank that belongs to the report (the first one is `bank`).
+    #[serde(default)]
+    pub banks: Vec<BankSummary>,
     pub totals: Totals,
     pub fx_policy: String,
     pub fx_rate: Option<crate::fx::FxRate>,
@@ -134,8 +164,80 @@ pub struct ReportRow {
     pub note: Option<String>,
 }
 
-fn mins_amount(mins: i64, rate: Option<Decimal>) -> Option<Decimal> {
-    rate.map(|r| crate::fx::round_money(Decimal::from(mins) * r / Decimal::from(60)))
+/// One approved or draft time entry inside the period.
+struct Entry {
+    id: i64,
+    project_id: i64,
+    work_item_id: Option<i64>,
+    approved: bool,
+    minutes: i64,
+    billable: bool,
+    deducted: i64,
+    overage: i64,
+    /// Banks that were charged (deduction, overage).
+    banks: [Option<i64>; 2],
+}
+
+/// Hours of a group of entries. Every approved minute is in exactly one of
+/// deducted / overage / non_billable / uncovered.
+#[derive(Default)]
+struct Hours {
+    worked: i64,
+    pending: i64,
+    deducted: i64,
+    overage: i64,
+    non_billable: i64,
+    uncovered: i64,
+}
+
+fn sum_hours<'a>(entries: impl Iterator<Item = &'a Entry>) -> Hours {
+    let mut h = Hours::default();
+    for e in entries {
+        if !e.approved {
+            h.pending += e.minutes;
+            continue;
+        }
+        h.worked += e.minutes;
+        h.deducted += e.deducted;
+        h.overage += e.overage;
+        let rest = e.minutes - e.deducted - e.overage;
+        if e.billable {
+            h.uncovered += rest;
+        } else {
+            h.non_billable += rest;
+        }
+    }
+    h
+}
+
+fn mins_amount(mins: i64, rate: Decimal) -> Decimal {
+    crate::fx::round_money(Decimal::from(mins) * rate / Decimal::from(60))
+}
+
+impl Totals {
+    fn add(&mut self, h: &Hours) {
+        self.worked_minutes += h.worked;
+        self.pending_minutes += h.pending;
+        self.deducted_minutes += h.deducted;
+        self.overage_minutes += h.overage;
+        self.non_billable_minutes += h.non_billable;
+        self.uncovered_minutes += h.uncovered;
+    }
+}
+
+impl ItemLine {
+    fn hours(h: &Hours, decided: i64) -> Self {
+        ItemLine {
+            worked_minutes: h.worked,
+            pending_minutes: h.pending,
+            deducted_minutes: h.deducted,
+            overage_minutes: h.overage,
+            undecided_minutes: h.overage - decided,
+            non_billable_minutes: h.non_billable,
+            uncovered_minutes: h.uncovered,
+            ..Default::default()
+        }
+    }
 }
 
 impl Store {
@@ -180,54 +282,86 @@ impl Store {
                     .find(|c| !c.archived && c.project_id.is_none() && c.period_start <= req.period_end && c.period_end.as_ref().is_none_or(|e| e.as_str() >= req.period_start.as_str()))
                     .map(|c| c.id)
             });
-        let contract_row = match contract {
-            Some(id) => self.list_contracts(None)?.into_iter().find(|c| c.id == id),
-            None => None,
+        let entries = self.report_entries(&pids, start, end)?;
+        // banks of the report: the current one, each project's own, and any that these hours were charged to
+        let mut bank_ids: Vec<i64> = contract.into_iter().collect();
+        for p in &pids {
+            bank_ids.extend(self.contract_for(*p, &req.period_end)?);
+        }
+        bank_ids.extend(entries.iter().flat_map(|e| e.banks).flatten());
+        let contracts = self.list_contracts(Some(req.client_id))?;
+        let mut banks_used: Vec<&crate::biz::Contract> = vec![];
+        for id in bank_ids {
+            if let Some(c) = contracts.iter().find(|c| c.id == id).filter(|_| !banks_used.iter().any(|b| b.id == id)) {
+                banks_used.push(c);
+            }
+        }
+        // overage is valued at the rate of the bank it went beyond
+        let rate_of = |bank: Option<i64>| -> Option<(Decimal, Option<String>)> {
+            let c = banks_used.iter().find(|c| Some(c.id) == bank)?;
+            Some((Decimal::from_str_exact(c.hourly_rate.as_deref()?).ok()?, c.rate_currency.clone()))
         };
-        let rate = contract_row.as_ref().and_then(|c| c.hourly_rate.as_deref()).and_then(|r| Decimal::from_str_exact(r).ok());
-        let currency = contract_row.as_ref().and_then(|c| c.rate_currency.clone());
+        let has_rate = banks_used.iter().any(|c| rate_of(Some(c.id)).is_some());
 
         let in_period = |d: Option<&str>| -> bool {
             d.and_then(|d| if d.len() == 10 { chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok() } else { local_date(d, tz) })
                 .is_some_and(|d| d >= start && d <= end)
         };
         let mut items = vec![];
-        let mut totals = Totals { currency: currency.clone(), ..Default::default() };
+        let mut totals = Totals::default();
         let mut amount_before = Decimal::ZERO;
         let mut waived_amt = Decimal::ZERO;
+        let mut currencies: Vec<Option<String>> = vec![];
         for w in self.list_work_items(None, Some(req.client_id))?.into_iter().filter(|w| pids.contains(&w.project_id)) {
             let received = w.received_at.as_deref().and_then(|d| local_date(d, tz).or_else(|| chrono::NaiveDate::parse_from_str(d.get(..10)?, "%Y-%m-%d").ok()));
-            if received.is_some_and(|r| r > end) {
+            let mine: Vec<&Entry> = entries.iter().filter(|e| e.work_item_id == Some(w.id)).collect();
+            let hrs = sum_hours(mine.iter().copied());
+            if received.is_some_and(|r| r > end) && mine.is_empty() {
                 continue; // requested after the period
             }
             let closed_before = matches!(w.status.as_str(), "cancelled" | "closed" | "client_approved") && !in_period(Some(&w.updated_at)) && local_date(&w.updated_at, tz).is_some_and(|d| d < start);
-            // entries of this item inside the period
-            let mut st = self.conn.prepare(
-                "SELECT t.id, t.state, t.minutes,
-                        COALESCE((SELECT -SUM(minutes) FROM bank_ledger b WHERE b.time_entry_id=t.id AND b.kind='deduction'),0),
-                        COALESCE((SELECT SUM(minutes) FROM bank_ledger b WHERE b.time_entry_id=t.id AND b.kind='overage'),0)
-                   FROM time_entries t WHERE t.work_item_id=?1 AND t.work_date>=?2 AND t.work_date<=?3 AND t.state IN ('approved','draft')",
-            )?;
-            let rows: Vec<(i64, String, Option<i64>, i64, i64)> = st
-                .query_map(params![w.id, req.period_start, req.period_end], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
-                .collect::<std::result::Result<_, _>>()?;
-            let worked: i64 = rows.iter().filter(|r| r.1 == "approved").map(|r| r.2.unwrap_or(0)).sum();
-            let pending: i64 = rows.iter().filter(|r| r.1 == "draft").map(|r| r.2.unwrap_or(0)).sum();
-            let deducted: i64 = rows.iter().filter(|r| r.1 == "approved").map(|r| r.3).sum();
-            let overage: i64 = rows.iter().filter(|r| r.1 == "approved").map(|r| r.4).sum();
-            if closed_before && worked == 0 && pending == 0 {
+            if closed_before && hrs.worked == 0 && hrs.pending == 0 {
                 continue;
             }
-            let dec = self.billing_decisions(w.id, false)?.into_iter().next();
-            let (billed, waived) = match &dec {
-                Some(d) if overage > 0 => (d.billed_minutes.min(overage), d.waived_minutes.min(overage - d.billed_minutes.min(overage))),
-                _ => (0, 0),
-            };
-            let line_amount = mins_amount(billed, rate);
-            let line_waived = mins_amount(waived, rate);
-            if let (Some(a), Some(wv)) = (line_amount, line_waived) {
-                amount_before += a + wv;
-                waived_amt += wv;
+            // the decision is one for the whole item: only the part that falls on this period's work counts here
+            let shares = if hrs.overage > 0 { self.billing_shares(w.id)? } else { Default::default() };
+            let (mut billed, mut waived, mut in_decision) = (0, 0, false);
+            let mut by_bank: Vec<(Option<i64>, i64, i64)> = vec![];
+            for e in mine.iter().filter(|e| e.approved && e.overage > 0) {
+                let Some(sh) = shares.get(&e.id) else { continue };
+                billed += sh.billed_minutes;
+                waived += sh.waived_minutes;
+                in_decision |= sh.in_decision;
+                match by_bank.iter_mut().find(|b| b.0 == e.banks[1]) {
+                    Some(b) => {
+                        b.1 += sh.billed_minutes;
+                        b.2 += sh.waived_minutes;
+                    }
+                    None => by_bank.push((e.banks[1], sh.billed_minutes, sh.waived_minutes)),
+                }
+            }
+            let dec = self.billing_decisions(w.id, false)?.into_iter().next().filter(|d| if d.billed_minutes + d.waived_minutes > 0 { billed + waived > 0 } else { in_decision });
+            let mut line_amount = Decimal::ZERO;
+            let mut line_waived = Decimal::ZERO;
+            let mut line_currencies: Vec<Option<String>> = vec![];
+            for (bank, b, wv) in by_bank.into_iter().filter(|x| x.1 + x.2 > 0) {
+                let Some((rate, currency)) = rate_of(bank) else {
+                    totals.unpriced_minutes += b + wv;
+                    continue;
+                };
+                line_amount += mins_amount(b, rate);
+                line_waived += mins_amount(wv, rate);
+                if !line_currencies.contains(&currency) {
+                    line_currencies.push(currency);
+                }
+            }
+            amount_before += line_amount + line_waived;
+            waived_amt += line_waived;
+            let line_priced = line_currencies.len() == 1;
+            for c in &line_currencies {
+                if !currencies.contains(c) {
+                    currencies.push(c.clone());
+                }
             }
             let series = self.daily_series(&SeriesFilter { from: req.period_start.clone(), to: req.period_end.clone(), work_item_id: Some(w.id), ..Default::default() })?;
             let models: Vec<String> = if req.ai_exposure == "detailed" {
@@ -240,10 +374,7 @@ impl Store {
             } else {
                 vec![]
             };
-            totals.worked_minutes += worked;
-            totals.pending_minutes += pending;
-            totals.deducted_minutes += deducted;
-            totals.overage_minutes += overage;
+            totals.add(&hrs);
             totals.overage_billed_minutes += billed;
             totals.overage_waived_minutes += waived;
             items.push(ItemLine {
@@ -259,26 +390,46 @@ impl Store {
                 delivered_at: w.delivered_at,
                 client_approved_at: w.client_approved_at,
                 owner: w.owner,
-                worked_minutes: worked,
-                deducted_minutes: deducted,
-                overage_minutes: overage,
                 billed_minutes: billed,
                 waived_minutes: waived,
-                pending_minutes: pending,
+                currency: if line_priced { line_currencies.remove(0) } else { None },
                 decision: dec.as_ref().map(|d| d.decision.clone()),
                 decision_reason: dec.as_ref().and_then(|d| d.reason.clone()),
                 decision_by: dec.as_ref().map(|d| d.approver.clone()),
-                amount: line_amount.map(|a| a.to_string()),
-                waived_amount: line_waived.map(|a| a.to_string()),
+                amount: line_priced.then(|| line_amount.to_string()),
+                waived_amount: line_priced.then(|| line_waived.to_string()),
                 ai_cost_usd: if req.ai_exposure != "none" && req.show_internal_cost { series.totals.cost_usd } else { None },
                 ai_models: models,
                 blockers: w.blockers,
                 next_action: w.next_action,
                 artifact_ref: w.artifact_ref,
+                ..ItemLine::hours(&hrs, billed + waived)
+            });
+        }
+        // time without a task: one line per project, its overage has no decision yet
+        for p in &projects {
+            let mine: Vec<&Entry> = entries.iter().filter(|e| e.project_id == p.id && e.work_item_id.is_none()).collect();
+            if mine.is_empty() {
+                continue;
+            }
+            let hrs = sum_hours(mine.into_iter());
+            totals.add(&hrs);
+            items.push(ItemLine {
+                title: "עבודה ללא משימה".into(),
+                no_task: true,
+                project: (projects.len() > 1).then(|| p.name.clone()),
+                ..ItemLine::hours(&hrs, 0)
             });
         }
         totals.overage_undecided_minutes = totals.overage_minutes - totals.overage_billed_minutes - totals.overage_waived_minutes;
-        if rate.is_some() {
+        totals.mixed_currency = currencies.len() > 1;
+        // one currency for the totals: of the hours that were valued, else of the current bank
+        totals.currency = match currencies.first() {
+            _ if totals.mixed_currency => None,
+            Some(c) => c.clone(),
+            None => banks_used.iter().find_map(|c| c.rate_currency.clone()),
+        };
+        if has_rate && !totals.mixed_currency {
             totals.amount_before_waiver = Some(amount_before.to_string());
             totals.waived_amount = Some(waived_amt.to_string());
             totals.final_amount = Some((amount_before - waived_amt).to_string());
@@ -311,27 +462,22 @@ impl Store {
                 totals.ai_cost_ils = ils.map(|d| crate::fx::round_money(d).to_string());
             }
         }
-        let bank = match &contract_row {
-            Some(c) => {
-                let next_day = (end + chrono::Days::new(1)).and_hms_opt(0, 0, 0).unwrap().and_local_timezone(tz).single().map(|d| d.to_rfc3339());
-                let start_ts = start.and_hms_opt(0, 0, 0).unwrap().and_local_timezone(tz).single().map(|d| d.to_rfc3339());
-                let open = self.bank_balance(c.id, start_ts.as_deref())?;
-                let close = self.bank_balance(c.id, next_day.as_deref())?;
-                Some(BankSummary {
-                    name: c.name.clone(),
-                    period_start: c.period_start.clone(),
-                    period_end: c.period_end.clone(),
-                    opening_minutes: open.balance_minutes,
-                    added_minutes: (close.purchased_minutes + close.added_minutes) - (open.purchased_minutes + open.added_minutes),
-                    used_minutes: close.deducted_minutes - open.deducted_minutes,
-                    adjusted_minutes: close.adjusted_minutes - open.adjusted_minutes,
-                    closing_minutes: close.balance_minutes,
-                    hourly_rate: c.hourly_rate.clone(),
-                    rate_currency: c.rate_currency.clone(),
-                })
-            }
-            None => None,
-        };
+        let mut banks = vec![];
+        for c in banks_used {
+            let m = self.bank_period(c, start, end, tz)?;
+            banks.push(BankSummary {
+                name: c.name.clone(),
+                period_start: c.period_start.clone(),
+                period_end: c.period_end.clone(),
+                opening_minutes: m.opening_minutes,
+                added_minutes: m.added_minutes,
+                used_minutes: m.used_minutes,
+                adjusted_minutes: m.adjusted_minutes,
+                closing_minutes: m.closing_minutes,
+                hourly_rate: c.hourly_rate.clone(),
+                rate_currency: c.rate_currency.clone(),
+            });
+        }
         let fx_rate = self.rate_for(&req.period_end)?;
         let blockers = items.iter().filter(|i| i.status == "blocked").map(|i| format!("{} — {}", i.code, i.blockers.clone().unwrap_or_default())).collect();
         let next_steps = items.iter().filter_map(|i| i.next_action.as_ref().map(|n| format!("{} — {n}", i.code))).collect();
@@ -356,7 +502,8 @@ impl Store {
             project_names: projects.into_iter().map(|p| p.name).collect(),
             progress,
             items,
-            bank,
+            bank: banks.first().cloned(),
+            banks,
             totals,
             fx_policy: "Cost of each day converted at the Bank of Israel representative rate of that day (or the last earlier rate, with its date). Amounts rounded to 2 decimals, half away from zero.".into(),
             fx_rate,
@@ -364,6 +511,37 @@ impl Store {
             next_steps,
             tz: tz.name().into(),
         })
+    }
+
+    /// Approved and draft time of the projects, by work date.
+    fn report_entries(&self, project_ids: &[i64], start: chrono::NaiveDate, end: chrono::NaiveDate) -> Result<Vec<Entry>> {
+        let mut st = self.conn.prepare(
+            "SELECT t.id, t.work_item_id, t.state='approved', COALESCE(t.minutes,0), t.billable, COALESCE(-d.minutes,0), COALESCE(o.minutes,0), d.contract_id, o.contract_id
+               FROM time_entries t
+               LEFT JOIN bank_ledger d ON d.time_entry_id=t.id AND d.kind='deduction'
+               LEFT JOIN bank_ledger o ON o.time_entry_id=t.id AND o.kind='overage'
+              WHERE t.project_id=?1 AND t.work_date>=?2 AND t.work_date<=?3 AND t.state IN ('approved','draft') ORDER BY t.work_date, t.id",
+        )?;
+        let mut out = vec![];
+        for p in project_ids {
+            let rows = st.query_map(params![p, start.to_string(), end.to_string()], |r| {
+                Ok(Entry {
+                    id: r.get(0)?,
+                    project_id: *p,
+                    work_item_id: r.get(1)?,
+                    approved: r.get(2)?,
+                    minutes: r.get(3)?,
+                    billable: r.get(4)?,
+                    deducted: r.get(5)?,
+                    overage: r.get(6)?,
+                    banks: [r.get(7)?, r.get(8)?],
+                })
+            })?;
+            for r in rows {
+                out.push(r?);
+            }
+        }
+        Ok(out)
     }
 
     /// Issue a report: snapshot + both renderings stored. `correct_number` issues a new version.
@@ -516,6 +694,52 @@ fn money(v: Option<&str>, cur: Option<&str>) -> String {
     }
 }
 
+fn line_title(i: &ItemLine) -> String {
+    match &i.project {
+        Some(p) => format!("{} · {}", esc(&i.title), esc(p)),
+        None => esc(&i.title),
+    }
+}
+
+fn hours_cell(i: &ItemLine) -> String {
+    let row = |k: &str, m: i64| format!("<div>{k}: <span class=\"ltr\">{}</span></div>", hours(m));
+    let mut c = row("בוצעו", i.worked_minutes) + &row("מהבנק", i.deducted_minutes) + &row("חריגה", i.overage_minutes) + &row("חריגה ללא חיוב", i.waived_minutes);
+    if i.non_billable_minutes > 0 {
+        c += &row("עבודה בלי חיוב", i.non_billable_minutes);
+    }
+    if i.uncovered_minutes > 0 {
+        c += &row("לא מכוסות בבנק", i.uncovered_minutes);
+    }
+    if i.pending_minutes > 0 {
+        c += &format!("<div class=\"muted\">טרם אושרו: <span class=\"ltr\">{}</span></div>", hours(i.pending_minutes));
+    }
+    c
+}
+
+fn billing_cell(i: &ItemLine, cur: Option<&str>) -> String {
+    if i.overage_minutes == 0 {
+        // only what is true for all of the line's hours
+        return match i.worked_minutes {
+            w if w > 0 && w == i.non_billable_minutes => "<div>עבודה בלי חיוב</div>",
+            w if w > 0 && w == i.uncovered_minutes => "<div>לא מכוסה בבנק שעות</div>",
+            _ => "<div>במסגרת הבנק / ללא חריגה</div>",
+        }
+        .to_string();
+    }
+    let cur = i.currency.as_deref().or(cur);
+    let mut c = format!("<div>{}</div><div>סכום: {}</div>", decision_he(i.decision.as_deref()), money(i.amount.as_deref(), cur));
+    if let Some(w) = i.waived_amount.as_deref().filter(|w| *w != "0") {
+        c += &format!("<div>נמחל: {}</div>", money(Some(w), cur));
+    }
+    if i.undecided_minutes > 0 {
+        c += &format!("<div>ממתין להחלטה: <span class=\"ltr\">{}</span></div>", hours(i.undecided_minutes));
+    }
+    if let Some(r) = &i.decision_reason {
+        c += &format!("<div class=\"muted\">סיבה: {} ({})</div>", esc(r), esc(i.decision_by.as_deref().unwrap_or("")));
+    }
+    c
+}
+
 /// Self-contained HTML (inline CSS, logo as data URL), printed to PDF by the desktop host.
 pub fn render_html(s: &Snapshot, kind: &str) -> String {
     let tz: chrono_tz::Tz = s.tz.parse().unwrap_or(chrono_tz::Asia::Jerusalem);
@@ -599,6 +823,8 @@ td.n, th.n {{ text-align: left; direction: ltr; unicode-bidi: embed; white-space
         ("חריגה שאושרה לחיוב", t.overage_billed_minutes),
         ("חריגה ללא חיוב (ויתור)", t.overage_waived_minutes),
         ("חריגה שממתינה להחלטה", t.overage_undecided_minutes),
+        ("מתוכן עבודה בלי חיוב", t.non_billable_minutes),
+        ("מתוכן לא מכוסות בבנק שעות", t.uncovered_minutes),
         ("שעות שטרם אושרו", t.pending_minutes),
     ] {
         h.push_str(&format!("<tr><td>{k}</td><td class=\"n\">{}</td></tr>", hours(v)));
@@ -611,13 +837,19 @@ td.n, th.n {{ text-align: left; direction: ltr; unicode-bidi: embed; white-space
             hours(t.overage_waived_minutes)
         ));
     }
-    if let Some(bk) = &s.bank {
+    // reports stored before `banks` existed hold only `bank`
+    let banks: Vec<&BankSummary> = if s.banks.is_empty() { s.bank.iter().collect() } else { s.banks.iter().collect() };
+    for bk in &banks {
         h.push_str(&format!("<h2>בנק שעות — {}</h2><table><thead><tr><th>יתרת פתיחה</th><th>תוספות</th><th>ניצול</th><th>התאמות</th><th>יתרת סגירה</th></tr></thead><tbody><tr>", esc(&bk.name)));
         for v in [bk.opening_minutes, bk.added_minutes, bk.used_minutes, bk.adjusted_minutes, bk.closing_minutes] {
             h.push_str(&format!("<td class=\"n\">{}</td>", hours(v)));
         }
         h.push_str("</tr></tbody></table>");
-    } else {
+        if bk.closing_minutes < 0 {
+            h.push_str("<div class=\"muted\">יתרה שלילית: בתקופה נוצלו יותר שעות ממה שנרשם בבנק עד סופה.</div>");
+        }
+    }
+    if banks.is_empty() {
         h.push_str("<div class=\"muted\">לא הוגדר בנק שעות ללקוח/לפרויקט בתקופה זו.</div>");
     }
     // money only when a rate exists
@@ -629,6 +861,11 @@ td.n, th.n {{ text-align: left; direction: ltr; unicode-bidi: embed; white-space
             money(t.waived_amount.as_deref(), cur),
             money(t.final_amount.as_deref(), cur)
         ));
+        if t.unpriced_minutes > 0 {
+            h.push_str(&format!("<div class=\"muted\">לא כולל {} שעות חריגה שלבנק שלהן לא הוגדר תעריף.</div>", hours(t.unpriced_minutes)));
+        }
+    } else if t.mixed_currency {
+        h.push_str("<div class=\"muted\">התעריפים במטבעות שונים, ולכן אין סכום כולל. הסכומים מופיעים ליד כל משימה בדוח המלא.</div>");
     } else {
         h.push_str("<div class=\"muted\">לא הוגדר תעריף — לא חושבו סכומים. השעות מתועדות במלואן.</div>");
     }
@@ -661,6 +898,15 @@ td.n, th.n {{ text-align: left; direction: ltr; unicode-bidi: embed; white-space
     if kind == "full" {
         h.push_str("<h2>פירוט דרישות ומשימות</h2><table class=\"small\"><thead><tr><th style=\"width:7%\">מזהה</th><th style=\"width:27%\">מה הלקוח ביקש · מה בוצע בפועל</th><th style=\"width:9%\">סוג · סטטוס</th><th style=\"width:17%\">תאריכים</th><th style=\"width:7%\">אחראי</th><th style=\"width:12%\">שעות</th><th style=\"width:12%\">חיוב</th><th>הערה</th></tr></thead><tbody>");
         for i in &s.items {
+            if i.no_task {
+                h.push_str(&format!(
+                    "<tr><td class=\"n\">—</td><td colspan=\"4\"><b>{}</b><div class=\"muted\">שעות שנרשמו בפרויקט בלי לשייך אותן למשימה.</div></td><td>{}</td><td>{}</td><td>—</td></tr>",
+                    line_title(i),
+                    hours_cell(i),
+                    billing_cell(i, cur),
+                ));
+                continue;
+            }
             let req_text = i.request.clone().unwrap_or_else(|| i.title.clone());
             let note = [i.blockers.as_deref().map(|b| format!("חסם: {b}")), i.next_action.as_deref().map(|n| format!("הבא: {n}")), i.artifact_ref.as_deref().map(|a| format!("תוצר: {a}"))]
                 .into_iter()
@@ -685,25 +931,6 @@ td.n, th.n {{ text-align: left; direction: ltr; unicode-bidi: embed; white-space
             .iter()
             .map(|(k, v)| format!("<div>{k}: <span class=\"ltr\">{}</span></div>", day(*v, tz)))
             .collect::<String>();
-            let hrs = format!(
-                "<div>בוצעו: <span class=\"ltr\">{}</span></div><div>מהבנק: <span class=\"ltr\">{}</span></div><div>חריגה: <span class=\"ltr\">{}</span></div><div>ללא חיוב: <span class=\"ltr\">{}</span></div>{}",
-                hours(i.worked_minutes),
-                hours(i.deducted_minutes),
-                hours(i.overage_minutes),
-                hours(i.waived_minutes),
-                if i.pending_minutes > 0 { format!("<div class=\"muted\">טרם אושרו: <span class=\"ltr\">{}</span></div>", hours(i.pending_minutes)) } else { String::new() }
-            );
-            let bill = if i.overage_minutes > 0 {
-                format!(
-                    "<div>{}</div><div>סכום: {}</div>{}{}",
-                    decision_he(i.decision.as_deref()),
-                    money(i.amount.as_deref(), cur),
-                    i.waived_amount.as_deref().filter(|w| *w != "0").map(|w| format!("<div>נמחל: {}</div>", money(Some(w), cur))).unwrap_or_default(),
-                    i.decision_reason.as_deref().map(|r| format!("<div class=\"muted\">סיבה: {} ({})</div>", esc(r), esc(i.decision_by.as_deref().unwrap_or("")))).unwrap_or_default()
-                )
-            } else {
-                "<div>במסגרת הבנק / ללא חריגה</div>".to_string()
-            };
             h.push_str(&format!(
                 "<tr><td class=\"n\">{}</td><td><b>{}</b><div>{}</div><div class=\"muted\">בוצע: {}</div>{}</td><td>{}<br><b>{}</b></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 esc(&i.code),
@@ -715,8 +942,8 @@ td.n, th.n {{ text-align: left; direction: ltr; unicode-bidi: embed; white-space
                 status_he(&i.status),
                 dates,
                 esc(i.owner.as_deref().unwrap_or("—")),
-                hrs,
-                bill,
+                hours_cell(i),
+                billing_cell(i, cur),
                 if note.is_empty() { "—".to_string() } else { note },
             ));
         }
@@ -727,7 +954,8 @@ td.n, th.n {{ text-align: left; direction: ltr; unicode-bidi: embed; white-space
     } else {
         h.push_str("<h2>עיקרי העבודה</h2><table><thead><tr><th>מזהה</th><th>משימה</th><th>סטטוס</th><th class=\"n\">שעות</th></tr></thead><tbody>");
         for i in &s.items {
-            h.push_str(&format!("<tr><td class=\"n\">{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td></tr>", esc(&i.code), esc(&i.title), status_he(&i.status), hours(i.worked_minutes)));
+            let (code, status) = if i.no_task { ("—", "—") } else { (i.code.as_str(), status_he(&i.status)) };
+            h.push_str(&format!("<tr><td class=\"n\">{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td></tr>", esc(code), line_title(i), status, hours(i.worked_minutes)));
         }
         if s.items.is_empty() {
             h.push_str("<tr><td colspan=\"4\">אין דרישות או משימות בתקופה.</td></tr>");

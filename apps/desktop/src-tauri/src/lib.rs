@@ -3,6 +3,7 @@
 mod billing;
 mod bug_report;
 mod biz_cmds;
+mod offers_cmds;
 mod pdf;
 mod browser_ext;
 
@@ -159,7 +160,7 @@ fn list_requests(state: State<AppState>, filter: Filter) -> CmdResult<Vec<geekne
 
 #[tauri::command]
 fn export_csv(app: AppHandle, state: State<AppState>, filter: Filter) -> CmdResult<String> {
-    let rows = state.store(|s| s.list_requests(&Filter { limit: Some(1000), ..filter }))?;
+    let rows = state.store(|s| s.list_all_requests(&filter))?;
     let headers = ["time", "provider", "channel", "machine", "project", "conversation", "account", "agent", "model_requested", "model_reported", "model_displayed", "input_total", "cache_read", "cache_write", "output_total", "reasoning", "cost", "currency", "cost_state", "cost_source", "status", "demo"];
     let o = |v: &Option<String>| v.clone().unwrap_or_default();
     let n = |v: Option<u64>| v.map(|x| x.to_string()).unwrap_or_default();
@@ -737,6 +738,16 @@ async fn set_kill_switch(state: State<'_, AppState>, on: bool) -> CmdResult<usiz
     }
 }
 
+/// Another program's settings file: `None` only when there is no file. A file that is there but cannot
+/// be read (locked, not UTF-8) is an error, so that it is never replaced as if it were empty.
+fn read_existing(path: &std::path::Path) -> CmdResult<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("לא ניתן לקרוא את {}. הקובץ לא שונה. ({e})", path.display())),
+    }
+}
+
 // ------------------------------------------------------------------ claude code telemetry setup
 
 #[tauri::command]
@@ -744,9 +755,9 @@ fn claude_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
     let path = claude_settings::default_settings_path().ok_or("home directory not found")?;
     let c = state.collector.lock().map_err(err)?.clone();
     let token = state.collector_token.lock().map_err(err)?.clone();
-    let existing: Value = match std::fs::read_to_string(&path) {
-        Ok(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
-        Err(_) => Value::Null,
+    let existing: Value = match read_existing(&path)? {
+        Some(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
+        None => Value::Null,
     };
     let (script, cmd, content) = statusline_parts(&path, c.port, &token);
     let mut plan = claude_settings::plan(&existing, c.port, &token, false, Some(&cmd))?;
@@ -772,9 +783,9 @@ fn claude_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Valu
         return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
     }
     let token = state.collector_token.lock().map_err(err)?.clone();
-    let existing: Value = match std::fs::read_to_string(&path) {
-        Ok(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
-        Err(_) => Value::Null,
+    let existing: Value = match read_existing(&path)? {
+        Some(s) => serde_json::from_str(&s).map_err(|e| format!("settings.json פגום: {e}"))?,
+        None => Value::Null,
     };
     let (script, cmd, content) = statusline_parts(&path, c.port, &token);
     let plan = claude_settings::plan(&existing, c.port, &token, force, Some(&cmd))?;
@@ -888,7 +899,7 @@ fn codex_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
     let path = codex_settings::default_config_path().ok_or("home directory not found")?;
     let c = state.collector.lock().map_err(err)?.clone();
     let token = state.collector_token.lock().map_err(err)?.clone();
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let existing = read_existing(&path)?.unwrap_or_default();
     let plan = codex_settings::plan(&existing, c.port, &token, false)?;
     Ok(json!({
         "path": path.to_string_lossy(),
@@ -907,7 +918,7 @@ fn codex_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value
         return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
     }
     let token = state.collector_token.lock().map_err(err)?.clone();
-    let existing = std::fs::read_to_string(&path).unwrap_or_default();
+    let existing = read_existing(&path)?.unwrap_or_default();
     let plan = codex_settings::plan(&existing, c.port, &token, force)?;
     if plan.conflict.is_some() {
         return Err("קיים יעד טלמטריה אחר ב־Codex. לא בוצע שינוי".into());
@@ -1017,7 +1028,7 @@ fn grok_telemetry_plan(state: State<AppState>) -> CmdResult<Value> {
     let path = grok_settings::default_config_path().ok_or("home directory not found")?;
     let c = state.collector.lock().map_err(err)?.clone();
     let token = state.collector_token.lock().map_err(err)?.clone();
-    let plan = grok_settings::plan(&std::fs::read_to_string(&path).unwrap_or_default(), c.port, &token, false)?;
+    let plan = grok_settings::plan(&read_existing(&path)?.unwrap_or_default(), c.port, &token, false)?;
     Ok(json!({
         "path": path.to_string_lossy(),
         "exists": path.exists(),
@@ -1037,11 +1048,7 @@ fn grok_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value>
         return Err("אסימון ה־collector לא נשמר במאגר האישורים; ההגדרה תישבר בהפעלה הבאה ולכן לא נכתבה".into());
     }
     let token = state.collector_token.lock().map_err(err)?.clone();
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e.to_string()),
-    };
+    let existing = read_existing(&path)?.unwrap_or_default();
     let plan = grok_settings::plan(&existing, c.port, &token, force)?;
     if plan.conflict.is_some() {
         return Err("קיים יעד טלמטריה אחר ב־Grok Build. לא בוצע שינוי".into());
@@ -1606,6 +1613,7 @@ pub fn run() {
 
             // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
             biz_cmds::spawn_background(handle.clone());
+            offers_cmds::spawn(handle.clone());
             build_tray(app)?;
             set_main_title(app.handle(), None);
             autostart_first_run(app.handle());
@@ -1732,6 +1740,7 @@ pub fn run() {
             biz_cmds::project_timeline,
             biz_cmds::list_time_entries,
             biz_cmds::set_time_entry_billable,
+            biz_cmds::set_time_entry_item,
             biz_cmds::timer_action,
             biz_cmds::add_manual_time,
             biz_cmds::approve_time_entry,
@@ -1759,6 +1768,11 @@ pub fn run() {
             bug_report::bug_report_details,
             bug_report::send_bug_report,
             bug_report::capture_app_window,
+            offers_cmds::offers_state,
+            offers_cmds::offers_refresh,
+            offers_cmds::answer_offers,
+            offers_cmds::set_offers_popup,
+            offers_cmds::open_offer,
             biz_cmds::guard_alerts,
             biz_cmds::guard_decide,
             biz_cmds::get_guard_config,

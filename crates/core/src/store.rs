@@ -957,8 +957,13 @@ impl Store {
 
     /// Insert the bundled, dated official price list. Never overwrites an existing row
     /// (so a user's manual correction for the same model/date/tier is kept). Returns rows added.
+    /// When the list changed, estimates made from the old list are worked out again.
     pub fn seed_prices(&self) -> Result<usize> {
         let mut n = 0;
+        let mut gone = 0;
+        for pattern in crate::price_seed::RETIRED {
+            gone += self.conn.execute("DELETE FROM price_catalog WHERE manual=0 AND provider='anthropic' AND model_pattern=?1", [pattern])?;
+        }
         for p in crate::price_seed::seed() {
             n += self.conn.execute(
                 "INSERT OR IGNORE INTO price_catalog(provider,model_pattern,effective_from,currency,input_per_mtok,cache_read_per_mtok,cache_write_per_mtok,output_per_mtok,source,manual,min_prompt_tokens)
@@ -977,7 +982,52 @@ impl Store {
                 ],
             )?;
         }
+        if gone > 0 {
+            self.reprice_estimates()?;
+        }
         Ok(n)
+    }
+
+    /// Recompute every cost that came from the bundled/edited price list, with the list as it is now.
+    /// Costs reported by the tool itself (`source:`) are never touched. Issued reports keep their numbers.
+    fn reprice_estimates(&self) -> Result<usize> {
+        let catalog = self.price_catalog()?;
+        let tx = self.conn.unchecked_transaction()?;
+        let mut changed = 0;
+        {
+            let mut st = tx.prepare(
+                "SELECT id,provider,COALESCE(model_reported,model_requested),first_seen_at,input_total,cache_read,cache_write,output_total,reasoning,cost_amount
+                   FROM requests WHERE cost_state='estimate' AND cost_source LIKE 'catalog:%'",
+            )?;
+            type Row = (String, Option<String>, Option<String>, String, NormalizedUsage, Option<String>);
+            let rows: Vec<Row> = st
+                .query_map([], |r| {
+                    let g = |i: usize| -> rusqlite::Result<Option<u64>> { Ok(r.get::<_, Option<i64>>(i)?.map(|v| v as u64)) };
+                    let usage = NormalizedUsage { input_total: g(4)?, cache_read: g(5)?, cache_write: g(6)?, output_total: g(7)?, reasoning: g(8)? };
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, usage, r.get(9)?))
+                })?
+                .collect::<std::result::Result<_, _>>()?;
+            for (id, provider, model, at, usage, old) in rows {
+                let Some(day) = DateTime::parse_from_rfc3339(&at).ok().map(|d| d.with_timezone(&Utc).date_naive()) else { continue };
+                let new = provider.as_deref().and_then(|p| pricing::estimate(&catalog, p, model.as_deref(), day, &usage).ok());
+                if new.as_ref().map(|e| e.amount) == dec_opt(old) {
+                    continue;
+                }
+                match new {
+                    Some(e) => tx.execute(
+                        "UPDATE requests SET cost_amount=?2, cost_currency=?3, cost_source=?4 WHERE id=?1",
+                        params![id, e.amount.to_string(), e.currency, format!("catalog:{}@{}", e.price_source, e.price_effective_from)],
+                    )?,
+                    None => tx.execute("UPDATE requests SET cost_amount=NULL, cost_currency=NULL, cost_state='unknown', cost_source=NULL WHERE id=?1", [&id])?,
+                };
+                changed += 1;
+            }
+        }
+        tx.commit()?;
+        if changed > 0 {
+            self.audit("system", "reprice_estimates", "requests", "ok", Some(&changed.to_string()))?;
+        }
+        Ok(changed)
     }
 
     pub fn price_catalog(&self) -> Result<Vec<PriceEntry>> {
@@ -1273,6 +1323,20 @@ impl Store {
 
     // ---------------------------------------------------------------- queries
 
+    /// Every request the filter matches (an export must not stop at one page).
+    pub fn list_all_requests(&self, f: &Filter) -> Result<Vec<RequestRow>> {
+        const PAGE: u32 = 1000;
+        let mut all = vec![];
+        loop {
+            let page = self.list_requests(&Filter { limit: Some(PAGE), offset: Some(all.len() as u32), ..f.clone() })?;
+            let last = page.len() < PAGE as usize;
+            all.extend(page);
+            if last {
+                return Ok(all);
+            }
+        }
+    }
+
     pub fn list_requests(&self, f: &Filter) -> Result<Vec<RequestRow>> {
         let mut sql = String::from(
             "SELECT id,provider,provider_request_id,channel,machine,account_id,project,session_id,agent,model_requested,model_reported,model_displayed,status,
@@ -1309,7 +1373,7 @@ impl Store {
                 n.clamp(1, 1000)
             ));
         }
-        sql.push_str(&format!(" ORDER BY first_seen_at DESC LIMIT {} OFFSET {}", f.limit.unwrap_or(200).min(1000), f.offset.unwrap_or(0)));
+        sql.push_str(&format!(" ORDER BY first_seen_at DESC, id DESC LIMIT {} OFFSET {}", f.limit.unwrap_or(200).min(1000), f.offset.unwrap_or(0)));
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map(rusqlite::params_from_iter(args.iter()), |r| {
             let g = |i: usize| -> rusqlite::Result<Option<u64>> { Ok(r.get::<_, Option<i64>>(i)?.map(|v| v as u64)) };
@@ -1509,6 +1573,8 @@ impl Store {
         };
         let sql = match col {
             None => "SELECT cost_amount, cost_currency FROM requests WHERE first_seen_at >= ?1".to_string(),
+            // the provider often answers with a dated id (gpt-x -> gpt-x-2026-11-01): the budget is on either name
+            Some(_) if b.scope_kind == "model" => "SELECT cost_amount, cost_currency FROM requests WHERE first_seen_at >= ?1 AND (model_requested = ?2 OR model_reported = ?2)".to_string(),
             Some(c) => format!("SELECT cost_amount, cost_currency FROM requests WHERE first_seen_at >= ?1 AND {c} = ?2"),
         };
         let mut st = conn.prepare(&sql)?;
@@ -1806,7 +1872,12 @@ impl Store {
 
     /// After a crash/restart, runs we believed were running are no longer owned by us.
     /// Mark them unknown; never restart them.
+    /// Budget reservations of requests that were in flight are released: nobody is waiting for them.
     pub fn recover_after_restart(&self) -> Result<usize> {
+        let held = self.conn.execute("UPDATE budget_reservations SET state='released' WHERE state='reserved'", [])?;
+        if held > 0 {
+            self.audit("system", "recover_after_restart", "budget_reservations", "released", Some(&held.to_string()))?;
+        }
         let n = self.conn.execute("UPDATE managed_runs SET state='unknown', updated_at=?1 WHERE state IN ('running','stop_requested')", [now()])?;
         if n > 0 {
             self.audit("system", "recover_after_restart", "managed_runs", "marked_unknown", Some(&n.to_string()))?;
