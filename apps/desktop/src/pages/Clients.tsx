@@ -3,7 +3,7 @@
 import { FileDown, FolderOpen, Pause, Play, Square } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  biz, daysAgo, decisionHe, hm, kindHe, statusHe, todayLocal,
+  approvedText, biz, daysAgo, decisionHe, hm, kindHe, notCovered, statusHe, todayLocal, undecidedOf,
   type Balance, type BizOverview, type BizProject, type ReportRequest, type ReportRow, type TimeEntry, type WorkRow,
 } from "../bizApi";
 import { Card, Empty, More, Pager, SubTabs, usePaged } from "../components/common";
@@ -169,7 +169,7 @@ function ItemsTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId:
                       <td>{projName(r.item.project_id)}</td>
                       <td><span className={`badge ${r.item.status === "blocked" ? "bad" : r.item.status === "client_approved" || r.item.status === "closed" ? "ok" : "muted"}`}>{statusHe[r.item.status] ?? r.item.status}</span></td>
                       <td className="ltr">{hm(r.minutes.worked)}</td>
-                      <td>{r.decision ? decisionHe[r.decision.decision] : r.minutes.overage > 0 ? <span className="badge warn">חריגה {hm(r.minutes.overage)}</span> : <span className="muted">—</span>}</td>
+                      <td>{r.decision ? undecidedOf(r) > 0 && r.decision.decision !== "pending" ? <span className="badge warn" title={`החלטה קיימת: ${decisionHe[r.decision.decision]}`}>ממתין להחלטה {hm(undecidedOf(r))}</span> : decisionHe[r.decision.decision] : r.minutes.overage > 0 ? <span className="badge warn">חריגה {hm(r.minutes.overage)}</span> : <span className="muted">—</span>}</td>
                       <td className="ltr">{r.item.due_date ?? "—"}</td>
                     </tr>
                   ))}
@@ -217,6 +217,9 @@ function ItemPanel({ row, close, act }: { row: WorkRow; close: () => void; act: 
         {row.minutes.overage > 0 && (
           <div className="sub-card">
             <strong>החלטת חיוב על חריגה של {hm(row.minutes.overage)}</strong>
+            <div className="hint" style={{ margin: 0 }}>
+              {row.decision && <>ההחלטה הקיימת: לחיוב {hm(row.decision.billed_minutes)}, ויתור {hm(row.decision.waived_minutes)}. </>}עדיין ממתין להחלטה: {hm(undecidedOf(row))}. החלטה חדשה היא על כל החריגה של המשימה, מכל החודשים, והיא מחליפה את הקודמת. בדוחות השעות מתחלקות לפי תאריך העבודה, מהישנה לחדשה.
+            </div>
             <div className="mini-form">
               <select aria-label="החלטה" value={bill.decision} onChange={(e) => setBill({ ...bill, decision: e.target.value })}>
                 {["overage_billed", "overage_waived", "partial", "pending", "not_billable"].map((d) => <option key={d} value={d}>{decisionHe[d]}</option>)}
@@ -248,6 +251,7 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
   const [items, setItems] = useState<WorkRow[]>([]);
   const [f, setF] = useState({ item: "", date: todayLocal(), minutes: "", desc: "" });
   const [fix, setFix] = useState<{ id: number; minutes: string; reason: string } | null>(null);
+  const [link, setLink] = useState<{ entry: TimeEntry; items: WorkRow[]; item: string } | null>(null);
   const [k, setK] = useState({ name: "", hours: "", start: todayLocal(), rate: "" });
   const [ledgerFor, setLedgerFor] = useState<number | null>(null);
   const load = useCallback(() => {
@@ -256,6 +260,9 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
   }, [projectId, clientId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { load(); const iv = window.setInterval(load, 15000); return () => window.clearInterval(iv); }, [load]);
   const act = async (fn: () => Promise<unknown>, ok: string) => { try { await fn(); say(ok); load(); } catch (e) { say(err(e)); } };
+  const approve = async (e: TimeEntry) => { try { say(approvedText(await biz.approveTime(e.id))); load(); } catch (x) { say(err(x)); } };
+  // a task that already has a billing decision cannot take approved time (the backend refuses too)
+  const openLink = (e: TimeEntry) => biz.workItems(e.project_id, null).then((ws) => setLink({ entry: e, items: ws.filter((w) => !w.decision), item: "" })).catch((x) => say(err(x)));
   const running = entries.find((e) => e.state === "running" || e.state === "paused");
   const visible = entries.filter((e) => e.state !== "superseded" && e.state !== "void");
   const paged = usePaged(visible, 38, 34);
@@ -268,7 +275,7 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
         <ConversationTimers />
       </Card>
       <div className="split">
-        <Card title="דיווח שעות" extra={<More iconOnly title="איך שעות יורדות מהבנק"><p>שעה יורדת מבנק השעות רק כשרשומת הזמן מאושרת, ופעם אחת בלבד. אם אין מספיק יתרה, היתרה יורדת והשאר נרשם כחריגה. חריגה לא מחויבת ולא נמחלת אוטומטית: מחליטים עליה במשימה.</p><p>תיקון של רשומה מאושרת לא מוחק אותה: נוצרת רשומה חדשה ותנועת התאמה בבנק, עם סיבה ושם המאשר.</p><p>זמן AI (זמן הריצה של סוכנים) מוצג בנפרד ואינו נחשב שעות עבודה ואינו יורד מהבנק.</p></More>}>
+        <Card title="דיווח שעות" extra={<More iconOnly title="איך שעות יורדות מהבנק"><p>שעה יורדת מבנק השעות רק כשרשומת הזמן מאושרת, ופעם אחת בלבד. אם אין מספיק יתרה, היתרה יורדת והשאר נרשם כחריגה. חריגה לא מחויבת ולא נמחלת אוטומטית: מחליטים עליה במשימה. לחריגה בלי משימה לוחצים "שייך למשימה", ואז מחליטים עליה שם.</p><p>אם אין בנק שמכסה את תאריך העבודה, השעות מאושרות אבל לא יורדות משום בנק. אם נוסף אחר כך בנק לתאריך הזה: לחץ "תקן" על הרשומה ואשר אותה שוב.</p><p>תיקון של רשומה מאושרת לא מוחק אותה: נוצרת רשומה חדשה ותנועת התאמה בבנק, עם סיבה ושם המאשר.</p><p>זמן AI (זמן הריצה של סוכנים) מוצג בנפרד ואינו נחשב שעות עבודה ואינו יורד מהבנק.</p></More>}>
           <div className="mini-form">
             {running ? (
               <>
@@ -326,10 +333,13 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
                     <td>{ov.projects.find((p) => p.id === e.project_id)?.name}</td>
                     <td title={e.description ?? ""}>{e.description ?? <span className="muted">—</span>}</td>
                     <td className="ltr">{hm(e.minutes)}</td>
-                    <td>{e.state === "approved" ? <span className="badge ok">אושר{e.overage_minutes ? ` · חריגה ${hm(e.overage_minutes)}` : ""}</span> : e.state === "draft" ? <span className="badge warn">ממתין לאישור</span> : <span className="badge muted">{e.state === "running" ? "רץ" : e.state === "paused" ? "מושהה" : e.state}</span>}{e.billable === false && <> <span className="badge muted" title="נמדד ונרשם, לא יורד מבנק השעות">בלי חיוב</span></>}</td>
+                    <td>{e.state === "approved" ? (notCovered(e) ? <span className="badge warn" title="אין בנק שעות שמכסה את תאריך העבודה, ולכן לא ירדו שעות">אושר · לא ירד מהבנק</span>
+                      : e.overage_minutes > 0 && e.work_item_id == null ? <span className="badge warn" title="חריגה בלי משימה ממתינה להחלטה. שייך למשימה כדי להחליט אם לחייב.">חריגה {hm(e.overage_minutes)} · להחלטה</span>
+                      : <span className="badge ok">אושר{e.overage_minutes ? ` · חריגה ${hm(e.overage_minutes)}` : ""}</span>) : e.state === "draft" ? <span className="badge warn">ממתין לאישור</span> : <span className="badge muted">{e.state === "running" ? "רץ" : e.state === "paused" ? "מושהה" : e.state}</span>}{e.billable === false && <> <span className="badge muted" title="נמדד ונרשם, לא יורד מבנק השעות">בלי חיוב</span></>}</td>
                     <td onClick={(x) => x.stopPropagation()}>
-                      {e.state === "draft" && <><button className="btn" onClick={() => act(() => biz.approveTime(e.id), e.billable === false ? "אושר בלי חיוב" : "אושר וירד מהבנק")}>אשר</button> <button className="btn" title="העבר בין מדידה עם חיוב למדידה בלי חיוב" onClick={() => act(() => biz.setTimeBillable(e.id, e.billable === false), e.billable === false ? "הרשומה לחיוב" : "הרשומה בלי חיוב")}>{e.billable === false ? "לחיוב" : "בלי חיוב"}</button> <button className="btn" onClick={() => act(() => biz.timer("void", { id: e.id }), "בוטל")}>בטל</button></>}
+                      {e.state === "draft" && <><button className="btn" onClick={() => approve(e)}>אשר</button> <button className="btn" title="העבר בין מדידה עם חיוב למדידה בלי חיוב" onClick={() => act(() => biz.setTimeBillable(e.id, e.billable === false), e.billable === false ? "הרשומה לחיוב" : "הרשומה בלי חיוב")}>{e.billable === false ? "לחיוב" : "בלי חיוב"}</button> <button className="btn" onClick={() => act(() => biz.timer("void", { id: e.id }), "בוטל")}>בטל</button></>}
                       {e.state === "approved" && <button className="btn" onClick={() => setFix({ id: e.id, minutes: hm(e.minutes), reason: "" })}>תקן</button>}
+                      {e.state === "approved" && e.work_item_id == null && <> <button className="btn" onClick={() => openLink(e)}>שייך למשימה</button></>}
                     </td>
                   </tr>
                 ))}
@@ -348,6 +358,22 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
               <input aria-label="משך מתוקן" className="ltr" style={{ width: 100 }} value={fix.minutes} onChange={(e) => setFix({ ...fix, minutes: e.target.value })} />
               <input aria-label="סיבת התיקון" placeholder="סיבה (חובה)" value={fix.reason} onChange={(e) => setFix({ ...fix, reason: e.target.value })} style={{ flex: 1 }} />
               <button className="btn primary" disabled={!fix.reason.trim() || !(toMin(fix.minutes) > 0)} onClick={() => { const x = fix; setFix(null); act(() => biz.correctTime(x.id, toMin(x.minutes), x.reason.trim()), "התיקון נרשם"); }}>שמור</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {link && (
+        <div className="drawer-bg" onClick={() => setLink(null)}>
+          <div className="card drawer" role="dialog" aria-modal="true" aria-label="שיוך למשימה" onClick={(e) => e.stopPropagation()} style={{ width: "min(480px, 92vw)" }}>
+            <h3>שיוך {hm(link.entry.minutes)} שעות למשימה</h3>
+            <p className="hint">אחרי השיוך השעות יופיעו בדוח תחת המשימה, ואפשר להחליט שם על החריגה. משימה שכבר יש לה החלטת חיוב לא מופיעה כאן.</p>
+            <div className="mini-form">
+              <select aria-label="משימה לשיוך" value={link.item} onChange={(e) => setLink({ ...link, item: e.target.value })} style={{ flex: 1 }}>
+                <option value="">{link.items.length ? "בחר משימה…" : "אין משימה מתאימה. פתח משימה חדשה בלשונית משימות."}</option>
+                {link.items.map((w) => <option key={w.item.id} value={w.item.id}>{w.item.code} {w.item.title}</option>)}
+              </select>
+              <button className="btn primary" disabled={!link.item} onClick={() => { const x = link; setLink(null); act(() => biz.setTimeItem(x.entry.id, Number(x.item)), "השעות שויכו למשימה"); }}>שייך</button>
+              <button className="btn" onClick={() => setLink(null)}>סגור</button>
             </div>
           </div>
         </div>

@@ -1732,6 +1732,7 @@ pub fn run() {
             biz_cmds::project_timeline,
             biz_cmds::list_time_entries,
             biz_cmds::set_time_entry_billable,
+            biz_cmds::set_time_entry_item,
             biz_cmds::timer_action,
             biz_cmds::add_manual_time,
             biz_cmds::approve_time_entry,
