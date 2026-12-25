@@ -430,3 +430,14 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 | Running conversation → "בלי חיוב": saved, timer keeps running; back to "עם חיוב" | client's PC, computer use + database | passed |
 | Time-entries table visible under a long list of timers, with the channel button on drafts | client's PC, computer use | passed |
 | Channel button on a draft entry; approving an unbilled entry | client's PC | **not run** (real hours); the bank is not charged per unit test |
+
+## News and offers (Linux container, release build of the app under Xvfb) — 2026-12-25
+| Check | Where | Result |
+|---|---|---|
+| Pop-up on first start with the 7 bundled offers; Esc, Enter and a click outside do not close it | real app, Linux | passed |
+| Seen / dismiss / next / "seen for all"; answers still there after a restart | real app, Linux | passed |
+| Tab in Hebrew, English and Arabic (RTL); no network → last list and a plain message | real app, Linux | passed |
+| Download: 404, redirect, too large, no identifying headers | unit tests with a local server | passed |
+| Live list from its public address | | **not run** (address not online yet) |
+| Windows: window comes up from the tray, chime, link opens the browser | | **not run** |
+| Arabic texts read by a person | | **not run** |

@@ -258,7 +258,9 @@ fn gemini_observation(rec: &Value, attrs: &Map<String, Value>, res: &Map<String,
         source_event_id: record_hash(rec),
         provider: Some("google".into()),
         provider_request_id: None,
-        correlation_id: s(attrs, "prompt_id"),
+        // `prompt_id` names the user's turn, and one turn makes many model calls: using it as the
+        // request's identity merged them all into one row. Replays are caught by `source_event_id`.
+        correlation_id: None,
         channel: Some("cli".into()),
         machine: s(res, "host.name").or_else(|| Some(default_machine.to_string())),
         os_user: None,
@@ -317,7 +319,8 @@ fn grok_observation(rec: &Value, attrs: &Map<String, Value>, res: &Map<String, V
         source_event_id: record_hash(rec),
         provider: Some("xai".into()),
         provider_request_id: None,
-        correlation_id: s(attrs, "prompt.id"),
+        // `prompt.id` is the user's turn, not the request (see `gemini_observation`).
+        correlation_id: None,
         channel: Some(if desktop { "desktop" } else { "cli" }.into()),
         machine: Some(default_machine.to_string()),
         os_user: None,
@@ -526,5 +529,34 @@ mod tests {
         // replaying the same export is idempotent (same event id)
         let (again, _) = observations_from_logs(&body, "fallback");
         assert_eq!(again[0].source_event_id, o.source_event_id);
+    }
+
+    /// One user turn of an agent makes many model calls that share a prompt id: each is a request.
+    #[test]
+    fn calls_of_one_turn_stay_separate_and_replays_do_not_add() {
+        for (event, id_key, input, output) in
+            [("gemini_cli.api_response", "prompt_id", "input_token_count", "output_token_count"), ("grok_code.api_request", "prompt.id", "input_tokens", "output_tokens")]
+        {
+            let records: Vec<Value> = (0..10u64)
+                .map(|i| {
+                    serde_json::json!({"timeUnixNano": (1_798_100_000_000_000_000u64 + i).to_string(), "attributes": [
+                        {"key":"event.name","value":{"stringValue":event}},
+                        {"key":"model","value":{"stringValue":"m"}},
+                        {"key":id_key,"value":{"stringValue":"turn-1"}},
+                        {"key":input,"value":{"intValue":"1000"}},
+                        {"key":output,"value":{"intValue":"10"}}]})
+                })
+                .collect();
+            let body = serde_json::json!({"resourceLogs":[{"scopeLogs":[{"logRecords":records}]}]});
+            let mut s = geeknet_core::store::Store::open_in_memory().unwrap();
+            for _ in 0..2 {
+                for o in observations_from_logs(&body, "PC").0 {
+                    s.ingest(&o).unwrap();
+                }
+            }
+            let rows = s.list_requests(&Default::default()).unwrap();
+            assert_eq!(rows.len(), 10, "{event}");
+            assert_eq!(rows.iter().filter_map(|r| r.usage.total()).sum::<u64>(), 10_100, "{event}");
+        }
     }
 }

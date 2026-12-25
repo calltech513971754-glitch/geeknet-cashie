@@ -1,4 +1,4 @@
-import { BarChart3, Bell, Briefcase, LineChart, MessagesSquare, BookOpen, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, User, Users } from "lucide-react";
+import { BarChart3, Bell, Briefcase, LineChart, MessagesSquare, BookOpen, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, Tag, User, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
 import { ProviderGlyph } from "./components/common";
@@ -6,6 +6,7 @@ import { LoopGuard } from "./components/LoopGuard";
 import { FablePopupOpener } from "./components/FableAlarm";
 import { ResetAlerts } from "./components/ResetAlerts";
 import { AutoUpdater } from "./components/AutoUpdater";
+import { OfferPopup } from "./components/OfferPopup";
 import { dirOf, LangCtx, providerTab, tFor, type Key, type Lang } from "./i18n";
 import { Accounts } from "./pages/Accounts";
 import { Agents } from "./pages/Agents";
@@ -16,18 +17,20 @@ import { Charts } from "./pages/Charts";
 import { Clients } from "./pages/Clients";
 import { Conversations } from "./pages/Conversations";
 import { Home } from "./pages/Home";
+import { Offers } from "./pages/Offers";
 import { Computers, Projects } from "./pages/Inventory";
 import { Reports } from "./pages/Reports";
 import { Settings } from "./pages/Settings";
 import { Updates } from "./pages/Updates";
+import { useOffers } from "./offers";
 import type { AppInfo } from "./types";
 import logoUrl from "./assets/geeknet-logo.png";
 
-type Page = "home" | "accounts" | "conversations" | "clients" | "charts" | "agents" | "computers" | "projects" | "budgets" | "alerts" | "reports" | "updates" | "settings" | "guide";
+type Page = "home" | "accounts" | "conversations" | "clients" | "charts" | "agents" | "computers" | "projects" | "budgets" | "alerts" | "offers" | "reports" | "updates" | "settings" | "guide";
 
 const nav: [Page, Key, typeof HomeIcon][] = [
   ["home", "nav_overview", HomeIcon], ["accounts", "nav_accounts", Database], ["conversations", "nav_conversations", MessagesSquare], ["clients", "nav_clients", Briefcase],
-  ["charts", "nav_charts", LineChart], ["agents", "nav_agents", Users], ["computers", "nav_computers", Monitor], ["projects", "nav_projects", FolderKanban], ["budgets", "nav_budgets", PieChart], ["alerts", "nav_alerts", ShieldAlert], ["reports", "nav_reports", BarChart3],
+  ["charts", "nav_charts", LineChart], ["agents", "nav_agents", Users], ["computers", "nav_computers", Monitor], ["projects", "nav_projects", FolderKanban], ["budgets", "nav_budgets", PieChart], ["alerts", "nav_alerts", ShieldAlert], ["offers", "nav_offers", Tag], ["reports", "nav_reports", BarChart3],
   ["updates", "nav_updates", RefreshCw], ["settings", "nav_settings", SettingsIcon], ["guide", "nav_guide", BookOpen],
 ];
 
@@ -53,6 +56,8 @@ export default function App() {
   useEffect(() => { document.documentElement.dir = dirOf(lang); document.documentElement.lang = lang; localStorage.setItem("lang", lang); }, [lang]);
 
   const T = tFor(lang);
+  const offers = useOffers();
+  const newOffers = offers.state?.offers.filter((o) => o.pending).length ?? 0;
   const go = (p: string) => setPage(p as Page);
   const searchGo = () => {
     const hit = nav.find(([, k]) => T(k).toLowerCase().includes(q.trim().toLowerCase()));
@@ -99,6 +104,7 @@ export default function App() {
           {nav.map(([id, k, Icon]) => (
             <button key={id} className={`nav-item ${page === id ? "active" : ""}`} onClick={() => setPage(id)} aria-current={page === id ? "page" : undefined} title={T(k)}>
               <Icon size={20} aria-hidden /> <span>{T(k)}</span>
+              {id === "offers" && newOffers > 0 && <b className="nav-count" aria-label={`${newOffers} ${T("offers_new")}`}>{newOffers}</b>}
             </button>
           ))}
         </nav>
@@ -126,12 +132,14 @@ export default function App() {
           {page === "projects" && <Projects />}
           {page === "budgets" && <Budgets />}
           {page === "alerts" && <Alerts refreshKey={refreshKey} />}
+          {page === "offers" && <Offers offers={offers} />}
           {page === "reports" && <Reports />}
           {page === "updates" && <Updates info={info} />}
           {page === "settings" && <Settings info={info} reload={reload} />}
           {page === "guide" && <Guide />}
         </main>
 
+        {(!info?.demo || info.preview) && <OfferPopup offers={offers} />}
         <LoopGuard />
         <ResetAlerts />
         <FablePopupOpener />

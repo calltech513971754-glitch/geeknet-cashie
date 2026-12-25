@@ -313,7 +313,7 @@ fn run_both(exe: &std::path::Path, args: &[&str], cwd: &std::path::Path, timeout
     format!("{}\n{}", out.join().unwrap_or_default(), errs.join().unwrap_or_default())
 }
 
-fn shell_open(url: &str) -> CmdResult<()> {
+pub(crate) fn shell_open(url: &str) -> CmdResult<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -405,7 +405,7 @@ pub fn list_work_items(state: State<AppState>, project_id: Option<i64>, client_i
         for w in items {
             let (worked, deducted, overage, pending) = s.work_item_minutes(w.id)?;
             let decision = s.billing_decisions(w.id, false)?.into_iter().next();
-            out.push(json!({ "item": w, "minutes": { "worked": worked, "deducted": deducted, "overage": overage, "pending": pending }, "decision": decision }));
+            out.push(json!({ "item": w, "minutes": { "worked": worked, "deducted": deducted, "overage": overage, "pending": pending, "undecided": s.work_item_undecided(w.id)? }, "decision": decision }));
         }
         Ok(Value::Array(out))
     })
@@ -451,6 +451,11 @@ pub fn project_timeline(state: State<AppState>, project_id: i64, from: String, t
 #[tauri::command]
 pub fn set_time_entry_billable(state: State<AppState>, id: i64, billable: bool) -> CmdResult<()> {
     state.store(|s| s.set_time_entry_billable(id, billable, ACTOR))
+}
+
+#[tauri::command]
+pub fn set_time_entry_item(state: State<AppState>, id: i64, work_item_id: i64) -> CmdResult<()> {
+    state.store(|s| s.set_time_entry_item(id, work_item_id, ACTOR))
 }
 
 #[tauri::command]

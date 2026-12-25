@@ -7,6 +7,7 @@ pub mod export;
 pub mod fx;
 pub mod guard;
 pub mod model;
+pub mod offers;
 pub mod plan;
 pub mod price_seed;
 pub mod pricing;
