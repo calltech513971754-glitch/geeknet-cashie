@@ -54,6 +54,14 @@ const he: Section[] = [
     "העדכון מותקן על הגרסה הקיימת: החשבונות, המפתחות, ההגדרות וההיסטוריה נשארים. לפני כל שדרוג נשמר גיבוי אוטומטי של מסד הנתונים.",
     "עדכון לא מותקן כשיש סוכן מנוהל פעיל.",
   ] },
+  { title: "10. חדשות ומבצעים", steps: [
+    "בלשונית \"חדשות ומבצעים\" מרוכזים מבצעים ואיפוסי מכסות של Claude, ChatGPT, Gemini, Grok וכלים דומים: מה זה, למי, עד מתי ומה לעשות.",
+    "כל מבצע חדש קופץ בחלון. החלון נשאר עד שלוחצים \"אישור צפייה\" או \"דחיית המבצע\", והמבצע הזה לא קופץ שוב במחשב הזה.",
+    "כמה מבצעים יחד: עוברים ביניהם בחצים, או לוחצים \"אישור צפייה לכולם\".",
+    "\"אומת בדף של היצרן\" אומר שהמידע נקרא אצל היצרן. \"לא אומת\" אומר שהוא מאתר חדשות, וכדאי לבדוק לפני שסומכים עליו.",
+    "הרשימה מתעדכנת לבד כל חצי שעה. בלי אינטרנט מוצגת הרשימה האחרונה.",
+    "לא רוצים חלון קופץ במחשב מסוים? מבטלים את הסימון \"חלון קופץ לכל מבצע חדש במחשב הזה\" למעלה בלשונית.",
+  ] },
 ];
 
 const en: Section[] = [
@@ -104,6 +112,14 @@ const en: Section[] = [
     "The app checks for updates on start and every few hours, and installs only signed updates.",
     "Updates install over the existing app: accounts, keys, settings and history are kept. The database is backed up automatically before every upgrade.",
     "An update is not installed while a managed agent is running.",
+  ] },
+  { title: "10. News & offers", steps: [
+    "The \"News & offers\" tab collects offers and quota resets of Claude, ChatGPT, Gemini, Grok and similar tools: what it is, for whom, until when and what to do.",
+    "Every new offer opens a pop-up. It stays until you press \"Mark as seen\" or \"Dismiss offer\", and that offer does not come back on this computer.",
+    "Several offers at once: move between them with the arrows, or press \"Mark all as seen\".",
+    "\"Confirmed on the maker's page\" means it was read at the maker. \"Not confirmed\" means it comes from a news site; check before you rely on it.",
+    "The list updates by itself every half hour. Offline, the last list is shown.",
+    "No pop-ups on one computer? Clear \"Pop-up for every new offer on this computer\" at the top of the tab.",
   ] },
 ];
 

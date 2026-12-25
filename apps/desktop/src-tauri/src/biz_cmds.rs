@@ -313,7 +313,7 @@ fn run_both(exe: &std::path::Path, args: &[&str], cwd: &std::path::Path, timeout
     format!("{}\n{}", out.join().unwrap_or_default(), errs.join().unwrap_or_default())
 }
 
-fn shell_open(url: &str) -> CmdResult<()> {
+pub(crate) fn shell_open(url: &str) -> CmdResult<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
