@@ -1,8 +1,11 @@
 import { KeyRound, Plug, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../api";
-import { AccountStatus, Card, Empty, ProviderGlyph } from "../components/common";
+import { AccountStatus, Card, Empty, ProviderGlyph, SubTabs } from "../components/common";
+import { Subscriptions } from "./Subscriptions";
+import { Diagnostics } from "./Diagnostics";
 import { providerTab } from "../i18n";
+import { stamp } from "../format";
 import type { Account } from "../types";
 
 const kinds: Record<string, string> = {
@@ -25,6 +28,18 @@ const help: Record<string, string> = {
 };
 
 export function Accounts({ provider }: { provider: string | null }) {
+  const [tab, setTab] = useState<"subs" | "accounts" | "diag">("subs");
+  const head = (
+    <div className="page-head"><h2>חשבונות ומנויים</h2>
+      <SubTabs label="חשבונות" value={tab} onChange={setTab} tabs={[["subs", "מנויים ושליטה (ON/OFF)"], ["accounts", "חשבונות API וחיבורים"], ["diag", "בדיקת חיבורים"]]} />
+    </div>
+  );
+  if (tab === "subs") return <>{head}<Subscriptions provider={provider} /></>;
+  if (tab === "diag") return <>{head}<Diagnostics /></>;
+  return <AccountList provider={provider} head={head} />;
+}
+
+function AccountList({ provider, head }: { provider: string | null; head: ReactNode }) {
   const [list, setList] = useState<Account[]>([]);
   const [p, setP] = useState(provider ?? "anthropic");
   const [kind, setKind] = useState("api");
@@ -49,7 +64,7 @@ export function Accounts({ provider }: { provider: string | null }) {
 
   return (
     <>
-      <div className="page-head"><h2>חשבונות וחיבורים</h2></div>
+      {head}
       <Card title="הוספת חשבון">
         <div className="form">
           <label>ספק
@@ -70,7 +85,7 @@ export function Accounts({ provider }: { provider: string | null }) {
         <p className="hint">{help[kind]}</p>
         {err && <div className="err">{err}</div>}
       </Card>
-      <Card title={`חשבונות (${shown.length})`}>
+      <Card className="fill" title={`חשבונות (${shown.length})`}>
         {shown.length === 0 && <Empty>אין חשבונות. חשבון אינו מוצג כמחובר עד שבדיקה אמיתית מצליחה.</Empty>}
         <div className="col">
           {shown.map((a) => (
@@ -93,7 +108,7 @@ export function Accounts({ provider }: { provider: string | null }) {
                 )}
                 <button className="btn" onClick={() => act(a.id, () => api.disconnectAccount(a.id), () => "נותק והמפתח נמחק ממאגר האישורים")} disabled={a.status === "disconnected" && !a.key_ref}>נתק</button>
                 <button className="btn danger" onClick={() => act(a.id, () => api.deleteAccount(a.id), () => "נמחק")}><Trash2 size={15} /> מחק</button>
-                <span className="hint">{a.last_check_at ? `בדיקה אחרונה: ${new Date(a.last_check_at).toLocaleString("he-IL")}` : "טרם נבדק"}</span>
+                <span className="hint">{a.last_check_at ? `בדיקה אחרונה: ${stamp(a.last_check_at)}` : "טרם נבדק"}</span>
               </div>
               {(msg[a.id] || a.last_check_detail) && <div className="hint" role="status">{msg[a.id] ?? a.last_check_detail}</div>}
             </div>

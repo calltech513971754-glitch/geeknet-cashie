@@ -16,9 +16,11 @@ const he: Section[] = [
     "הגדרות ← \"Claude Code — טלמטריה רשמית\" ← \"הגדר (עם גיבוי)\".",
     "פתח מחדש את Claude Code. מעכשיו כל בקשה נספרת בזמן אמת.",
   ] },
-  { title: "3. ספירת טוקנים של GPT (Codex CLI)", steps: [
-    "הגדרות ← \"OpenAI Codex CLI (GPT) — טלמטריה רשמית\" ← \"הגדר (עם גיבוי)\".",
-    "פתח מחדש את Codex. הטוקנים של GPT יופיעו תחת OpenAI.",
+  { title: "3. ספירת טוקנים של GPT (Codex) ושל Gemini CLI", steps: [
+    "Codex (טרמינל, VS Code, אפליקציה): אין צורך בהגדרה. האפליקציה קוראת את קובצי השיחות ש־Codex שומר במחשב, ומציגה טוקנים, אחוז ניצול מהמנוי ומועד איפוס.",
+    "Gemini CLI: הגדרות ← \"חיבור כלים\" ← Gemini CLI ← \"הגדר (עם גיבוי)\", ואז פתח מחדש את Gemini CLI.",
+    "ליד כל כלי מופיע מצב אמיתי: \"נספר\", \"מחכה לנתונים\" או \"לא מחובר\".",
+    "אחוז שבועי לפי מודל של Claude (למשל Fable): מופיע בכרטיס \"מנויים ומכסות\". התוכנה מריצה כל 10 דקות את הפקודה /usage של Claude Code, שלא צורכת טוקנים. אם כתוב שצריך להתחבר, הרץ בטרמינל claude auth login.",
     "שימוש באתר או באפליקציה של ChatGPT לא מדווח טוקנים. אפשר לראות בו רק את שם המודל דרך התוסף לדפדפן.",
   ] },
   { title: "4. חיבור חשבונות", steps: [
@@ -48,9 +50,17 @@ const he: Section[] = [
     "חסם קשיח עובד רק לבקשות שעוברות דרך ה־gateway המקומי.",
   ] },
   { title: "9. עדכונים", steps: [
-    "האפליקציה בודקת עדכונים לבד בהפעלה ופעם בכמה שעות, ומתקינה רק עדכון חתום.",
+    "האפליקציה בודקת עדכונים לבד בהפעלה וכל חצי שעה, ומתקינה רק עדכון חתום.",
     "העדכון מותקן על הגרסה הקיימת: החשבונות, המפתחות, ההגדרות וההיסטוריה נשארים. לפני כל שדרוג נשמר גיבוי אוטומטי של מסד הנתונים.",
     "עדכון לא מותקן כשיש סוכן מנוהל פעיל.",
+  ] },
+  { title: "10. חדשות ומבצעים", steps: [
+    "בלשונית \"חדשות ומבצעים\" מרוכזים מבצעים ואיפוסי מכסות של Claude, ChatGPT, Gemini, Grok וכלים דומים: מה זה, למי, עד מתי ומה לעשות.",
+    "כל מבצע חדש קופץ בחלון. החלון נשאר עד שלוחצים \"אישור צפייה\" או \"דחיית המבצע\", והמבצע הזה לא קופץ שוב במחשב הזה.",
+    "כמה מבצעים יחד: עוברים ביניהם בחצים, או לוחצים \"אישור צפייה לכולם\".",
+    "\"אומת בדף של היצרן\" אומר שהמידע נקרא אצל היצרן. \"לא אומת\" אומר שהוא מאתר חדשות, וכדאי לבדוק לפני שסומכים עליו.",
+    "הרשימה מתעדכנת לבד כל חצי שעה. בלי אינטרנט מוצגת הרשימה האחרונה.",
+    "לא רוצים חלון קופץ במחשב מסוים? מבטלים את הסימון \"חלון קופץ לכל מבצע חדש במחשב הזה\" למעלה בלשונית.",
   ] },
 ];
 
@@ -65,9 +75,11 @@ const en: Section[] = [
     "Settings → \"Claude Code — official telemetry\" → \"Set up (with backup)\".",
     "Restart Claude Code. Every request is now counted in real time.",
   ] },
-  { title: "3. Counting GPT tokens (Codex CLI)", steps: [
-    "Settings → \"OpenAI Codex CLI (GPT) — official telemetry\" → \"Set up (with backup)\".",
-    "Restart Codex. GPT tokens appear under OpenAI.",
+  { title: "3. Counting GPT (Codex) and Gemini CLI tokens", steps: [
+    "Codex (terminal, VS Code, app): no setup needed. The app reads the session files Codex keeps on this computer and shows tokens, plan usage percent and reset time.",
+    "Gemini CLI: Settings → \"Connect tools\" → Gemini CLI → \"Set up (with backup)\", then restart Gemini CLI.",
+    "Each tool shows its real state: \"counted\", \"waiting for data\" or \"not connected\".",
+    "Claude weekly percent per model (for example Fable): shown on the \"Subscriptions & quotas\" card. Every 10 minutes the app runs Claude Code's /usage command, which uses no tokens. If it says a login is needed, run claude auth login in a terminal.",
     "The ChatGPT website and app do not report tokens; the browser extension can only show the model name.",
   ] },
   { title: "4. Connecting accounts", steps: [
@@ -101,14 +113,23 @@ const en: Section[] = [
     "Updates install over the existing app: accounts, keys, settings and history are kept. The database is backed up automatically before every upgrade.",
     "An update is not installed while a managed agent is running.",
   ] },
+  { title: "10. News & offers", steps: [
+    "The \"News & offers\" tab collects offers and quota resets of Claude, ChatGPT, Gemini, Grok and similar tools: what it is, for whom, until when and what to do.",
+    "Every new offer opens a pop-up. It stays until you press \"Mark as seen\" or \"Dismiss offer\", and that offer does not come back on this computer.",
+    "Several offers at once: move between them with the arrows, or press \"Mark all as seen\".",
+    "\"Confirmed on the maker's page\" means it was read at the maker. \"Not confirmed\" means it comes from a news site; check before you rely on it.",
+    "The list updates by itself every half hour. Offline, the last list is shown.",
+    "No pop-ups on one computer? Clear \"Pop-up for every new offer on this computer\" at the top of the tab.",
+  ] },
 ];
 
 export function Guide() {
   const ui = useContext(LangCtx);
   const [g, setG] = useState<"he" | "en">(ui === "en" ? "en" : "he");
   const sections = g === "he" ? he : en;
+  const [sel, setSel] = useState(0);
   return (
-    <div dir={g === "he" ? "rtl" : "ltr"}>
+    <div className="guide-page" dir={g === "he" ? "rtl" : "ltr"}>
       <div className="page-head row" style={{ justifyContent: "space-between" }}>
         <h2>{g === "he" ? "מדריך שימוש" : "User guide"}</h2>
         <div className="row" role="group" aria-label="Guide language">
@@ -116,11 +137,16 @@ export function Guide() {
           <button className={`btn ${g === "en" ? "primary" : ""}`} onClick={() => setG("en")}>English</button>
         </div>
       </div>
-      {sections.map((s) => (
-        <Card key={s.title} title={s.title}>
-          <ol className="guide-steps">{s.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+      <div className="guide">
+        <div className="guide-nav" role="tablist" aria-label={g === "he" ? "נושאים" : "Topics"}>
+          {sections.map((s, i) => (
+            <button key={s.title} role="tab" aria-selected={i === sel} className={`seg-btn ${i === sel ? "active" : ""}`} onClick={() => setSel(i)}>{s.title}</button>
+          ))}
+        </div>
+        <Card className="guide-body" title={sections[sel].title}>
+          <ol className="guide-steps">{sections[sel].steps.map((x) => <li key={x}>{x}</li>)}</ol>
         </Card>
-      ))}
+      </div>
     </div>
   );
 }

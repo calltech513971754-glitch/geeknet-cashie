@@ -1,0 +1,222 @@
+{
+ "updated_at": "2026-12-25T13:00:00Z",
+ "offers": [
+  {
+   "id": "claude-holiday-2x-2026-12",
+   "maker": "Claude",
+   "provider": "anthropic",
+   "kind": "bonus",
+   "published_at": "2026-12-21T19:00:00Z",
+   "ends_at": "2027-01-04T00:00:00Z",
+   "ends_exact": true,
+   "confirmed": true,
+   "url": "https://support.claude.com/en/articles/19096155",
+   "title": {
+    "he": "עד פי 2 שימוש ב-Claude",
+    "en": "Up to 2x usage in Claude",
+    "ar": "حتى ضعف الاستخدام في Claude"
+   },
+   "what": {
+    "he": "בתקופת החגים כל שימוש יורד מהמכסה בחצי.",
+    "en": "During the holidays, usage counts for half against your limits.",
+    "ar": "خلال فترة الأعياد يُحسب الاستخدام بالنصف من الحد المسموح."
+   },
+   "who": {
+    "he": "מנויי Pro, Max, Ultra, Team ו-Enterprise לפי מושבים, בחשבון שנפתח לפני 21.12.2026.",
+    "en": "Pro, Max, Ultra, Team and seat-based Enterprise, on accounts created before December 21, 2026.",
+    "ar": "مشتركو Pro وMax وUltra وTeam وEnterprise حسب المقاعد، في حساب أُنشئ قبل 21.12.2026."
+   },
+   "todo": {
+    "he": "אין צורך לעשות כלום, זה פועל לבד.",
+    "en": "Nothing to do. It applies by itself.",
+    "ar": "لا حاجة لأي إجراء، يعمل تلقائيًا."
+   }
+  },
+  {
+   "id": "chatgpt-skydive-2026-12",
+   "maker": "ChatGPT",
+   "provider": "openai",
+   "kind": "free",
+   "published_at": "2026-12-18T00:00:00Z",
+   "ends_at": "2027-01-02T18:00:00Z",
+   "ends_exact": true,
+   "confirmed": true,
+   "url": "https://help.openai.com/en/articles/20001753-skydive-holiday-promo",
+   "title": {
+    "he": "שעה חינם בשבוע ב-Skydive",
+    "en": "A free hour of Skydive each week",
+    "ar": "ساعة مجانية أسبوعيًا في Skydive"
+   },
+   "what": {
+    "he": "עד שעה בשבוע של Skydive באפליקציה למחשב, בלי לרדת מהמכסה.",
+    "en": "Up to an hour a week of Skydive in the desktop app, usage included.",
+    "ar": "حتى ساعة أسبوعيًا من Skydive في تطبيق الحاسوب، والاستخدام مشمول."
+   },
+   "who": {
+    "he": "מנויי Plus (לא באזור הכלכלי האירופי, בבריטניה ובשווייץ) ו-Business Standard.",
+    "en": "Plus (not in the EEA, UK or Switzerland) and Business Standard.",
+    "ar": "مشتركو Plus (باستثناء المنطقة الاقتصادية الأوروبية وبريطانيا وسويسرا) وBusiness Standard."
+   },
+   "todo": {
+    "he": "לעדכן את אפליקציית ChatGPT במחשב ולבחור Skydive ליד הפרופיל. נפתח בהדרגה.",
+    "en": "Update the ChatGPT desktop app and choose Skydive next to your profile. Rolling out gradually.",
+    "ar": "تحديث تطبيق ChatGPT على الحاسوب واختيار Skydive بجانب الملف الشخصي. يُتاح تدريجيًا."
+   }
+  },
+  {
+   "id": "codex-saved-reset-2026-11-26",
+   "maker": "Codex",
+   "provider": "openai",
+   "kind": "reset",
+   "published_at": "2026-11-26T00:00:00Z",
+   "ends_at": "2026-12-26T21:59:59Z",
+   "ends_exact": false,
+   "confirmed": false,
+   "url": "https://codexinsider.com/limits/",
+   "title": {
+    "he": "איפוס שמור ב-Codex, עומד לפוג",
+    "en": "A saved Codex reset is about to expire",
+    "ar": "إعادة ضبط محفوظة في Codex توشك أن تنتهي"
+   },
+   "what": {
+    "he": "איפוס מכסה שניתן ב-26.11 ונשמר בחשבון. איפוס שמור פג 30 יום אחרי שניתן.",
+    "en": "A limit reset given on November 26 and saved in the account. A saved reset expires 30 days after it was given.",
+    "ar": "إعادة ضبط للحد مُنحت في 26.11 وحُفظت في الحساب. تنتهي بعد 30 يومًا من منحها."
+   },
+   "who": {
+    "he": "מנויי Go, Plus, Pro ו-Business שעוד לא השתמשו בו.",
+    "en": "Go, Plus, Pro and Business users who have not used it yet.",
+    "ar": "مشتركو Go وPlus وPro وBusiness الذين لم يستخدموها بعد."
+   },
+   "todo": {
+    "he": "לבדוק בהגדרות השימוש של Codex אם האיפוס עוד שם ועד מתי, ולהשתמש בו.",
+    "en": "Check in Codex usage settings whether it is still there and until when, and use it.",
+    "ar": "التحقق في إعدادات الاستخدام في Codex مما إذا كانت لا تزال موجودة وحتى متى، واستخدامها."
+   }
+  },
+  {
+   "id": "devin-free-with-chatgpt-2026-12",
+   "maker": "Devin",
+   "provider": null,
+   "kind": "free",
+   "published_at": "2026-12-23T00:00:00Z",
+   "ends_at": "2027-01-03T21:59:59Z",
+   "ends_exact": false,
+   "confirmed": true,
+   "url": "https://devin.ai/pricing",
+   "title": {
+    "he": "Devin חינם ל-30 יום עם מנוי ChatGPT",
+    "en": "Devin free for 30 days with a ChatGPT plan",
+    "ar": "Devin مجانًا لمدة 30 يومًا مع اشتراك ChatGPT"
+   },
+   "what": {
+    "he": "זיכוי של 200 דולר לעבודה בענן של Devin, בלי כרטיס אשראי. מועד הסיום פורסם רק באתרי חדשות.",
+    "en": "A $200 cloud credit in Devin, no card needed. The end date was published only on news sites.",
+    "ar": "رصيد 200 دولار للعمل السحابي في Devin، دون بطاقة ائتمان. موعد الانتهاء نُشر في مواقع إخبارية فقط."
+   },
+   "who": {
+    "he": "מנויי ChatGPT בתשלום, בחשבון Devin חינמי או חדש. ב-Business צריך אישור של מנהל.",
+    "en": "Paid ChatGPT plans, on a free or new Devin account. Business needs an admin's approval.",
+    "ar": "اشتراكات ChatGPT المدفوعة، بحساب Devin مجاني أو جديد. في Business يلزم إذن المسؤول."
+   },
+   "todo": {
+    "he": "לחבר ב-Devin את ChatGPT ואת GitHub. החיבור נותן ל-Devin להשתמש במנוי ה-ChatGPT.",
+    "en": "Connect ChatGPT and GitHub in Devin. Connecting lets Devin use your ChatGPT plan.",
+    "ar": "ربط ChatGPT وGitHub داخل Devin. الربط يتيح لـ Devin استخدام اشتراك ChatGPT."
+   }
+  },
+  {
+   "id": "perplexity-100k-credits-2026-12",
+   "maker": "Perplexity",
+   "provider": null,
+   "kind": "bonus",
+   "published_at": "2026-12-24T00:00:00Z",
+   "ends_at": "2027-01-03T07:59:00Z",
+   "ends_exact": true,
+   "confirmed": false,
+   "url": "https://emergent.fm/news/765",
+   "title": {
+    "he": "100,000 נקודות בונוס ב-Perplexity",
+    "en": "100,000 bonus credits in Perplexity",
+    "ar": "100,000 نقطة إضافية في Perplexity"
+   },
+   "what": {
+    "he": "בונוס חגים למי שעובד באפליקציה למחשב או בשורת הפקודה.",
+    "en": "A holiday bonus for people who use the desktop app or the command line.",
+    "ar": "مكافأة الأعياد لمن يعمل بتطبيق الحاسوب أو بسطر الأوامر."
+   },
+   "who": {
+    "he": "מנויים בתשלום. לא פורסם אילו מנויים בדיוק.",
+    "en": "Paying users. The exact plans were not published.",
+    "ar": "المشتركون الدافعون. لم تُنشر الخطط بالتحديد."
+   },
+   "todo": {
+    "he": "להיכנס לאפליקציה ולבדוק אם הנקודות נוספו. לא פורסם איך מקבלים אותן.",
+    "en": "Open the app and check whether the credits were added. How they are given was not published.",
+    "ar": "فتح التطبيق والتحقق من إضافة النقاط. لم يُنشر كيف يتم منحها."
+   }
+  },
+  {
+   "id": "grok-bot-2x-2026-12",
+   "maker": "Grok Bot",
+   "provider": "xai",
+   "kind": "bonus",
+   "published_at": "2026-12-23T00:00:00Z",
+   "ends_at": "2027-01-04T21:59:59Z",
+   "ends_exact": false,
+   "confirmed": false,
+   "url": "https://propakistani.pk/2026/12/23/grok-bot-just-doubled-weekly-usage-limits-for-the-holidays-with-one-catch/",
+   "title": {
+    "he": "מכסה שבועית כפולה ב-Grok Bot",
+    "en": "Double weekly limits in Grok Bot",
+    "ar": "مضاعفة الحد الأسبوعي في Grok Bot"
+   },
+   "what": {
+    "he": "המכסה השבועית גדולה פי 2 בתקופת החגים.",
+    "en": "Weekly limits are doubled for the holidays.",
+    "ar": "الحد الأسبوعي مضاعف خلال فترة الأعياد."
+   },
+   "who": {
+    "he": "מנויים אישיים. נראה שלא כולל Teams.",
+    "en": "Individual plans. Teams does not seem to be included.",
+    "ar": "الاشتراكات الفردية. يبدو أن Teams غير مشمول."
+   },
+   "todo": {
+    "he": "כנראה אין צורך לעשות כלום. כדאי לבדוק את המכסה ב-Grok Bot.",
+    "en": "Probably nothing to do. Check the limit in Grok Bot.",
+    "ar": "على الأرجح لا حاجة لأي إجراء. يُستحسن التحقق من الحد في Grok Bot."
+   }
+  },
+  {
+   "id": "antigravity-christmas-reset-2026-12",
+   "maker": "Antigravity",
+   "provider": "google",
+   "kind": "reset",
+   "published_at": "2026-12-24T22:51:00Z",
+   "ends_at": null,
+   "ends_exact": true,
+   "confirmed": false,
+   "url": "https://9to5google.com/2026/12/24/google-antigravity-holiday-quota-reset/",
+   "title": {
+    "he": "Google איפסה את מכסת Gemini ב-Antigravity",
+    "en": "Google reset the Gemini quota in Antigravity",
+    "ar": "أعادت Google ضبط حصة Gemini في Antigravity"
+   },
+   "what": {
+    "he": "איפוס חד-פעמי לחג. מועד האיפוס השבועי הרגיל לא משתנה.",
+    "en": "A one-time holiday reset. The regular weekly reset date does not change.",
+    "ar": "إعادة ضبط لمرة واحدة بمناسبة العيد. موعد إعادة الضبط الأسبوعي المعتاد لا يتغير."
+   },
+   "who": {
+    "he": "משתמשי Antigravity. לא פורסם אילו מנויים.",
+    "en": "Antigravity users. The plans were not published.",
+    "ar": "مستخدمو Antigravity. لم تُنشر الخطط."
+   },
+   "todo": {
+    "he": "אין צורך לעשות כלום. אפשר לבדוק את המכסה ב-Antigravity.",
+    "en": "Nothing to do. You can check the quota in Antigravity.",
+    "ar": "لا حاجة لأي إجراء. يمكن التحقق من الحصة في Antigravity."
+   }
+  }
+ ]
+}

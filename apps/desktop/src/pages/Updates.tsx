@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card } from "../components/common";
 import type { AppInfo } from "../types";
+import { BugReportCard } from "../components/BugReport";
 import { autoUpdateOn, setAutoUpdate } from "../components/AutoUpdater";
 
 export function Updates({ info }: { info: AppInfo | null }) {
@@ -43,7 +44,7 @@ export function Updates({ info }: { info: AppInfo | null }) {
           {configured ? <span className="badge ok">מוגדר (עדכונים חתומים בלבד)</span> : <span className="badge bad">לא מוגדר</span>}
         </div>
         <label className="row" style={{ gap: 8, marginTop: 8 }}>
-          <input type="checkbox" checked={auto} onChange={(e) => { setAutoUpdate(e.target.checked); setAuto(e.target.checked); }} /> התקן עדכונים אוטומטית (בהפעלה וכל 6 שעות, רק כשאין סוכן מנוהל פעיל)
+          <input type="checkbox" checked={auto} onChange={(e) => { setAutoUpdate(e.target.checked); setAuto(e.target.checked); }} /> התקן עדכונים אוטומטית (בהפעלה וכל חצי שעה, רק כשאין סוכן מנוהל פעיל)
         </label>
         {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
         <p className="hint">
@@ -53,6 +54,7 @@ export function Updates({ info }: { info: AppInfo | null }) {
           {" "}ה־installer אינו חתום ב־Authenticode עד שיתווסף תעודת חתימת קוד, ולכן Windows SmartScreen עשוי להזהיר.
         </p>
       </Card>
+      <BugReportCard />
     </>
   );
 }

@@ -4,6 +4,8 @@
 //! Notes: Anthropic cache_write uses the 5-minute write price (1-hour writes cost more and are
 //! under-estimated); Gemini context-cache storage (per hour) is not included; tiers use the
 //! documented prompt-size thresholds. Anthropic ids are matched by name prefix (page shows names).
+//! The Opus 5.6 and Sonnet 5.6 rows were read on the same page on 2026-12-25. They carry the list's
+//! date, because requests to them before today were priced with an older model's price.
 
 use crate::pricing::PriceEntry;
 use chrono::NaiveDate;
@@ -11,6 +13,11 @@ use rust_decimal::Decimal;
 use std::str::FromStr;
 
 pub const CHECKED: &str = "2026-12-11";
+
+/// Patterns that an earlier bundled list had and this one does not. `claude-opus-5*` also matched
+/// every later 5.x model, so Opus 5.6 silently got the price of Opus 5. A model we have no row for
+/// must be "unknown", never a guess. `Store::seed_prices` removes these rows (never a manual one).
+pub const RETIRED: &[&str] = &["claude-fable-5*", "claude-mythos-5*", "claude-opus-5*", "claude-sonnet-5*"];
 
 fn dec(s: &str) -> Decimal {
     Decimal::from_str(s).expect("valid price literal")
@@ -21,21 +28,35 @@ pub fn seed() -> Vec<PriceEntry> {
     let date = NaiveDate::parse_from_str(CHECKED, "%Y-%m-%d").expect("date");
     let rows: Vec<(&str, &str, u64, Option<Decimal>, Option<Decimal>, Option<Decimal>, Option<Decimal>, &str)> = vec![
         ("anthropic", "claude-fable-5-2*", 0, Some(dec("8")), Some(dec("0.2")), Some(dec("10")), Some(dec("40")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-opus-5-6*", 0, Some(dec("4")), Some(dec("0.2")), Some(dec("5")), Some(dec("20")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-opus-5-5*", 0, Some(dec("4")), Some(dec("0.2")), Some(dec("5")), Some(dec("20")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-sonnet-5-6*", 0, Some(dec("2")), Some(dec("0.1")), Some(dec("2.5")), Some(dec("10")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-sonnet-5-5*", 0, Some(dec("2")), Some(dec("0.1")), Some(dec("2.5")), Some(dec("10")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-mythos-5-2*", 0, Some(dec("8")), Some(dec("0.2")), Some(dec("10")), Some(dec("40")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-fable-5-1*", 0, Some(dec("10")), Some(dec("0.25")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-mythos-5-1*", 0, Some(dec("10")), Some(dec("0.25")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
-        ("anthropic", "claude-fable-5*", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
-        ("anthropic", "claude-mythos-5*", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
-        ("anthropic", "claude-opus-5*", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-fable-5", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-fable-5-20*", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-fable-5@*", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-fable-5[*", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-mythos-5", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-mythos-5-20*", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-mythos-5@*", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-mythos-5[*", 0, Some(dec("10")), Some(dec("1")), Some(dec("12.5")), Some(dec("50")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-opus-5", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-opus-5-20*", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-opus-5@*", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-opus-5[*", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-opus-4-8*", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-opus-4-7*", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-opus-4-6*", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-opus-4-5*", 0, Some(dec("5")), Some(dec("0.5")), Some(dec("6.25")), Some(dec("25")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-opus-4-1*", 0, Some(dec("15")), Some(dec("1.5")), Some(dec("18.75")), Some(dec("75")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-opus-4*", 0, Some(dec("15")), Some(dec("1.5")), Some(dec("18.75")), Some(dec("75")), "https://platform.claude.com/en/docs/about-claude/pricing"),
-        ("anthropic", "claude-sonnet-5*", 0, Some(dec("2")), Some(dec("0.2")), Some(dec("2.5")), Some(dec("10")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-sonnet-5", 0, Some(dec("2")), Some(dec("0.2")), Some(dec("2.5")), Some(dec("10")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-sonnet-5-20*", 0, Some(dec("2")), Some(dec("0.2")), Some(dec("2.5")), Some(dec("10")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-sonnet-5@*", 0, Some(dec("2")), Some(dec("0.2")), Some(dec("2.5")), Some(dec("10")), "https://platform.claude.com/en/docs/about-claude/pricing"),
+        ("anthropic", "claude-sonnet-5[*", 0, Some(dec("2")), Some(dec("0.2")), Some(dec("2.5")), Some(dec("10")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-sonnet-4-6*", 0, Some(dec("3")), Some(dec("0.3")), Some(dec("3.75")), Some(dec("15")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-sonnet-4-5*", 0, Some(dec("3")), Some(dec("0.3")), Some(dec("3.75")), Some(dec("15")), "https://platform.claude.com/en/docs/about-claude/pricing"),
         ("anthropic", "claude-sonnet-4*", 0, Some(dec("3")), Some(dec("0.3")), Some(dec("3.75")), Some(dec("15")), "https://platform.claude.com/en/docs/about-claude/pricing"),
