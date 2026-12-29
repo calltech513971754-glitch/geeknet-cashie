@@ -16,7 +16,7 @@ export function About({ info }: { info: AppInfo | null }) {
         <div className="about-top">
           <span className="logo-plate"><img src={logoUrl} alt="GeekNet" /></span>
           <div>
-            <h3 className="ltr" style={{ margin: 0 }}>GeekNet_Cashier</h3>
+            <h3 style={{ margin: 0 }}><bdi>GeekNet_Cashier</bdi></h3>
             <p style={{ margin: "4px 0 0" }}>{t("ab_what")}</p>
           </div>
         </div>

@@ -20,7 +20,7 @@ export function BackupRestore({ refresh }: { refresh?: unknown }) {
   const [checking, setChecking] = useState<string | null>(null);
   const [ask, setAsk] = useState<BackupCheck | null>(null);
   const [restoring, setRestoring] = useState(false);
-  const load = useCallback(() => { biz.backups().then(setList).catch((e) => setError(`רשימת הגיבויים לא נטענה: ${err(e)}`)); }, []);
+  const load = useCallback(() => { biz.backups().then((l) => { setList(l); setError((e) => (e?.startsWith("רשימת הגיבויים") ? null : e)); }).catch((e) => setError(`רשימת הגיבויים לא נטענה: ${err(e)}`)); }, []);
   // also when he comes back from the backups folder with a new file in it
   useEffect(() => { load(); window.addEventListener("focus", load); return () => window.removeEventListener("focus", load); }, [load, refresh]);
   const check = async (b: BackupInfo) => {

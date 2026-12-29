@@ -9,7 +9,8 @@ import { useT } from "../i18n";
 export function Support({ onReport, refreshKey }: { onReport: () => void; refreshKey: number }) {
   const t = useT();
   const [list, setList] = useState<SentReport[] | null>(null);
-  useEffect(() => { sentReports().then(setList).catch(() => setList([])); }, [refreshKey]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { sentReports().then((l) => { setList(l); setFailed(false); }).catch(() => setFailed(true)); }, [refreshKey]);
   return (
     <>
       <div className="page-head"><h2>{t("nav_support")}</h2></div>
@@ -24,7 +25,7 @@ export function Support({ onReport, refreshKey }: { onReport: () => void; refres
             <thead><tr><th style={{ width: 190 }}>{t("sup_c_id")}</th><th>{t("sup_c_what")}</th><th style={{ width: 90 }}>{t("sup_c_pic")}</th><th style={{ width: 130 }}>{t("sup_c_when")}</th></tr></thead>
             <tbody>{list.map((r) => <tr key={r.id}><td><bdi className="ltr">{r.id}</bdi></td><td dir="auto">{r.what}</td><td>{r.has_image ? t("sup_pic_yes") : t("sup_pic_no")}</td><td className="muted">{stamp(r.at)}</td></tr>)}</tbody>
           </table></div>
-        ) : <Empty>{list ? t("sup_empty") : t("sup_loading")}</Empty>}
+        ) : <Empty>{failed ? t("sup_failed") : list ? t("sup_empty") : t("sup_loading")}</Empty>}
       </Card>
     </>
   );

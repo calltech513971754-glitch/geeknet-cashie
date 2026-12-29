@@ -473,24 +473,34 @@ function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: BizOvervie
   const [hours, setHours] = useState<{ check: HoursCheck | null; id?: number } | undefined>();
   const [ask, setAsk] = useState<HoursQuestion | null>(null);
   const turn = useRef(0); // an answer that comes back after he moved on is dropped
-  useEffect(() => { turn.current++; setHours(undefined); }, [client, projectId, r.from, r.to]);
+  const look = useRef(0); // the same for a check that is only shown: it never cancels a report he asked to issue
+  const issuing = useRef(false);
+  useEffect(() => { turn.current++; look.current++; setHours(undefined); }, [client, projectId, r.from, r.to]);
   const toTime = { label: "מעבר לרשומות השעות", run: openTime };
   const reissue = (id: number) => ({ label: "הפקת גרסה מתוקנת", run: () => { act(async () => { const x = await biz.reissueReport(id); setHours(undefined); return x; }, (x) => { const v = x as { number: string; version: number }; return `הופקה גרסה ${v.version} של דוח ${v.number}, עם השעות שאושרו עד עכשיו. ה־PDF שלה נמצא ברשימה.`; }); } });
   const fixOf = (h: { check: HoursCheck | null; id?: number }) => (h.id == null ? toTime : h.check?.newer_version == null ? reissue(h.id) : undefined);
   /** Nothing goes out before the check. Different hours stop for a question; not known does not. */
   const checked = async (what: { id: number } | { request: ReportRequest }, label: string, go: () => void) => {
     const mine = ++turn.current;
+    look.current++;
     const h = { check: await checkHours(what), id: "id" in what ? what.id : undefined };
     if (mine !== turn.current) return;
     setHours(h);
     if (h.check?.state === "differ") setAsk({ check: h.check, go: { label, run: go }, fix: fixOf(h) }); else go();
   };
   const note = async (what: { id: number } | { request: ReportRequest }) => {
-    const mine = ++turn.current;
+    const mine = ++look.current;
     const check = await checkHours(what);
-    if (mine === turn.current) setHours({ check, id: "id" in what ? what.id : undefined });
+    if (mine === look.current) setHours({ check, id: "id" in what ? what.id : undefined });
   };
   const act = async (f: () => Promise<unknown>, ok: (x: unknown) => string) => { try { const x = await f(); say(ok(x)); load(); } catch (e) { say(err(e)); } };
+  /** One press, one report. */
+  const issue = async (q: ReportRequest) => {
+    if (issuing.current) return;
+    issuing.current = true;
+    await act(() => biz.issueReport(q), (x) => `הופק דוח ${(x as { number: string }).number}`);
+    issuing.current = false;
+  };
   return (
     <>
       <Card title="הפקת דוח ללקוח" extra={<More iconOnly title="על הדוחות"><p>שני סוגים מאותם נתונים בדיוק: סיכום קצר, ודוח מלא עם כל המשימות, השעות והחלטות החיוב. בהפקה נשמרת "תמונת מצב" של הנתונים, כך שדוח שהופק לא משתנה גם אם הנתונים משתנים אחר כך. תיקון מפיק גרסה חדשה עם אותו מספר.</p><p>הדוח אינו חשבונית מס. סכומים בשקלים מוצגים רק כשיש שער ותעריף. עלות ה־AI הפנימית לא מוצגת ללקוח אלא אם סימנת זאת.</p><p>PDF נוצר בעזרת Microsoft Edge שמותקן ב־Windows, בלי שליחה לאינטרנט.</p></More>}>
@@ -505,7 +515,7 @@ function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: BizOvervie
           <input aria-label="הערה לדוח" placeholder="הערה (רשות)" value={r.note} onChange={(e) => setR({ ...r, note: e.target.value })} />
           <select aria-label="סוג תצוגה" value={kind} onChange={(e) => setKind(e.target.value as "summary" | "full")}><option value="summary">סיכום</option><option value="full">מלא</option></select>
           <button className="btn" disabled={client == null} onClick={() => { const q = req(); if (q) { biz.previewReport(q, kind).then(setHtml).catch((e) => say(err(e))); void note({ request: q }); } }}>תצוגה מקדימה</button>
-          <button className="btn primary" disabled={client == null} onClick={() => { const q = req(); if (q) void checked({ request: q }, "הפקת הדוח בכל זאת", () => act(() => biz.issueReport(q), (x) => `הופק דוח ${(x as { number: string }).number}`)); }}>הפקת דוח</button>
+          <button className="btn primary" disabled={client == null} onClick={() => { const q = req(); if (q) void checked({ request: q }, "הפקת הדוח בכל זאת", () => void issue(q)); }}>הפקת דוח</button>
         </div>
         {client == null && <p className="hint">בוחרים למעלה לקוח, ואפשר גם פרויקט.</p>}
         {hours && <HoursNote check={hours.check} fix={fixOf(hours)} />}
