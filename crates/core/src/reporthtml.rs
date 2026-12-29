@@ -170,6 +170,9 @@ fn decision_he(s: Option<&str>) -> &'static str {
 
 // ---------------------------------------------------------------- fonts
 
+/// Nothing in a report is loaded from anywhere and nothing in it runs: pictures and fonts are inside the file.
+const CSP: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'\">";
+
 const FONT_MARK: &str = "/*geeknet-fonts*/";
 const HEEBO_HEBREW: &[u8] = include_bytes!("../../../apps/desktop/src/assets/fonts/heebo-hebrew.woff2");
 const HEEBO_LATIN: &[u8] = include_bytes!("../../../apps/desktop/src/assets/fonts/heebo-latin.woff2");
@@ -250,7 +253,7 @@ fn open(p: &Page) -> String {
     let foot = "font: 9pt Heebo, 'Segoe UI', Arial, sans-serif; color: #5b6070; direction: rtl;";
     let mark = if p.internal { format!("@top-center {{ content: \"{INTERNAL_MARK}\"; font: 700 10pt Heebo, 'Segoe UI', Arial, sans-serif; color: #a3182f; direction: rtl; }}") } else { String::new() };
     format!(
-        "<!DOCTYPE html><html lang=\"he\" dir=\"rtl\"><head><meta charset=\"utf-8\"><title>{title} {num}</title><style>{FONT_MARK}\n\
+        "<!DOCTYPE html><html lang=\"he\" dir=\"rtl\"><head><meta charset=\"utf-8\">{CSP}<title>{title} {num}</title><style>{FONT_MARK}\n\
          @page {{ size: {size}; margin: 16mm {side}mm 18mm;\n  @bottom-right {{ content: \"{title}\\a0 \\b7 \\a0 \\2066 {number}\\2069 \\a0 \\b7 \\a0 גרסה {ver}\"; {foot} }}\n  \
          @bottom-left {{ content: \"עמוד \" counter(page) \" מתוך \" counter(pages); {foot} }}\n  {mark} }}\n\
          {CSS}.line, .total {{ border-color: {color}; }}\n.total {{ border-top-color: #cdd0da; border-bottom-color: #cdd0da; border-left-color: #cdd0da; }}\n\
@@ -428,12 +431,35 @@ pub struct CustomerCheck {
     pub ai_words: Vec<String>,
 }
 
+/// Does a text name an AI tool? A maker's own word counts also with a version or another word stuck to it (GPT4,
+/// ClaudeCode, claude_code). A name that is an ordinary word too counts only alone or with a number. A Hebrew or Arabic
+/// letter beside a Latin name is no part of it (בClaude).
+fn names_ai(text: &str) -> bool {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    const PATTERN: &str = r"(?ix)
+        # nothing else has these letters
+          gpt | openai | deep[\ _-]?seek | midjourney | notebooklm | elevenlabs | openrouter | hugging[\ _-]?face
+        | stable[\ _-]?diffusion | dall[-·]e | dalle[\ _-]?[23] | ollama | mixtral | qwen | a\.i\.
+        # names, not in the middle of a word (philanthropic, Claudette, grokking)
+        | (?:^|[^\p{Latin}]) (?:claude|anthropic|gemini|copilot|codex|grok|perplexity|antigravity|llama[\ -]?[0-9])
+          (?:$|[^\p{Latin}]|ai|api|app|bot|cli|code|desktop|max|pro|web)
+        | (?-i: (?:^|[^\p{Latin}]) (?:[Cc]laude|[Aa]nthropic|[Gg]emini|[Cc]opilot|[Cc]odex|[Gg]rok|[Pp]erplexity|[Aa]ntigravity) [A-Z] )
+        | (?-i: [a-z] (?:Claude|Anthropic|Gemini|Copilot|Codex|Grok|Perplexity|Antigravity) (?:$|[^a-z]) )
+        # ordinary words too
+        | (?:^|[^\p{Latin}]) (?:cursor|sonnet|opus|haiku|fable) (?:$|[^\p{Latin}])
+        | (?:^|[^\p{Latin}\p{N}]) (?:ai|genai|xai|llms?|o[134]-(?:mini|pro|preview)) (?:$|[^\p{Latin}\p{N}])
+        # Hebrew, with the small words that are written together with the next one
+        | בינה\ ה?מלאכותית | בינה\ יוצרת | מודלי?\ ה?שפה
+        | (?:^|[^א-ת]) [ובכלמשה]{0,3} (?: קלוד | קלאוד | ג['׳’`]?י?מיני | (?:צ['׳’`]?אט[\ -]?)?ג['׳’`]?י[\ -]?פי[\ -]?טי | קו[\ -]?פיילוט | מיד[\ -]?ג['׳’`]?ורני
+          | פרפלקסיטי | דיפ[\ -]?סיק | גרוק | אנתרופיק ) (?:$|[^א-ת])";
+    RE.get_or_init(|| regex::Regex::new(PATTERN).expect("fixed pattern")).is_match(text)
+}
+
 pub fn customer_check(s: &Snapshot) -> CustomerCheck {
     let doc = CustomerDoc::from(s);
-    let re = regex::Regex::new(r"(?i)(?-u:\b)(claude|anthropic|chatgpt|openai|gpt|codex|gemini|antigravity|grok|xai|copilot|cursor|sonnet|opus|haiku|fable|llm|ai)(?-u:\b)|בינה מלאכותית|קלוד|ג['׳]מיני").expect("fixed pattern");
     let typed = doc.rows.iter().flat_map(|r| [Some(&r.title), r.outcome.as_ref(), r.project.as_ref()]).flatten();
     let typed = typed.chain(&doc.projects).chain(&doc.business_lines).chain(&doc.terms).chain(&doc.footer).chain(doc.banks.iter().map(|b| &b.0));
-    let mut ai_words: Vec<String> = typed.filter(|t| re.is_match(t)).map(|t| t.chars().take(120).collect()).collect();
+    let mut ai_words: Vec<String> = typed.filter(|t| names_ai(t)).map(|t| t.chars().take(120).collect()).collect();
     ai_words.dedup();
     ai_words.truncate(20);
     CustomerCheck {
@@ -788,4 +814,39 @@ fn internal_html(s: &Snapshot) -> String {
     }
     h += "<div class=\"small\">מסמך זה אינו חשבונית מס ואינו קבלה. הוא מפרט עבודה, שעות ועלויות לפי הנתונים שתועדו, לשימוש פנימי בלבד.</div></body></html>";
     h
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_ai_tools_are_found_however_they_are_written() {
+        for t in [
+            "GPT4", "ChatGPT5", "gpt-5.2", "MyGPT", "Claude3", "Claude 4.5", "Gemini2.5", "ClaudeCode", "claude_code", "CLAUDE", "useClaude", "claudecode", "claude.ai", "GeminiPro", "Grok4", "DeepSeek", "deep seek R1",
+            "Midjourney", "Perplexity", "Copilot", "Codex CLI", "Opus4.5", "sonnet 5", "AI", "חיבור AI לאתר", "OpenAI", "A.I.", "Llama 3", "LLMs", "o3-mini", "DALL-E", "Cursor",
+            "קלוד", "קלאוד", "עם קלוד.", "בקלאוד", "ושבקלוד", "ג'מיני", "ג׳מיני", "גמיני", "צ'אט ג'יפיטי", "ג׳י-פי-טי", "דיפסיק", "מידג׳ורני", "פרפלקסיטי", "גרוק", "בינה מלאכותית", "הבינה המלאכותית", "בClaude", "Claudeים",
+        ] {
+            assert!(names_ai(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn ordinary_words_are_no_ai_tool() {
+        for t in [
+            "Email and domain", "Dubai", "main page", "maintenance", "philanthropic fund", "Claudette", "Claudia", "קלודיה", "קלאודפלייר", "Cloudflare", "cloud backup", "grokking", "cursors", "operations", "aim", "air", "said",
+            "affable", "חבילת אייקונים", "מיני אתר", "גרוקר", "הקלדה", "מודל מחירים", "בינה", "Contact us", "AI5 module", "Gmail", "codexes", "3-mini", "לוגו חדש, גרסה 2",
+        ] {
+            assert!(!names_ai(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_report_loads_nothing_and_runs_nothing() {
+        for internal in [true, false] {
+            let h = open(&Page { title: "t", number: "1", version: 1, color: "#112233", internal });
+            let (policy, style) = (h.find("Content-Security-Policy").unwrap(), h.find("<style>").unwrap());
+            assert!(policy < style && h.contains("content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'\""));
+        }
+    }
 }
