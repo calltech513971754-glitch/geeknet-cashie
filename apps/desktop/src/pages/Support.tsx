@@ -4,25 +4,27 @@ import { useEffect, useState } from "react";
 import { Card, Empty } from "../components/common";
 import { sentReports, type SentReport } from "../components/BugReport";
 import { stamp } from "../format";
+import { useT } from "../i18n";
 
 export function Support({ onReport, refreshKey }: { onReport: () => void; refreshKey: number }) {
+  const t = useT();
   const [list, setList] = useState<SentReport[] | null>(null);
   useEffect(() => { sentReports().then(setList).catch(() => setList([])); }, [refreshKey]);
   return (
     <>
-      <div className="page-head"><h2>תמיכה</h2></div>
-      <Card title={<><LifeBuoy size={18} aria-hidden /> דיווח על תקלה</>}>
-        <p>כותבים מה קרה, מצרפים צילום של המסך ושולחים. הדיווח מגיע ישר ל־GeekNet, בלי לפתוח אתר ובלי להתחבר לשום חשבון.</p>
-        <button className="btn primary" onClick={onReport}><Bug size={16} aria-hidden /> דיווח על תקלה</button>
-        <p className="hint">בצילום אפשר למחוק פרטים לפני השליחה. הדיווחים נבדקים כל לילה ב־00:00.</p>
+      <div className="page-head"><h2>{t("nav_support")}</h2></div>
+      <Card title={<><LifeBuoy size={18} aria-hidden /> {t("bug_title")}</>}>
+        <p className="read">{t("sup_intro")}</p>
+        <button className="btn primary" onClick={onReport}><Bug size={16} aria-hidden /> {t("bug_title")}</button>
+        <p className="hint">{t("sup_note")}</p>
       </Card>
-      <Card title="דיווחים שנשלחו מהמחשב הזה">
+      <Card title={t("sup_sent")}>
         {list?.length ? (
-          <table data-testid="sent-reports">
-            <thead><tr><th style={{ width: 190 }}>מספר</th><th>מה קרה</th><th style={{ width: 90 }}>תמונה</th><th style={{ width: 130 }}>נשלח</th></tr></thead>
-            <tbody>{list.map((r) => <tr key={r.id}><td><bdi className="ltr">{r.id}</bdi></td><td dir="auto">{r.what}</td><td>{r.has_image ? "צורפה" : "אין"}</td><td className="muted">{stamp(r.at)}</td></tr>)}</tbody>
-          </table>
-        ) : <Empty>{list ? "עוד לא נשלחו דיווחים. דיווח שיישלח יופיע כאן עם המספר שלו." : "טוען את הדיווחים…"}</Empty>}
+          <div className="table-wrap"><table data-testid="sent-reports">
+            <thead><tr><th style={{ width: 190 }}>{t("sup_c_id")}</th><th>{t("sup_c_what")}</th><th style={{ width: 90 }}>{t("sup_c_pic")}</th><th style={{ width: 130 }}>{t("sup_c_when")}</th></tr></thead>
+            <tbody>{list.map((r) => <tr key={r.id}><td><bdi className="ltr">{r.id}</bdi></td><td dir="auto">{r.what}</td><td>{r.has_image ? t("sup_pic_yes") : t("sup_pic_no")}</td><td className="muted">{stamp(r.at)}</td></tr>)}</tbody>
+          </table></div>
+        ) : <Empty>{list ? t("sup_empty") : t("sup_loading")}</Empty>}
       </Card>
     </>
   );

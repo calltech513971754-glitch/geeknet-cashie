@@ -4,7 +4,7 @@ import { Power } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api";
 import { biz, channelHe, controlHe, type PendingAccount, type SubItem, type Subscription } from "../bizApi";
-import { Bidi, Card, Empty, Loading, More, Pager, ProviderGlyph, usePaged } from "../components/common";
+import { Bidi, Card, Empty, Loading, More, Pager, ProviderGlyph, useDialog, usePaged } from "../components/common";
 import { stamp } from "../format";
 import { providerTab } from "../i18n";
 import type { Account } from "../types";
@@ -39,6 +39,9 @@ export function Subscriptions({ provider }: { provider: string | null }) {
   useEffect(() => { load(); const iv = window.setInterval(load, 5000); return () => window.clearInterval(iv); }, [load]);
 
   const shown = items.filter((i) => !provider || i.subscription.provider === provider);
+  const editBox = useDialog(() => setEdit(null));
+  const delBox = useDialog(() => setConfirmDel(null));
+  const offBox = useDialog(() => setConfirmOff(null));
   const paged = usePaged(shown, 132, 0, 290);
   const run = async (f: () => Promise<unknown>, ok: string) => {
     try { await f(); setMsg(ok); } catch (e) { setMsg("שגיאה: " + String(e)); }
@@ -147,7 +150,7 @@ export function Subscriptions({ provider }: { provider: string | null }) {
 
       {edit && (
         <div className="drawer-bg" onClick={() => setEdit(null)}>
-          <div className="card drawer" role="dialog" aria-modal="true" aria-label="עריכת מנוי" onClick={(e) => e.stopPropagation()} style={{ width: "min(560px, 92vw)" }}>
+          <div ref={editBox} className="card drawer" role="dialog" aria-modal="true" aria-label="עריכת מנוי" onClick={(e) => e.stopPropagation()} style={{ width: "min(560px, 92vw)" }}>
             <h3>עריכת מנוי</h3>
             <div className="mini-form" style={{ flexWrap: "wrap" }}>
               <input aria-label="שם המנוי" value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} />
@@ -169,7 +172,7 @@ export function Subscriptions({ provider }: { provider: string | null }) {
 
       {confirmDel && (
         <div className="drawer-bg" onClick={() => setConfirmDel(null)}>
-          <div className="card drawer" role="alertdialog" aria-modal="true" aria-label="אישור מחיקת מנוי" onClick={(e) => e.stopPropagation()} style={{ width: "min(520px, 92vw)" }}>
+          <div ref={delBox} className="card drawer" role="alertdialog" aria-modal="true" aria-label="אישור מחיקת מנוי" onClick={(e) => e.stopPropagation()} style={{ width: "min(520px, 92vw)" }}>
             <h3>למחוק את {confirmDel.subscription.label}?</h3>
             <p>המנוי יוסר מהרשימה, והמזהים שלו ({confirmDel.links.length}) יחזרו ל"ממתין לשיוך". הבקשות וההיסטוריה לא נמחקות.</p>
             <div className="row">
@@ -182,7 +185,7 @@ export function Subscriptions({ provider }: { provider: string | null }) {
 
       {confirmOff && (
         <div className="drawer-bg" onClick={() => setConfirmOff(null)}>
-          <div className="card drawer" role="alertdialog" aria-modal="true" aria-label="אישור כיבוי מנוי" onClick={(e) => e.stopPropagation()} style={{ width: "min(520px, 92vw)" }}>
+          <div ref={offBox} className="card drawer" role="alertdialog" aria-modal="true" aria-label="אישור כיבוי מנוי" onClick={(e) => e.stopPropagation()} style={{ width: "min(520px, 92vw)" }}>
             <h3>לכבות את {confirmOff.subscription.label}?</h3>
             <p>בקשות חדשות של המנוי הזה ייחסמו בערוצים: {confirmOff.power.enforced_channels.map((c) => channelHe[c] ?? c).join(", ") || "אין ערוץ נשלט כרגע"}. {confirmOff.power.running_managed ? `${confirmOff.power.running_managed} ריצות מנוהלות שלו ייעצרו.` : ""}</p>
             <p className="hint">בערוצים {confirmOff.power.monitor_only_channels.map((c) => channelHe[c] ?? c).join(", ")} יש ניטור בלבד, והם לא ייחסמו. מנויים אחרים ממשיכים לעבוד.</p>

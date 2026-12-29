@@ -11,7 +11,7 @@ describe("bug report", () => {
     render(<BugReportDialog onClose={() => {}} />);
     expect(screen.getByRole("dialog", { name: "דיווח על תקלה" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /שליחת הדיווח/ }));
-    expect((await screen.findByRole("alert")).textContent).toContain("כתוב קודם");
+    expect((await screen.findByRole("alert")).textContent).toContain("קודם צריך לכתוב");
     fireEvent.click(screen.getByRole("button", { name: "מה נשלח?" }));
     const box = await screen.findByRole("dialog", { name: "מה נשלח" });
     expect(box.textContent).toContain("Windows: לא ידוע");

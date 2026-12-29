@@ -94,7 +94,7 @@ describe("app shell (browser preview backend)", () => {
   });
   it("switching to English flips direction to LTR", async () => {
     render(<App />);
-    fireEvent.change(await screen.findByLabelText("Language"), { target: { value: "en" } });
+    fireEvent.change(await screen.findByLabelText("שפה"), { target: { value: "en" } });
     await waitFor(() => expect(document.documentElement.dir).toBe("ltr"));
     localStorage.clear();
   });

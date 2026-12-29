@@ -1,7 +1,7 @@
 import { Activity, Bell, ChevronDown, ChevronLeft, Coins, Layers, Pause, Pencil, PieChart, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { api, type ToolStatus } from "../api";
-import { Card, Empty, Loading, Pager, ProviderGlyph, StateBadge, useSize } from "../components/common";
+import { Card, Empty, Loading, Pager, ProviderGlyph, StateBadge, useDialog, useSize } from "../components/common";
 import { agentName, cleanName, money, modelLabel, niceModel, stamp, startOfTodayIso, tokens } from "../format";
 import { providerName, useT } from "../i18n";
 import { biz } from "../bizApi";
@@ -25,10 +25,10 @@ const PER_CONV = 10;
 const HEAD_H = 34;
 
 /** One number of the day; a click opens the screen behind it. */
-function Kpi({ label, value, note, icon, tint, alert, onClick }: { label: string; value: string; note: string; icon: ReactNode; tint: string; alert?: boolean; onClick: () => void }) {
+function Kpi({ label, value, note, icon, alert, onClick }: { label: string; value: string; note: string; icon: ReactNode; alert?: boolean; onClick: () => void }) {
   return (
     <button className={`card kpi ${alert ? "alert" : ""}`} onClick={onClick} title={note}>
-      <span className="ico" style={{ background: tint }} aria-hidden>{icon}</span>
+      <span className="ico" aria-hidden>{icon}</span>
       <span className="kpi-text">
         <span className="label">{label}</span>
         <span className="value ltr">{value}</span>
@@ -171,13 +171,13 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
       {jumpMsg && <div className="banner demo" role="alert" data-testid="jump-msg">{jumpMsg}</div>}
       {(!provider || provider === "anthropic") && <FableWatch compact />}
       <div className="kpis">
-        <Kpi label={t("kpi_cost")} value={ready ? money(cost) : "…"} note={!ready ? "טוען…" : `${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins color="#14b8a6" />} tint="#e6f7f3" onClick={() => go("reports")} />
-        <Kpi label={t("kpi_tokens")} value={ready ? tokens(tok) : "…"} note={!ready ? "טוען…" : sum && reqToday === 0 ? "לא נספרו בקשות היום" : t("kpi_tokens_note")} icon={<Layers color="#7c4dff" />} tint="#efe8ff" onClick={() => go("reports")} />
+        <Kpi label={t("kpi_cost")} value={ready ? money(cost) : "…"} note={!ready ? "טוען…" : `${sum && reqToday === 0 ? "לא נספרו בקשות היום" : cost == null ? t("unknown") : t("kpi_cost_note")}${missingCost > 0 ? ` · ${missingCost} ללא עלות` : ""}`} icon={<Coins size={18} />} onClick={() => go("reports")} />
+        <Kpi label={t("kpi_tokens")} value={ready ? tokens(tok) : "…"} note={!ready ? "טוען…" : sum && reqToday === 0 ? "לא נספרו בקשות היום" : t("kpi_tokens_note")} icon={<Layers size={18} />} onClick={() => go("reports")} />
         <Kpi label={t("monthly_budget")} value={monthly?.percent != null ? `${Math.round(monthly.percent)}%` : monthly ? "—" : ready ? "אין" : "…"}
           note={monthly ? `${money(monthly.spent_known, monthly.budget.currency)} ${t("limit")} ${money(monthly.budget.limit_amount, monthly.budget.currency)}${monthly.requests_without_cost > 0 ? ` · ${monthly.requests_without_cost} ללא עלות` : ""}` : ready ? "לא הוגדר תקציב · לחץ להגדרה" : "טוען…"}
-          icon={<PieChart color="#d97706" />} tint="#fff4df" alert={(monthly?.percent ?? 0) >= 100} onClick={() => go("budgets")} />
-        <Kpi label={t("kpi_agents")} value={ready ? String(activeRuns.length) : "…"} note="מנוהלים על ידי המערכת" icon={<Users color="#3b82f6" />} tint="#e6f1ff" onClick={() => go("agents")} />
-        <Kpi label={t("kpi_alerts")} value={ready ? String(alerts.length) : "…"} note={alerts[0] ? `${alerts[0].title} · ${alerts[0].evidence}` : ready ? "אין התראות פתוחות" : "טוען…"} icon={<Bell color="#e11d48" />} tint="#ffe4e6" alert={alerts.length > 0} onClick={() => go("alerts")} />
+          icon={<PieChart size={18} />} alert={(monthly?.percent ?? 0) >= 100} onClick={() => go("budgets")} />
+        <Kpi label={t("kpi_agents")} value={ready ? String(activeRuns.length) : "…"} note="מנוהלים על ידי המערכת" icon={<Users size={18} />} onClick={() => go("agents")} />
+        <Kpi label={t("kpi_alerts")} value={ready ? String(alerts.length) : "…"} note={alerts[0] ? `${alerts[0].title} · ${alerts[0].evidence}` : ready ? "אין התראות פתוחות" : "טוען…"} icon={<Bell size={18} />} alert={alerts.length > 0} onClick={() => go("alerts")} />
       </div>
 
       <SplitPane
@@ -188,7 +188,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         first={<PlanUsage plans={plans} provider={provider} loading={!ready} onChanged={() => api.planUsage().then(setPlans).catch(() => {})} />}
         second={<Card
           className="fit-card activity"
-          title={<><Activity size={18} color="#7c4dff" /> {t("live_activity")}</>}
+          title={<><Activity size={18} aria-hidden /> {t("live_activity")}</>}
           extra={activeRuns.length > 0 ? <button className="btn danger" onClick={stopAll}><Square size={15} /> {t("stop_managed")}</button> : undefined}
         >
           <div className="fit" ref={box} aria-label={t("live_activity")}>
@@ -235,7 +235,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                           <div className="conv sub"><span className="muted">↳ בקשה {g.rows.indexOf(r) < 0 ? "" : sum.requests - g.rows.indexOf(r)}</span></div>
                         ) : (
                           <div className="conv">
-                            {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev" aria-hidden />) : null}
+                            {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev rtl-way" aria-hidden />) : null}
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
                               <div className="conv-name" dir="auto" data-testid="conv-name" title={name ?? (r.session_id ? fallbackTitle(r, sum.start) : undefined)}>
@@ -315,6 +315,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
 /** Rename the conversation and/or the project of an activity line. Stored as a manual name,
  * so names detected later never overwrite it; the detected folder stays for mappings. */
 function RenameDialog({ g, groups, startOf, onClose, onSaved }: { g: ActivityGroup; groups: ActivityGroup[]; startOf: (g: ActivityGroup) => string; onClose: () => void; onSaved: (m: string) => void }) {
+  const box = useDialog(onClose);
   const r = headRow(g);
   const key = convKey(r);
   const [conv, setConv] = useState(cleanName(r.session_name) ?? "");
@@ -338,8 +339,8 @@ function RenameDialog({ g, groups, startOf, onClose, onSaved }: { g: ActivityGro
     } catch (e) { setErr(String(e)); }
   };
   return (
-    <div className="drawer-bg" onClick={onClose} role="dialog" aria-modal="true" aria-label="שינוי שם">
-      <div onClick={(e) => e.stopPropagation()} className="drawer" style={{ maxWidth: 440 }}>
+    <div className="drawer-bg" onClick={onClose}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label="שינוי שם ומיזוג" onClick={(e) => e.stopPropagation()} className="drawer small-window">
         <Card title="שינוי שם ומיזוג" extra={<button className="btn" onClick={onClose}>סגור</button>}>
           <form className="rename-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
             <label>שם השיחה<input autoFocus value={conv} maxLength={120} onChange={(e) => setConv(e.target.value)} placeholder={r.session_id ? fallbackTitle(r, startOf(g)) : providerName[r.provider ?? ""] ?? "שיחה"} /></label>

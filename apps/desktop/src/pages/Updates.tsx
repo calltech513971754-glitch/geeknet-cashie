@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { api } from "../api";
 import { Card } from "../components/common";
+import { useT } from "../i18n";
 import type { AppInfo } from "../types";
 import { autoUpdateOn, setAutoUpdate } from "../components/AutoUpdater";
 
 export function Updates({ info }: { info: AppInfo | null }) {
+  const t = useT();
   const [msg, setMsg] = useState<string | null>(null);
   const [avail, setAvail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -14,9 +16,9 @@ export function Updates({ info }: { info: AppInfo | null }) {
     setBusy(true); setMsg(null);
     try {
       const r = await api.checkUpdate();
-      if (!r.configured) setMsg("עדכון אוטומטי לא מוגדר בגרסה זו");
-      else if (r.available) { setAvail(r.version ?? null); setMsg(`גרסה ${r.version} זמינה.${r.notes ? " " + r.notes : ""}`); }
-      else setMsg("הגרסה המותקנת היא העדכנית");
+      if (!r.configured) setMsg(t("up_not_configured"));
+      else if (r.available) { setAvail(r.version ?? null); setMsg(`${t("up_available", r.version ?? "")}${r.notes ? " " + r.notes : ""}`); }
+      else setMsg(t("up_latest"));
     } catch (e) { setMsg(String(e)); }
     setBusy(false);
   };
@@ -27,29 +29,24 @@ export function Updates({ info }: { info: AppInfo | null }) {
   };
   return (
     <>
-      <div className="page-head"><h2>עדכונים</h2></div>
-      <Card title="גרסה">
+      <div className="page-head"><h2>{t("nav_updates")}</h2></div>
+      <Card title={t("up_version")}>
         <dl className="kv">
-          <dt>גרסה מותקנת</dt><dd className="ltr">{info?.version ?? "—"}</dd>
-          <dt>מגיע מ־</dt><dd>המאגר של התוכנה ב־<bdi>GitHub</bdi>, רק גרסאות חתומות</dd>
+          <dt>{t("up_installed")}</dt><dd className="ltr">{info?.version ?? t("unknown")}</dd>
+          <dt>{t("up_from")}</dt><dd>{t("up_from_text")}</dd>
         </dl>
       </Card>
-      <Card title="עדכון אוטומטי">
+      <Card title={t("up_auto")}>
         <div className="row">
-          <button className="btn" disabled={!configured || busy} title={!configured ? "גרסה זו נבנתה בלי מפתח חתימה לעדכונים" : undefined} onClick={check}>בדוק עדכונים</button>
-          {avail && <button className="btn primary" disabled={busy} onClick={install}>התקן גרסה {avail}</button>}
-          {configured ? <span className="badge ok">מוגדר (עדכונים חתומים בלבד)</span> : <span className="badge bad">לא מוגדר</span>}
+          <button className="btn" disabled={!configured || busy} title={!configured ? t("up_no_key") : undefined} onClick={check}>{t("up_check")}</button>
+          {avail && <button className="btn primary" disabled={busy} onClick={install}>{t("up_install", avail)}</button>}
+          {configured ? <span className="badge ok">{t("up_on")}</span> : <span className="badge bad">{t("up_off")}</span>}
         </div>
         <label className="row" style={{ gap: 8, marginTop: 8 }}>
-          <input type="checkbox" checked={auto} onChange={(e) => { setAutoUpdate(e.target.checked); setAuto(e.target.checked); }} /> התקן עדכונים אוטומטית (בהפעלה וכל חצי שעה, רק כשאין סוכן מנוהל פעיל)
+          <input type="checkbox" checked={auto} onChange={(e) => { setAutoUpdate(e.target.checked); setAuto(e.target.checked); }} /> {t("up_auto_box")}
         </label>
         {msg && <div className="hint" role="status" style={{ fontWeight: 600 }}>{msg}</div>}
-        <p className="hint">
-          {configured
-            ? "כל דחיפה לענף הראשי ב־GitHub בונה ומפרסמת גרסה חתומה, והאפליקציה מתקינה אותה לבד. החתימה נבדקת לפני התקנה, ועדכון לא יותקן בזמן שיש ריצות מנוהלות פעילות. ההתקנה נעשית מעל הגרסה הקיימת: החשבונות, המפתחות, ההגדרות וההיסטוריה נשמרים, ולפני שדרוג מסד הנתונים נשמר גיבוי."
-            : "גרסה זו נבנתה בלי מפתח חתימה לעדכונים, לכן אין עדכון אוטומטי. כדי להפעיל: בעל המאגר יוצר מפתח חתימה ומוסיף אותו ל־GitHub Secrets (ראה docs/RELEASE_AND_UPDATE.md). עד אז מורידים גרסה חדשה מ־GitHub Actions."}
-          {" "}ה־installer אינו חתום ב־Authenticode עד שיתווסף תעודת חתימת קוד, ולכן Windows SmartScreen עשוי להזהיר.
-        </p>
+        <p className="hint">{t(configured ? "up_how" : "up_how_off")} {t("up_smartscreen")}</p>
       </Card>
     </>
   );
