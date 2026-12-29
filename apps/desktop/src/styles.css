@@ -489,7 +489,7 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .tp-tools { display: inline-flex; gap: 6px; flex: none; }
 
 /* ---------- news and offers: the tab and the pop-up that waits for an answer ---------- */
-.offer-bg { z-index: 55; }
+/* the same level as every window: the one that opened last is on top, as it is for the keyboard */
 .offer-popup { width: min(35rem, 94vw); display: flex; flex-direction: column; gap: 14px; }
 .offer-top, .offer-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .offer-top { align-items: center; min-height: 2rem; }

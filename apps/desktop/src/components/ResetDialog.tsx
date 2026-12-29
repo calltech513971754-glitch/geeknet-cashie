@@ -33,7 +33,7 @@ export function ResetDialog({ target, onClose }: { target: ResetTarget; onClose:
         <p className="hint">{target.expiresAt ? <>{w.expires} <bdi className="ltr">{ilDate(target.expiresAt)} {ilTime(target.expiresAt)}</bdi></> : w.noDate}</p>
         {out && <div className={`banner ${out === "reset" ? "ok" : "demo"}`} role="status" data-testid="reset-result">{w[out]}</div>}
         {err && <div className="err" role="alert">{err}</div>}
-        <div className="row">
+        <div className="row" style={{ marginTop: 12 }}>
           {again && <button className="btn primary" disabled={busy} onClick={go}>{busy ? w.busy : w.go}</button>}
           <button className="btn" disabled={busy} onClick={() => onClose(out)}>{out ? w.close : w.keep}</button>
         </div>
