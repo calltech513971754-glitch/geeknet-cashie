@@ -90,7 +90,7 @@ export default function App() {
     <SetLangCtx.Provider value={setLang}>
       <a className="skip" href="#content" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>{T("skip")}</a>
       <div className={`shell ${rail.side === "end" ? "rail-end" : ""}`} dir={dirOf(lang)}>
-        <Rail page={page} go={goHome} counts={{ offers: { n: newOffers, label: T("offers_new") } }} version={info?.version ?? null} waiting={pendingUpdate != null} onSettings={() => openLook("rail")} />
+        <Rail page={page} go={goHome} counts={{ offers: { n: newOffers, label: T("offers_new") } }} onSettings={() => openLook("rail")} />
 
         <header className="topbar">
           <div className="title">
