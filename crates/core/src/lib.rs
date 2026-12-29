@@ -1,5 +1,6 @@
 //! GeekNet_Cashier core library.
 pub mod anomaly;
+pub mod bankalert;
 pub mod biz;
 pub mod brand;
 pub mod convsum;
