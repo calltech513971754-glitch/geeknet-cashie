@@ -1,16 +1,16 @@
 // Clients → projects → work items, time and hour bank, per-project daily timeline and client reports.
 // Every screen fits the window: lists are paged, long text opens in a dialog.
-import { FileDown, FolderOpen, Pause, Play, Square } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pause, Play, Square } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   approvedText, biz, daysAgo, decisionHe, hm, kindHe, notCovered, statusHe, todayLocal, undecidedOf,
-  type Balance, type BizOverview, type BizProject, type HoursCheck, type ReportRequest, type ReportRow, type TimeEntry, type WorkRow,
+  type Balance, type BizOverview, type BizProject, type TimeEntry, type WorkRow,
 } from "../bizApi";
 import { Card, Empty, More, Pager, SubTabs, usePaged, useDialog } from "../components/common";
 import { stamp } from "../format";
 import { ConversationTimers } from "../components/ConversationTimers";
 import { BankNotice } from "../components/BankNotice";
-import { checkHours, HoursDialog, HoursNote, type HoursQuestion } from "../components/ReportHours";
+import { ReportsTab } from "./ReportsTab";
 
 type Tab = "clients" | "items" | "time" | "timeline" | "reports";
 const tabs: [Tab, string][] = [["clients", "לקוחות ופרויקטים"], ["items", "משימות"], ["time", "שעות ובנק שעות"], ["timeline", "ציר זמן יומי"], ["reports", "דוחות ללקוח"]];
@@ -453,102 +453,6 @@ function TimelineTab({ project, say }: { project: BizProject; say: (m: string) =
         </div>
         <Pager page={paged.page} pages={paged.pages} label={`עמוד ${paged.page + 1} מתוך ${paged.pages}`} onPage={paged.setPage} />
       </Card>
-    </>
-  );
-}
-
-// ------------------------------------------------------------------ client reports
-function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: BizOverview; clientId: number | null; projectId: number | null; say: (m: string) => void; openTime: () => void }) {
-  const firstOfMonth = todayLocal().slice(0, 8) + "01";
-  const [r, setR] = useState({ from: firstOfMonth, to: todayLocal(), exposure: "summary" as ReportRequest["ai_exposure"], internal: false, logo: true, note: "" });
-  const [kind, setKind] = useState<"summary" | "full">("summary");
-  const [html, setHtml] = useState<string | null>(null);
-  const [list, setList] = useState<ReportRow[]>([]);
-  const client = clientId ?? ov.projects.find((p) => p.id === projectId)?.client_id ?? null;
-  const req = (): ReportRequest | null => client == null ? null : ({ client_id: client, project_id: projectId, period_start: r.from, period_end: r.to, ai_exposure: r.exposure, show_internal_cost: r.internal, include_client_logo: r.logo, note: r.note.trim() || null });
-  const load = useCallback(() => { biz.reports(client).then(setList).catch(() => setList([])); }, [client]);
-  useEffect(() => { load(); }, [load]);
-  const paged = usePaged(list, 38, 34);
-  // the hours check of the report he works on: undefined = nothing was checked yet, null = the check failed
-  const [hours, setHours] = useState<{ check: HoursCheck | null; id?: number } | undefined>();
-  const [ask, setAsk] = useState<HoursQuestion | null>(null);
-  const turn = useRef(0); // an answer that comes back after he moved on is dropped
-  const look = useRef(0); // the same for a check that is only shown: it never cancels a report he asked to issue
-  const issuing = useRef(false);
-  useEffect(() => { turn.current++; look.current++; setHours(undefined); }, [client, projectId, r.from, r.to]);
-  const toTime = { label: "מעבר לרשומות השעות", run: openTime };
-  const reissue = (id: number) => ({ label: "הפקת גרסה מתוקנת", run: () => { act(async () => { const x = await biz.reissueReport(id); setHours(undefined); return x; }, (x) => { const v = x as { number: string; version: number }; return `הופקה גרסה ${v.version} של דוח ${v.number}, עם השעות שאושרו עד עכשיו. ה־PDF שלה נמצא ברשימה.`; }); } });
-  const fixOf = (h: { check: HoursCheck | null; id?: number }) => (h.id == null ? toTime : h.check?.newer_version == null ? reissue(h.id) : undefined);
-  /** Nothing goes out before the check. Different hours stop for a question; not known does not. */
-  const checked = async (what: { id: number } | { request: ReportRequest }, label: string, go: () => void) => {
-    const mine = ++turn.current;
-    look.current++;
-    const h = { check: await checkHours(what), id: "id" in what ? what.id : undefined };
-    if (mine !== turn.current) return;
-    setHours(h);
-    if (h.check?.state === "differ") setAsk({ check: h.check, go: { label, run: go }, fix: fixOf(h) }); else go();
-  };
-  const note = async (what: { id: number } | { request: ReportRequest }) => {
-    const mine = ++look.current;
-    const check = await checkHours(what);
-    if (mine === look.current) setHours({ check, id: "id" in what ? what.id : undefined });
-  };
-  const act = async (f: () => Promise<unknown>, ok: (x: unknown) => string) => { try { const x = await f(); say(ok(x)); load(); } catch (e) { say(err(e)); } };
-  /** One press, one report. */
-  const issue = async (q: ReportRequest) => {
-    if (issuing.current) return;
-    issuing.current = true;
-    await act(() => biz.issueReport(q), (x) => `הופק דוח ${(x as { number: string }).number}`);
-    issuing.current = false;
-  };
-  return (
-    <>
-      <Card title="הפקת דוח ללקוח" extra={<More iconOnly title="על הדוחות"><p>שני סוגים מאותם נתונים בדיוק: סיכום קצר, ודוח מלא עם כל המשימות, השעות והחלטות החיוב. בהפקה נשמרת "תמונת מצב" של הנתונים, כך שדוח שהופק לא משתנה גם אם הנתונים משתנים אחר כך. תיקון מפיק גרסה חדשה עם אותו מספר.</p><p>הדוח אינו חשבונית מס. סכומים בשקלים מוצגים רק כשיש שער ותעריף. עלות ה־AI הפנימית לא מוצגת ללקוח אלא אם סימנת זאת.</p><p>PDF נוצר בעזרת Microsoft Edge שמותקן ב־Windows, בלי שליחה לאינטרנט.</p></More>}>
-        <div className="mini-form">
-          <label className="row" style={{ gap: 4 }}>מ־<input type="date" aria-label="תחילת תקופה" value={r.from} onChange={(e) => setR({ ...r, from: e.target.value })} /></label>
-          <label className="row" style={{ gap: 4 }}>עד<input type="date" aria-label="סוף תקופה" value={r.to} onChange={(e) => setR({ ...r, to: e.target.value })} /></label>
-          <select aria-label="חשיפת AI" value={r.exposure} onChange={(e) => setR({ ...r, exposure: e.target.value as ReportRequest["ai_exposure"] })}>
-            <option value="none">בלי פירוט AI</option><option value="summary">סיכום שימוש ב־AI</option><option value="detailed">פירוט AI מלא</option>
-          </select>
-          <label className="row" style={{ gap: 4 }}><input type="checkbox" checked={r.internal} onChange={(e) => setR({ ...r, internal: e.target.checked })} /> הצגת עלות AI פנימית</label>
-          <label className="row" style={{ gap: 4 }}><input type="checkbox" checked={r.logo} onChange={(e) => setR({ ...r, logo: e.target.checked })} /> לוגו הלקוח</label>
-          <input aria-label="הערה לדוח" placeholder="הערה (רשות)" value={r.note} onChange={(e) => setR({ ...r, note: e.target.value })} />
-          <select aria-label="סוג תצוגה" value={kind} onChange={(e) => setKind(e.target.value as "summary" | "full")}><option value="summary">סיכום</option><option value="full">מלא</option></select>
-          <button className="btn" disabled={client == null} onClick={() => { const q = req(); if (q) { biz.previewReport(q, kind).then(setHtml).catch((e) => say(err(e))); void note({ request: q }); } }}>תצוגה מקדימה</button>
-          <button className="btn primary" disabled={client == null} onClick={() => { const q = req(); if (q) void checked({ request: q }, "הפקת הדוח בכל זאת", () => void issue(q)); }}>הפקת דוח</button>
-        </div>
-        {client == null && <p className="hint">בוחרים למעלה לקוח, ואפשר גם פרויקט.</p>}
-        {hours && <HoursNote check={hours.check} fix={fixOf(hours)} />}
-        {ask && <HoursDialog q={ask} onClose={() => setAsk(null)} />}
-      </Card>
-      <div className={`grow ${html ? "split" : ""}`} style={{ display: html ? undefined : "flex" }}>
-        <Card className="fit-card" title={`דוחות שהופקו (${list.length})`} extra={<button className="btn" onClick={() => biz.openReportsFolder().catch((e) => say(err(e)))}><FolderOpen size={14} /> תיקיית דוחות</button>}>
-          <div className="fit" ref={paged.ref}>
-            {list.length === 0 ? <Empty>עוד לא הופקו דוחות.</Empty> : (
-              <table>
-                <thead><tr><th>מספר</th><th>סוג</th><th>תקופה</th><th>הופק</th><th style={{ width: 150 }}>פעולה</th></tr></thead>
-                <tbody>
-                  {paged.slice.map((x) => (
-                    <tr key={x.id}>
-                      <td className="ltr">{x.number} v{x.version}</td>
-                      <td>{x.kind === "full" ? "מלא" : "סיכום"}</td>
-                      <td className="ltr">{x.period_start} – {x.period_end}</td>
-                      <td className="ltr">{x.created_at.slice(0, 10)}</td>
-                      <td><button className="btn" onClick={() => { biz.reportHtml(x.id).then(setHtml).catch((e) => say(err(e))); void note({ id: x.id }); }}>הצגה</button> <button className="btn" onClick={() => void checked({ id: x.id }, "שמירת PDF בכל זאת", () => act(() => biz.exportReportPdf(x.id), (p) => `ה־PDF נשמר: ${p}`))}><FileDown size={14} /> PDF</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-          <Pager page={paged.page} pages={paged.pages} label={`עמוד ${paged.page + 1} מתוך ${paged.pages}`} onPage={paged.setPage} />
-        </Card>
-        {html && (
-          <Card className="fit-card" title="תצוגה" extra={<button className="btn" onClick={() => setHtml(null)}>סגירה</button>}>
-            <iframe className="preview-frame fit" title="תצוגת דוח" sandbox="" srcDoc={html} />
-          </Card>
-        )}
-      </div>
     </>
   );
 }
