@@ -257,11 +257,12 @@ fn open(p: &Page) -> String {
          @page {{ size: {size}; margin: 16mm {side}mm 18mm;\n  @bottom-right {{ content: \"{title}\\a0 \\b7 \\a0 \\2066 {number}\\2069 {ver}\"; {foot} }}\n  \
          @bottom-left {{ content: \"עמוד \" counter(page) \" מתוך \" counter(pages); {foot} }}\n  {mark} }}\n\
          {CSS}.line, .total {{ border-color: {color}; }}\n.total {{ border-top-color: #cdd0da; border-bottom-color: #cdd0da; border-left-color: #cdd0da; }}\n\
-         .strip {{ height: {HEAD_H}mm; }}\n.name {{ width: {NAME_W}mm; }}\n@media screen {{ body {{ padding: 8mm; }} .mark {{ position: sticky; top: 0; z-index: 1; }} }}\n</style></head><body>",
+         .strip {{ height: {HEAD_H}mm; }}\n.name {{ width: {NAME_W}mm; }}\n/* on screen: a sheet at its printed width, so that the head looks as it will be printed */\n@media screen {{ html {{ background: #e8e9f1; }} body {{ {sheet} margin: 0 auto; padding: 8mm; background: #fff; }} .mark {{ position: sticky; top: 0; z-index: 1; }} }}\n</style></head><body>",
         title = esc(p.title),
         num = esc(p.number),
         size = if p.internal { "A4 landscape" } else { "A4" },
         side = if p.internal { 14 } else { 16 },
+        sheet = if p.internal { "min-width: 194mm; max-width: 285mm;" } else { "width: 194mm;" },
         // a draft has no version yet
         ver = if p.version > 0 { format!("\\a0 \\b7 \\a0 גרסה {}", p.version) } else { String::new() },
         color = if crate::brand::valid_color(p.color) { p.color } else { "#2a2356" },

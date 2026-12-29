@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { biz, type BizProject } from "../bizApi";
 import { projectLabel } from "../projectSum";
 import { BizDialog } from "./BizDialog";
-import { Parts } from "./common";
 import { ProjectPicker } from "./ProjectPicker";
 
 export type PickedProject = { id: number; name: string };
@@ -18,6 +17,9 @@ export function loadPicked(): PickedProject[] {
 }
 export const savePicked = (v: PickedProject[]) => { try { sessionStorage.setItem(KEY, JSON.stringify(v)); } catch { /* no storage: only for this screen */ } };
 
+/** There is little room beside the title: the project, and its client in the title of the button. */
+const shortName = (n: string) => n.slice(n.indexOf(" · ") < 0 ? 0 : n.indexOf(" · ") + 3);
+
 export function ProjectFilterButton({ value, onChange }: { value: PickedProject[]; onChange: (v: PickedProject[]) => void }) {
   const [open, setOpen] = useState(false);
   const [projects, setProjects] = useState<BizProject[]>([]);
@@ -27,7 +29,7 @@ export function ProjectFilterButton({ value, onChange }: { value: PickedProject[
   const names = value.map((x) => x.name).join(", ");
   return (
     <span className="home-filter">
-      {value.length > 0 && <button className="btn chip-x" aria-label={`ביטול הסינון: ${names}`} title={`מוצג רק: ${names}. לחיצה מבטלת את הסינון`} onClick={() => onChange([])}><span>{value.length === 1 ? <Parts text={names} /> : `${value.length} פרויקטים`}</span><X size={14} aria-hidden /></button>}
+      {value.length > 0 && <button className="btn chip-x" aria-label={`ביטול הסינון: ${names}`} title={`מוצג רק: ${names}. לחיצה מבטלת את הסינון`} onClick={() => onChange([])}><bdi>{value.length === 1 ? shortName(names) : `${value.length} פרויקטים`}</bdi><X size={14} aria-hidden /></button>}
       <button className="btn icon-only" aria-haspopup="dialog" aria-label="סינון הפעילות לפי פרויקט" title="סינון הפעילות לפי פרויקט" onClick={() => setOpen(true)}><ListFilter size={15} aria-hidden /></button>
       {open && (
         <BizDialog title="פעילות של פרויקטים" onClose={() => setOpen(false)}>

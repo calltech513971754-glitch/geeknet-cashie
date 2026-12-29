@@ -108,21 +108,21 @@ export function Conversations() {
           <div className="fit" ref={ref}>
             {!ready ? <Loading /> : data.total === 0 && (chips.length || q.trim() || prov) ? <Empty>אין שיחות שמתאימות לחיפוש ולסינון.{" "}<button className="btn" onClick={() => { setFilter(noFilter); setQ(""); setProv(""); }}>הצגת כל השיחות</button></Empty> : data.total === 0 ? <Empty>אין שיחות להצגה. שיחות מופיעות כשכלי מחובר מדווח על שיחה, למשל Claude Code,‏ Codex,‏ Antigravity CLI או Grok Build.</Empty> : (
               <table className="conv-table">
-                <thead><tr><th style={{ width: "2.4rem" }}><input type="checkbox" aria-label="סימון כל השיחות בעמוד" checked={allHere} onChange={(e) => mark(data.items.map((c) => c.id), e.target.checked)} /></th><th style={{ width: "36%" }}>שיחה</th>{!sel && <th>חשבון</th>}<th>פרויקט</th><th style={{ width: 80 }}>בקשות</th><th style={{ width: 90 }}>טוקנים</th><th style={{ width: 120 }}>עודכן</th></tr></thead>
+                <thead><tr><th style={{ width: "2.4rem" }}><input type="checkbox" aria-label="סימון כל השיחות בעמוד" checked={allHere} onChange={(e) => mark(data.items.map((c) => c.id), e.target.checked)} /></th><th className="cv-name">שיחה</th>{!sel && <th className="cv-acc">חשבון</th>}<th className="cv-proj">פרויקט</th><th className="cv-req">בקשות</th><th className="cv-tok">טוקנים</th><th className="cv-upd">עודכן</th></tr></thead>
                 <tbody>
                   {data.items.map((c) => {
                     const mine = projectOf(c);
                     return (
                     <tr key={c.id} onClick={() => click.later(() => setSel(c))} onMouseDown={(e) => { if (e.detail > 1) e.preventDefault(); }} onDoubleClick={() => jump(c)} onContextMenu={menu.onContextMenu(() => jump(c), mine ? [{ label: "רק הפרויקט הזה", icon: ListFilter, run: () => onlyProject(mine.id) }] : [])} title="לחיצה כפולה או קליק ימני: פתיחת השיחה המקורית" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
                       <td onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`סימון לסכום: ${convTitle(c).text}`} checked={marked.includes(c.id)} onChange={(e) => mark([c.id], e.target.checked)} /></td>
-                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto" data-testid="conv-name">{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
-                      {!sel && <td title={c.account_label ?? undefined}>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא ידוע</span>}</td>}
-                      <td title={mine ? [mine.text + (mine.folder ? ` (לפי התיקייה ${c.folder ?? ""})` : ""), ...mine.notes.filter((n) => n !== "לפי תיקייה")].join("\n") : c.folder ?? undefined}>{mine ? (
-                        <span className="proj-cell"><span><bdi>{mine.name}</bdi>{(mine.client || mine.notes.length > 0) && <span className="hint"><Parts text={[...mine.notes, mine.client].filter(Boolean).join(" · ")} /></span>}</span>
+                      <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto" data-testid="conv-name">{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi>{c.account_label && <span className="cv-under"> · <bdi>{c.account_label}</bdi></span>}</span></span></span></td>
+                      {!sel && <td className="cv-acc" title={c.account_label ?? undefined}>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא ידוע</span>}</td>}
+                      <td className="cv-proj" title={mine ? [mine.text + (mine.folder ? ` (לפי התיקייה ${c.folder ?? ""})` : ""), ...mine.notes.filter((n) => n !== "לפי תיקייה")].join("\n") : c.folder ?? undefined}>{mine ? (
+                        <span className="proj-cell"><span><bdi>{mine.name}</bdi>{(mine.client || mine.notes.length > 0) && <span className="hint"><Parts text={[mine.client, ...mine.notes].filter(Boolean).join(" · ")} /></span>}</span>
                           <button className="btn icon-only quiet" aria-label={`רק הפרויקט הזה: ${mine.text}`} title="רק הפרויקט הזה" onClick={(e) => { e.stopPropagation(); onlyProject(mine.id); }} onDoubleClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><ListFilter size={14} aria-hidden /></button></span>
                       ) : c.folder ? <bdi>{c.folder}</bdi> : <span className="muted">—</span>}</td>
-                      <td>{c.requests.toLocaleString("en-US")}</td>
-                      <td title={c.tokens_known == null ? "הכלי לא מסר מספר טוקנים" : c.tokens_known.toLocaleString("en-US")}>{c.tokens_known == null ? <span className="muted">לא ידוע</span> : <bdi>{tokens(c.tokens_known)}</bdi>}</td>
+                      <td className="cv-req">{c.requests.toLocaleString("en-US")}</td>
+                      <td className="cv-tok" title={c.tokens_known == null ? "הכלי לא מסר מספר טוקנים" : c.tokens_known.toLocaleString("en-US")}>{c.tokens_known == null ? <span className="muted">לא ידוע</span> : <bdi>{tokens(c.tokens_known)}</bdi>}</td>
                       <td className="muted">{stamp(c.updated_at)}</td>
                     </tr>
                     );
