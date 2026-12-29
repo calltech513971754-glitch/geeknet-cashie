@@ -205,15 +205,15 @@ export function LogoEditor({ clientId, start, onSaved, onClose }: { clientId: nu
               </div>
             </div>
           )}
-          <p id={help} className="hint">{cropping ? "גוררים את המסגרת או את הפינות. במקלדת: חיצים מזיזים, Shift עם חיצים משנה גודל." : "גוררים כדי להזיז, פינה כדי להגדיל, גלגלת לזום. במקלדת: חיצים מזיזים, Shift עם חיצים משנה גודל, פלוס ומינוס לזום, סוגריים מרובעים לסיבוב."}</p>
+          <p id={help} className="hint">{cropping ? "גוררים את המסגרת או את הפינות. במקלדת: חיצים מזיזים, Shift עם חיצים משנה גודל." : "גוררים כדי להזיז, וגוררים פינה כדי לשנות גודל. זום (גם בגלגלת) מקרב את התמונה בתוך המסגרת, ומה שיוצא ממנה נחתך. במקלדת: חיצים מזיזים, Shift עם חיצים משנה גודל, פלוס ומינוס לזום, סוגריים מרובעים לסיבוב."}</p>
           {hits.length > 0 && !cropping && <p className="badge warn logo-hits" role="status">{hits.map((h) => say[h]).join(" ")}</p>}
           <div className="row">
             <label className="btn"><ImagePlus aria-hidden /> {img?.own ? "החלפת הלוגו" : "העלאת לוגו"}<input type="file" className="file-in-label" aria-label={`העלאת ${names[which]}`} accept="image/png,image/jpeg" onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} /></label>
             {img?.own && <button className="btn" onClick={() => setRemoving(true)}><Trash2 aria-hidden /> הסרה</button>}
             {img && p && <>
               <button className="btn" aria-pressed={cropping} onClick={() => setCropping(!cropping)}><CropIcon aria-hidden /> חיתוך</button>
-              <button className="btn" onClick={() => zoom(1.1)}><ZoomIn aria-hidden /> הגדלה</button>
-              <button className="btn" onClick={() => zoom(1 / 1.1)}><ZoomOut aria-hidden /> הקטנה</button>
+              <button className="btn" onClick={() => zoom(1.1)}><ZoomIn aria-hidden /> זום פנימה</button>
+              <button className="btn" onClick={() => zoom(1 / 1.1)}><ZoomOut aria-hidden /> זום החוצה</button>
               <button className="btn" onClick={() => change({ ...p, rotation: p.rotation + 90 }, "turn+")}><RotateCw aria-hidden /> 90° ימינה</button>
               <button className="btn" onClick={() => change({ ...p, rotation: p.rotation - 90 }, "turn-")}><RotateCcw aria-hidden /> 90° שמאלה</button>
               <button className="btn" onClick={() => change(auto(img), "reset")}>איפוס</button>

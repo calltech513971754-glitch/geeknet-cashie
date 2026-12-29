@@ -36,7 +36,7 @@ describe("the reports screen", () => {
     render(<Clients />);
     await screen.findAllByText("לקוח הדגמה בע״מ");
     fireEvent.change(screen.getByLabelText("לקוח"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("tab", { name: "דוחות ללקוח" }));
+    fireEvent.click(screen.getByRole("tab", { name: "דוחות" }));
     await screen.findByText(/GN-2026-0001/);
   };
 
@@ -50,6 +50,20 @@ describe("the reports screen", () => {
     fireEvent.click(screen.getByRole("tab", { name: "ללקוח" }));
     expect(await screen.findByText("תצוגה: מה הלקוח רואה")).toBeTruthy();
     expect(preview.mock.calls[1][1]).toBe("summary");
+    // the document has the whole window, and closing it gives the choice of version back to the form
+    const view = screen.getByRole("dialog", { name: "תצוגה: מה הלקוח רואה" });
+    fireEvent.click(within(view).getByText("סגירת התצוגה"));
+    expect(screen.queryByTitle("תצוגת דוח")).toBeNull();
+    expect(screen.getByRole("tab", { name: "ללקוח" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("a report that was issued opens without the choices of a new one", async () => {
+    vi.spyOn(biz, "reportHtml").mockResolvedValue("<p>x</p>");
+    await open();
+    fireEvent.click(screen.getAllByText("הצגה")[0]);
+    const view = within(await screen.findByRole("dialog", { name: /^דוח GN-2026-0001, גרסה 1/ }));
+    expect(view.queryByRole("tab")).toBeNull();
+    expect(view.queryByText("מה הלקוח רואה")).toBeNull();
   });
 
   it("one reading gives the document, the hours check and the notes, and the newest preview wins", async () => {

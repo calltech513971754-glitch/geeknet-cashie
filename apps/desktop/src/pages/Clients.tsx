@@ -14,7 +14,7 @@ import { ProjectSummary } from "../components/ProjectSummary";
 import { ReportsTab } from "./ReportsTab";
 
 type Tab = "clients" | "items" | "time" | "timeline" | "reports";
-const tabs: [Tab, string][] = [["clients", "לקוחות ופרויקטים"], ["items", "משימות"], ["time", "שעות ובנק שעות"], ["timeline", "ציר זמן יומי"], ["reports", "דוחות ללקוח"]];
+const tabs: [Tab, string][] = [["clients", "לקוחות ופרויקטים"], ["items", "משימות"], ["time", "שעות ובנק שעות"], ["timeline", "ציר זמן יומי"], ["reports", "דוחות"]];
 const statuses = Object.keys(statusHe);
 const err = (e: unknown) => "שגיאה: " + String(e).replace(/^Error:\s*/, "");
 
@@ -43,7 +43,7 @@ export function Clients() {
           {ov?.clients.map((c) => <option key={c.id} value={c.id}>{c.name}{c.kind === "internal" ? " (פנימי)" : ""}</option>)}
         </select>
         <select aria-label="פרויקט" value={projectId ?? ""} onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : null)}>
-          <option value="">{tab === "items" || tab === "time" ? "כל הפרויקטים" : "בחר פרויקט"}</option>
+          <option value="">{tab === "items" || tab === "time" || tab === "reports" ? "כל הפרויקטים" : "בחר פרויקט"}</option>
           {projects.map((p) => <option key={p.id} value={p.id}>{p.client_name} · {p.name}</option>)}
         </select>
         {project && ov?.progress[project.id] && <span className="hint" style={{ margin: 0 }}>התקדמות: {ov.progress[project.id].percent ?? "לא ידוע"}{ov.progress[project.id].percent ? "%" : ""} · {ov.progress[project.id].completed}/{ov.progress[project.id].items} הושלמו</span>}

@@ -1,6 +1,6 @@
 // Beside each subscription: is it the account signed in on this computer, its plan, this month's use, and its reset.
 import { CalendarDays, ExternalLink, RotateCcw } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { biz } from "../bizApi";
 import { tokens } from "../format";
 import { CLAUDE_USAGE_URL, resetsApi, usableReset, useResetWords } from "../resets";
@@ -15,7 +15,7 @@ const usd = (v: string | null | undefined) => (v == null ? null : `$${Number(v).
 const full = (iso: string) => new Date(iso).toLocaleString("he-IL", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** This month: what was counted here, the maker's own number for the account, and the cost, real and estimated apart. */
-export function MonthMore({ a, label }: { a: PlanAccountUsage; label: string }) {
+export function MonthMore({ a, label }: { a: PlanAccountUsage; label: ReactNode }) {
   const m = a.month;
   return (
     <More title={`שימוש החודש · ${a.account_label ?? a.owner_email ?? "המנוי"}`} label={<><CalendarDays size={12} aria-hidden /> {label}</>} className="plan-money plan-month">

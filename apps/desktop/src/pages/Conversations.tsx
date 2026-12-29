@@ -9,7 +9,7 @@ import { FilterChips, FilterDialog, filterChips, filterQuery, noFilter, type Con
 import { useConvMenu } from "../components/ConvMenu";
 import { ProjectSummary } from "../components/ProjectSummary";
 import { biz, type BizProject, type Conversation, type WorkRow } from "../bizApi";
-import { Bidi, Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "../components/common";
+import { Bidi, Card, Empty, Loading, More, Pager, Parts, ProviderGlyph, useSize } from "../components/common";
 import { cleanName, stamp, tokens } from "../format";
 import { providerName, providerTab } from "../i18n";
 import { projectLabel, toolLabel } from "../projectSum";
@@ -27,12 +27,12 @@ export function convTitle(c: Conversation): { text: string; real: boolean } {
 
 const toolName = (c: Conversation) => toolLabel(c.tool) ?? providerName[c.provider ?? ""] ?? "כלי לא ידוע";
 /** The project a row shows: by hand, else by its folder, else the one it was added to in a summary. `notes`: how, and what was changed by hand. */
-function projectOf(c: Conversation): { id: number; text: string; folder: boolean; notes: string[] } | null {
+function projectOf(c: Conversation): { id: number; text: string; name: string; client: string | null; folder: boolean; notes: string[] } | null {
   const added = c.added_to ?? [], join = (...x: (string | null)[]) => x.filter(Boolean).join(" · ");
   const more = added.length ? [`נוספה ביד לסיכום: ${added.map((a) => a[1]).join(", ")}`] : [], out = c.taken_out ? ["הוצאה ביד מהסיכום"] : [];
-  if (c.project_id != null) return { id: c.project_id, text: join(c.client_name, c.project_name), folder: false, notes: [...out, ...more] };
-  if (c.folder_project_id != null) return { id: c.folder_project_id, text: join(c.folder_client_name, c.folder_project_name), folder: true, notes: ["לפי תיקייה", ...out, ...more] };
-  return added.length ? { id: added[0][0], text: added[0][1], folder: false, notes: ["נוספה ביד לסיכום"] } : null;
+  if (c.project_id != null) return { id: c.project_id, text: join(c.client_name, c.project_name), name: c.project_name ?? "", client: c.client_name ?? null, folder: false, notes: [...out, ...more] };
+  if (c.folder_project_id != null) return { id: c.folder_project_id, text: join(c.folder_client_name, c.folder_project_name), name: c.folder_project_name ?? "", client: c.folder_client_name ?? null, folder: true, notes: ["לפי תיקייה", ...out, ...more] };
+  return added.length ? { id: added[0][0], text: added[0][1], name: added[0][1], client: null, folder: false, notes: ["נוספה ביד לסיכום"] } : null;
 }
 
 export function Conversations() {
@@ -118,7 +118,7 @@ export function Conversations() {
                       <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto" data-testid="conv-name">{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
                       {!sel && <td title={c.account_label ?? undefined}>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא ידוע</span>}</td>}
                       <td title={mine ? [mine.text + (mine.folder ? ` (לפי התיקייה ${c.folder ?? ""})` : ""), ...mine.notes.filter((n) => n !== "לפי תיקייה")].join("\n") : c.folder ?? undefined}>{mine ? (
-                        <span className="proj-cell"><span><bdi>{mine.text}</bdi>{mine.notes.length > 0 && <span className="hint">{mine.notes.join(" · ")}</span>}</span>
+                        <span className="proj-cell"><span><bdi>{mine.name}</bdi>{(mine.client || mine.notes.length > 0) && <span className="hint"><Parts text={[...mine.notes, mine.client].filter(Boolean).join(" · ")} /></span>}</span>
                           <button className="btn icon-only quiet" aria-label={`רק הפרויקט הזה: ${mine.text}`} title="רק הפרויקט הזה" onClick={(e) => { e.stopPropagation(); onlyProject(mine.id); }} onDoubleClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><ListFilter size={14} aria-hidden /></button></span>
                       ) : c.folder ? <bdi>{c.folder}</bdi> : <span className="muted">—</span>}</td>
                       <td>{c.requests.toLocaleString("en-US")}</td>

@@ -1,6 +1,6 @@
 // The reports of a customer: an internal one with everything, and a clean customer's version of the same data.
 // The internal one is the default everywhere; the customer's version is always a choice of its own.
-import { Eye, FileDown, FolderOpen, Images, ListChecks, Share2 } from "lucide-react";
+import { Eye, FileDown, FolderOpen, Images, ListChecks, Share2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { biz, dmy, hm, todayLocal, versionHe, type BizOverview, type CustomerCheck, type CustomerOptions, type HoursCheck, type ReportKind, type ReportRequest, type ReportRow } from "../bizApi";
 import { BizDialog } from "../components/BizDialog";
@@ -24,7 +24,7 @@ export const amountOk = (a: string) => /^\d{1,9}(\.\d{1,2})?$/.test(a.trim());
 export function customerNotes(c: CustomerCheck, o: CustomerOptions): string[] {
   const why = { undecided: `${hm(c.undecided_minutes)} שעות חריגה עוד בלי החלטת חיוב`, no_rate: "יש שעות בלי תעריף", mixed_currency: "התעריפים במטבעות שונים" };
   return [
-    ...(o.amounts && !c.total ? [`בגרסת הלקוח אין סכום לתשלום: ${c.total_missing.map((x) => why[x]).join(", ")}. אפשר להקליד סכום באפשרויות הלקוח.`] : []),
+    ...(o.amounts && !c.total ? [`בגרסת הלקוח אין סכום לתשלום: ${c.total_missing.map((x) => why[x]).join(", ")}. אפשר להחליט על החיוב במסך "משימות", או להקליד סכום בכפתור "מה הלקוח רואה".`] : []),
     ...(c.ai_words.length ? [`בטקסט שכתבת מופיע שם של כלי AI, והלקוח יראה אותו: ${c.ai_words.join(" · ")}`] : []),
   ];
 }
@@ -66,7 +66,8 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
   const [notes, setNotes] = useState<string[]>([]);
   const [open, setOpen] = useState<"options" | "logos" | null>(null);
   const [fileOf, setFileOf] = useState<ReportRow | null>(null);
-  const [html, setHtml] = useState<{ html: string; title: string } | null>(null);
+  /** the document that is shown; `row` = one that was issued, so its version can't be chosen any more */
+  const [html, setHtml] = useState<{ html: string; title: string; issued?: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
   const [list, setList] = useState<ReportRow[]>([]);
   const client = clientId ?? ov.projects.find((p) => p.id === projectId)?.client_id ?? null;
@@ -91,7 +92,7 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
   useEffect(() => { setTotal(null); }, [client, projectId, r.from, r.to]);
   useEffect(() => { setLogos(null); }, [client]);
   const toTime = { label: "מעבר לרשומות השעות", run: openTime };
-  const reissue = (id: number) => ({ label: "הפקת גרסה מתוקנת", run: () => { setFileOf(null); act(async () => { const x = await biz.reissueReport(id); setHours(undefined); return x; }, (x) => { const v = x as { number: string; version: number }; return `הופקה גרסה ${v.version} של דוח ${v.number}, עם השעות שאושרו עד עכשיו. ה־PDF שלה נמצא ברשימה. סכום ללקוח שהוקלד ביד נשאר כמו שהיה.`; }); } });
+  const reissue = (id: number) => ({ label: "הפקת גרסה מתוקנת", run: () => { setFileOf(null); setHtml(null); act(async () => { const x = await biz.reissueReport(id); setHours(undefined); return x; }, (x) => { const v = x as { number: string; version: number }; return `הופקה גרסה ${v.version} של דוח ${v.number}, עם השעות שאושרו עד עכשיו. ה־PDF שלה נמצא ברשימה. סכום ללקוח שהוקלד ביד נשאר כמו שהיה.`; }); } });
   const fixOf = (h: { check: HoursCheck | null; id?: number }) => (h.id == null ? toTime : h.check?.newer_version == null ? reissue(h.id) : undefined);
   /** Nothing goes out before the check. Different hours stop for a question; not known does not. */
   const checked = async (what: { id: number } | { request: ReportRequest }, label: string, go: () => void) => {
@@ -127,32 +128,38 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
       if (mine !== seen.current) return;
       setHtml({ html: x.html, title: k === "full" ? "תצוגה: דוח פנימי, לא לשליחה ללקוח" : "תצוגה: מה הלקוח רואה" });
       if (checked === look.current) { setHours({ check: x.hours }); setNotes(customerNotes(x.customer, q.customer ?? defaults)); }
-    } catch (e) { if (mine === seen.current) say(err(e)); }
+    } catch (e) { if (mine === seen.current) { setHtml(null); say(err(e)); } }
     if (mine === seen.current) setLoading(false);
   };
   const pick = (k: ReportKind) => { setKind(k); if (html || loading) void show(req(), k); };
   const pdf = (x: ReportRow) => void checked({ id: x.id }, "שמירת PDF בכל זאת", () => void act(() => biz.exportReportPdf(x.id), (p) => { setFileOf(x); return `ה־PDF נשמר: ${p}`; }));
+  // each stands in one place at a time: beside the document while it is open, and otherwise in the form
+  const versions = <SubTabs label="איזו גרסה להציג" tabs={[["full", "פנימי"], ["summary", "ללקוח"]]} value={kind} onChange={pick} />;
+  const about = <>
+    {hours && <HoursNote check={hours.check} fix={fixOf(hours)} />}
+    {notes.map((n) => <p key={n} className="badge warn customer-note" role="status">{n}</p>)}
+  </>;
+  const close = () => { seen.current++; setLoading(false); setHtml(null); };
   return (
     <>
       <Card title="דוח חדש" extra={<More iconOnly title="על הדוחות"><p>כל הפקה שומרת שני מסמכים מאותם נתונים. הדוח הפנימי מפרט הכול: משימות, שעות, החלטות חיוב, ועבודת ה־AI לפי כלי עם השווי שלה. גרסת הלקוח נקייה: משימות, מצב, שעות וסכום לתשלום, בלי כלי AI ובלי עלויות פנימיות.</p><p>בהפקה נשמרת תמונת מצב, ולכן דוח שהופק לא משתנה גם אם הנתונים משתנים אחר כך. תיקון מפיק גרסה חדשה עם אותו מספר. הדוח אינו חשבונית מס.</p><p>ה־PDF נוצר בעזרת Microsoft Edge שמותקן ב־Windows, בלי שליחה לאינטרנט. משתפים קובץ רק אחרי שפתחת ואישרת אותו.</p></More>}>
         <div className="mini-form">
           <label className="row" style={{ gap: 4 }}>מ־<input type="date" aria-label="תחילת תקופה" value={r.from} onChange={(e) => setR({ ...r, from: e.target.value })} /></label>
           <label className="row" style={{ gap: 4 }}>עד<input type="date" aria-label="סוף תקופה" value={r.to} onChange={(e) => setR({ ...r, to: e.target.value })} /></label>
-          <SubTabs label="איזו גרסה להציג" tabs={[["full", "פנימי"], ["summary", "ללקוח"]]} value={kind} onChange={pick} />
           <button className="btn" onClick={() => setOpen("options")}><ListChecks aria-hidden /> מה הלקוח רואה</button>
           <button className="btn" disabled={client == null} title={client == null ? "קודם בוחרים לקוח" : undefined} onClick={() => setOpen("logos")}><Images aria-hidden /> עריכת הלוגואים</button>
           <label className="row" style={{ gap: 4 }}><input type="checkbox" checked={r.logo} onChange={(e) => setR({ ...r, logo: e.target.checked })} /> לוגו הלקוח</label>
           <input aria-label="הערה לדוח הפנימי" placeholder="הערה פנימית (רשות)" value={r.note} onChange={(e) => setR({ ...r, note: e.target.value })} />
+          {!html && versions}
           <button className="btn" disabled={client == null} title={client == null ? "קודם בוחרים לקוח" : undefined} aria-busy={loading} onClick={() => void show(req())}><Eye aria-hidden /> {loading ? "מכין תצוגה…" : "תצוגה מקדימה"}</button>
           <button className="btn primary" disabled={client == null} title={client == null ? "קודם בוחרים לקוח" : undefined} onClick={() => { const q = req(); if (q) void checked({ request: q }, "הפקת הדוח בכל זאת", () => void issue(q)); }}>הפקת דוח</button>
         </div>
         {client == null && <p className="hint">בוחרים למעלה לקוח, ואפשר גם פרויקט.</p>}
         {total && <p className="hint">סכום ללקוח שהוקלד ביד: <Bidi>{total.amount} {signs[total.currency]}</Bidi></p>}
         {logos && <p className="hint">מקום הלוגואים שונה לדוח הזה בלבד. <button className="btn quiet" onClick={() => setLogos(null)}>חזרה למקום השמור</button></p>}
-        {hours && <HoursNote check={hours.check} fix={fixOf(hours)} />}
-        {notes.map((n) => <p key={n} className="badge warn customer-note" role="status">{n}</p>)}
+        {!html && about}
       </Card>
-      <div className={`grow ${html ? "split" : ""}`} style={{ display: html ? undefined : "flex" }}>
+      <div className="grow" style={{ display: "flex" }}>
         <Card className="fit-card" title={`דוחות שהופקו (${list.length})`} extra={<button className="btn" onClick={() => biz.openReportsFolder().catch((e) => say(err(e)))}><FolderOpen size={14} /> תיקיית דוחות</button>}>
           <div className="fit" ref={paged.ref}>
             {list.length === 0 ? <Empty>עוד לא הופקו דוחות.</Empty> : (
@@ -165,11 +172,11 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
                       <td>{versionHe(x)}</td>
                       <td title={`${dmy(x.period_start)} עד ${dmy(x.period_end)}`}><Bidi>{dmy(x.period_start)}</Bidi> עד <Bidi>{dmy(x.period_end)}</Bidi></td>
                       <td><Bidi>{dmy(x.created_at)}</Bidi></td>
-                      <td>
-                        <button className="btn" onClick={() => { const mine = ++seen.current; setLoading(false); biz.reportHtml(x.id).then((h) => { if (mine === seen.current) setHtml({ html: h, title: `תצוגה: ${versionHe(x)}` }); }).catch((e) => say(err(e))); void note(x.id); }}>הצגה</button>{" "}
-                        <button className="btn" title="שמירת PDF. שמירה חדשה מבטלת אישור קודם." onClick={() => pdf(x)}><FileDown size={14} aria-hidden /> PDF</button>{" "}
-                        <button className="btn icon-only" aria-label={`אישור ושיתוף ${x.number} ${versionHe(x)}`} disabled={!x.pdf_path} title={x.pdf_path ? "אישור ושיתוף" : "קודם שומרים PDF"} onClick={() => setFileOf(x)}><Share2 aria-hidden /></button>
-                      </td>
+                      <td><span className="row-actions">
+                        <button className="btn" onClick={() => { const mine = ++seen.current; setLoading(false); biz.reportHtml(x.id).then((h) => { if (mine === seen.current) setHtml({ html: h, title: `דוח ${x.number}, גרסה ${x.version}: ${versionHe(x)}`, issued: true }); }).catch((e) => say(err(e))); void note(x.id); }}>הצגה</button>
+                        <button className="btn" title="שמירת PDF. שמירה חדשה מבטלת אישור קודם." onClick={() => pdf(x)}><FileDown size={14} aria-hidden /> PDF</button>
+                        <button className="btn" aria-label={`אישור ושיתוף ${x.number} ${versionHe(x)}`} disabled={!x.pdf_path} title={x.pdf_path ? "אישור ושיתוף" : "קודם שומרים PDF"} onClick={() => setFileOf(x)}><Share2 aria-hidden /> <span className="share-word">שיתוף</span></button>
+                      </span></td>
                     </tr>
                   ))}
                 </tbody>
@@ -178,12 +185,21 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
           </div>
           <Pager page={paged.page} pages={paged.pages} label={`עמוד ${paged.page + 1} מתוך ${paged.pages}`} onPage={paged.setPage} />
         </Card>
-        {html && (
-          <Card className="fit-card" title={html.title} extra={<button className="btn" onClick={() => { seen.current++; setLoading(false); setHtml(null); }}>סגירה</button>}>
-            <iframe className="preview-frame fit" title="תצוגת דוח" sandbox="" srcDoc={html.html} />
-          </Card>
-        )}
       </div>
+      {html && (
+        <BizDialog title={html.title} onClose={close} className="report-view">
+          <div className="report-view-bar">
+            {!html.issued && <>
+              {versions}
+              <button className="btn" onClick={() => setOpen("options")}><ListChecks aria-hidden /> מה הלקוח רואה</button>
+              <button className="btn" onClick={() => setOpen("logos")}><Images aria-hidden /> עריכת הלוגואים</button>
+            </>}
+            <button className="btn end" onClick={close}><X aria-hidden /> סגירת התצוגה</button>
+          </div>
+          {about}
+          <iframe className="preview-frame" title="תצוגת דוח" sandbox="" srcDoc={html.html} aria-busy={loading} />
+        </BizDialog>
+      )}
       {open === "options" && <CustomerOptionsDialog options={options} total={total} onClose={() => setOpen(null)} onSave={(o, t) => { setOptions(o); setTotal(t); biz.setCustomerOptions(o).catch((e) => say(err(e))); if (html) { setKind("summary"); void show(req(o, t), "summary"); } }} />}
       {open === "logos" && client != null && <LogoEditor clientId={client} start={logos} onClose={() => setOpen(null)} onSaved={(l) => { setLogos(l); if (html) void show(req(options, total, l)); }} />}
       {fileOf && <ReportFileDialog row={fileOf} onClose={() => setFileOf(null)} check={(go) => void checked({ id: fileOf.id }, "שיתוף בכל זאת", go)} />}

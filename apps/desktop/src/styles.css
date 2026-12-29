@@ -321,6 +321,10 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .activity .conv > div, .conv-cell > span { flex: 1; min-width: 0; }
 .activity .conv-name, .activity .conv .hint { overflow: hidden; text-overflow: ellipsis; }
 .activity .conv-name { font-weight: 600; }
+/* a name is cut at its own end: the piece that is cut stands in its own direction */
+.activity .conv-name, .activity .conv > div > .hint { display: flex; white-space: pre; }
+.activity .conv-name > *, .activity .conv > div > .hint > * { flex: none; }
+.activity .conv-name > bdi, .activity .conv > div > .hint > bdi:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .activity .conv .hint, .conv-cell .hint { font-size: var(--t-small); margin: 0; }
 .activity .conv .chev { flex: none; color: var(--link); }
 .activity .conv .count { margin-inline-end: 6px; }
@@ -645,6 +649,7 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .plans.narrow .plan-foot { gap: 6px; }
 .plans.narrow .plan-foot .plan-live, .plans.narrow .plan-foot .plan-stale { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .plans.narrow .plan-foot .plan-month { flex: 0 0 auto; max-width: 7.5rem; }
+.plans:not(.narrow) .tight-words, .plans.narrow .roomy-words { display: none; }
 
 /* accounts: the notice of a disconnected one, and the list of Claude accounts */
 .lost-popup .lost-row { display: flex; flex-direction: column; gap: 10px; }
@@ -652,6 +657,8 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .lost-popup .lost-row > p { margin: 0; }
 .lost-popup .offer-title { font-size: var(--t-read); overflow-wrap: anywhere; }
 .lost-msg { font-weight: 600; }
-.claude-accounts .claude-account { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
-.claude-accounts .who { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.claude-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.claude-accounts .claude-account { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); }
+.claude-accounts .who { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.claude-accounts .who strong { flex: 1 1 100%; }
 .claude-remove { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

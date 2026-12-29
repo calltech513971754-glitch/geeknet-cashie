@@ -37,7 +37,7 @@ const he = {
   ok: "החשבון מחובר.", not_signed_in: "ההתחברות לא הושלמה. אפשר לנסות שוב.", still: "ההתחברות נפתחה. כשהיא תסתיים, החשבון יתעדכן כאן לבד.",
   other_account: (e: string) => `ההתחברות הושלמה עם חשבון אחר: ${e}.`, already: (e: string) => `${e} כבר מחובר במחשב הזה, ולכן לא נוסף שוב. כדי להוסיף חשבון אחר, עוברים אליו קודם בדפדפן באתר Claude ולוחצים שוב.`, unknownAccount: "חשבון בלי כתובת ידועה", close: "סגירה",
   claude: "חשבונות Claude במחשב הזה", claudeWhy: "כל חשבון יושב בתיקייה נפרדת, ולכן אפשר לעבוד עם כמה חשבונות במקביל. כולם נבדקים יחד.",
-  add: "הוספת חשבון Claude", usual: "התיקייה הרגילה", own: "תיקייה נפרדת", none: "לא נמצא חשבון Claude Code במחשב הזה.", copy: "העתקת הפקודה לפתיחה", copied: "הפקודה הועתקה. מדביקים אותה ב־PowerShell, ו־Claude Code נפתח עם החשבון הזה.",
+  add: "הוספת חשבון Claude", usual: "התיקייה הרגילה", own: "תיקייה נפרדת", none: "לא נמצא חשבון Claude Code במחשב הזה.", checking: "בודק אילו חשבונות מחוברים במחשב הזה…", copy: "העתקת הפקודה לפתיחה", copied: "הפקודה הועתקה. מדביקים אותה ב־PowerShell, ו־Claude Code נפתח עם החשבון הזה.",
   noCopy: "ההעתקה לא הצליחה", remove: "ניתוק והסרה", removeAsk: "Claude Code ינותק מהחשבון הזה בתיקייה שלו. שאר החשבונות לא משתנים.", removeGo: "ניתוק", signIn: "התחברות",
   state: { ok: "מחובר ומתעדכן", login_needed: "לא מחובר", no_report: "מחובר, בלי נתוני מכסה", error: "הבדיקה נכשלה", charged: "הבדיקה נעצרה", not_found: "Claude Code לא נמצא" } as Record<string, string>,
 };
@@ -55,7 +55,7 @@ const en: AccountWords = {
   ok: "The account is connected.", not_signed_in: "The sign-in was not completed. You can try again.", still: "The sign-in was opened. When it is finished, the account updates here by itself.",
   other_account: (e) => `The sign-in was completed with another account: ${e}.`, already: (e) => `${e} is already connected on this computer, so it was not added again. To add another account, first switch to it on Claude's site in the browser, then press again.`, unknownAccount: "Account with no known address", close: "Close",
   claude: "Claude accounts on this computer", claudeWhy: "Each account has a folder of its own, so several accounts can work at the same time. All of them are checked together.",
-  add: "Add a Claude account", usual: "Usual folder", own: "Folder of its own", none: "No Claude Code account was found on this computer.", copy: "Copy the command that opens it", copied: "Copied. Paste it in PowerShell, and Claude Code opens with this account.",
+  add: "Add a Claude account", usual: "Usual folder", own: "Folder of its own", none: "No Claude Code account was found on this computer.", checking: "Checking which accounts are connected on this computer…", copy: "Copy the command that opens it", copied: "Copied. Paste it in PowerShell, and Claude Code opens with this account.",
   noCopy: "Copying failed", remove: "Disconnect and remove", removeAsk: "Claude Code will be signed out of this account in its own folder. The other accounts do not change.", removeGo: "Disconnect", signIn: "Sign in",
   state: { ok: "Connected and updating", login_needed: "Not signed in", no_report: "Connected, no quota data", error: "The check failed", charged: "The check was stopped", not_found: "Claude Code was not found" },
 };
@@ -72,7 +72,7 @@ const ar: AccountWords = {
   ok: "الحساب متصل.", not_signed_in: "لم يكتمل تسجيل الدخول. يمكن المحاولة مرة أخرى.", still: "فُتح تسجيل الدخول. عند انتهائه يتحدّث الحساب هنا وحده.",
   other_account: (e) => `اكتمل تسجيل الدخول بحساب آخر: ${e}.`, already: (e) => `${e} متصل بالفعل على هذا الحاسوب، لذلك لم يُضف مرة أخرى. لإضافة حساب آخر، انتقل إليه أولًا في المتصفح على موقع Claude ثم اضغط مرة أخرى.`, unknownAccount: "حساب بلا عنوان معروف", close: "إغلاق",
   claude: "حسابات Claude على هذا الحاسوب", claudeWhy: "لكل حساب مجلد خاص به، لذلك يمكن العمل بعدة حسابات في الوقت نفسه. تُفحص كلها معًا.",
-  add: "إضافة حساب Claude", usual: "المجلد المعتاد", own: "مجلد خاص", none: "لم يُعثر على حساب Claude Code على هذا الحاسوب.", copy: "نسخ أمر الفتح", copied: "نُسخ الأمر. الصقه في PowerShell فيُفتح Claude Code بهذا الحساب.",
+  add: "إضافة حساب Claude", usual: "المجلد المعتاد", own: "مجلد خاص", none: "لم يُعثر على حساب Claude Code على هذا الحاسوب.", checking: "جارٍ التحقق من الحسابات المتصلة على هذا الحاسوب…", copy: "نسخ أمر الفتح", copied: "نُسخ الأمر. الصقه في PowerShell فيُفتح Claude Code بهذا الحساب.",
   noCopy: "لم ينجح النسخ", remove: "فصل وإزالة", removeAsk: "سيُسجَّل خروج Claude Code من هذا الحساب في مجلده. لا تتغيّر الحسابات الأخرى.", removeGo: "فصل", signIn: "تسجيل الدخول",
   state: { ok: "متصل ويتحدّث", login_needed: "غير متصل", no_report: "متصل، بلا بيانات حصة", error: "فشل الفحص", charged: "أُوقف الفحص", not_found: "لم يُعثر على Claude Code" },
 };

@@ -2,8 +2,10 @@
 import { useState, type ReactNode } from "react";
 import type { BizProject } from "../bizApi";
 import { projectLabel } from "../projectSum";
+import { Parts } from "./common";
 
-export type Pick<K> = { key: K; label: string; note?: ReactNode };
+/** `parts`: the label is several names, "client · project" */
+export type Pick<K> = { key: K; label: string; note?: ReactNode; parts?: boolean };
 
 /** Marked entries that are not on offer (now) still show, named by `nameOf`, so that they can be taken off. */
 export function PickList<K extends string | number>({ title, items, value, onChange, search, empty, nameOf = String }: { title: string; items: Pick<K>[]; value: K[]; onChange: (v: K[]) => void; search?: string; empty: string; nameOf?: (k: K) => string }) {
@@ -20,7 +22,7 @@ export function PickList<K extends string | number>({ title, items, value, onCha
         {shown.map((i) => (
           <label key={i.key}>
             <input type="checkbox" checked={value.includes(i.key)} onChange={(e) => onChange(e.target.checked ? [...value, i.key] : value.filter((v) => v !== i.key))} />
-            <span dir="auto">{i.label}</span>
+            {i.parts ? <span><Parts text={i.label} /></span> : <span dir="auto">{i.label}</span>}
             {i.note != null && <span className="hint count">{i.note}</span>}
           </label>
         ))}
@@ -31,6 +33,6 @@ export function PickList<K extends string | number>({ title, items, value, onCha
 
 /** `none` = also offer "belongs to no project" (id 0). */
 export function ProjectPicker({ projects, value, onChange, none = false }: { projects: BizProject[]; value: number[]; onChange: (ids: number[]) => void; none?: boolean }) {
-  const items = [...(none ? [{ key: 0, label: "ללא פרויקט" }] : []), ...projects.map((p) => ({ key: p.id, label: projectLabel(p) }))];
+  const items = [...(none ? [{ key: 0, label: "ללא פרויקט" }] : []), ...projects.map((p) => ({ key: p.id, label: projectLabel(p), parts: true }))];
   return <PickList title="פרויקטים" nameOf={(id) => `פרויקט ${id}`} items={items} value={value} onChange={onChange} search="חיפוש פרויקט או לקוח" empty="עוד אין פרויקטים. מוסיפים אותם במסך לקוחות ופרויקטים." />;
 }
