@@ -129,7 +129,8 @@ fn u(v: &Value, k: &str) -> Option<u64> {
     v.get(k).and_then(|x| x.as_u64().or_else(|| x.as_i64().filter(|n| *n >= 0).map(|n| n as u64)))
 }
 
-fn window_name(minutes: Option<i64>, fallback: &str, limit_id: Option<&str>) -> String {
+/// Name of a quota window by its length; a separate limit keeps its id after a colon.
+pub fn window_name(minutes: Option<i64>, fallback: &str, limit_id: Option<&str>) -> String {
     let base = match minutes {
         Some(300) => "five_hour".to_string(),
         Some(10080) => "seven_day".to_string(),
@@ -304,6 +305,26 @@ pub fn read_new(path: &Path, st: &mut FileState) -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&buf).into_owned())
 }
 
+/// Account id, plan and time of the newest Codex session file (last 8 days): what is known without the Codex program.
+pub fn last_account() -> Option<(String, Option<String>, chrono::DateTime<chrono::Utc>)> {
+    let newest = recent_files(&sessions_dir()?, Duration::from_secs(8 * 24 * 3600)).into_iter().filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p))).max()?;
+    let mut f = FileState::default();
+    let (id, plan) = account_in(&read_new(&newest.1, &mut f).ok()?)?;
+    Some((id, plan, newest.0.into()))
+}
+
+/// The account id of a session file and the last plan word its quota lines carry.
+fn account_in(text: &str) -> Option<(String, Option<String>)> {
+    let (mut id, mut plan) = (None, None);
+    for line in text.lines().filter(|l| l.len() <= MAX_LINE && (l.contains("\"session_meta\"") || l.contains("\"plan_type\""))) {
+        let Ok(v) = serde_json::from_str::<Value>(line) else { continue };
+        let word = |p: &str| v.pointer(p).and_then(|x| x.as_str()).filter(|s| !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).map(str::to_string);
+        id = word("/payload/creator_account_id").or(id);
+        plan = word("/payload/rate_limits/plan_type").or(plan);
+    }
+    Some((id?, plan))
+}
+
 /// True when `~/.codex/config.toml` already exports Codex telemetry to this app.
 fn otel_points_here(port: u16, token: &str) -> bool {
     let Some(p) = crate::codex_settings::default_config_path() else { return false };
@@ -419,6 +440,13 @@ mod tests {
         assert_eq!(agent_name(Some("codex_work_desktop")), "ChatGPT (אפליקציה)");
         assert!(is_scratch_folder(r"C:\Users\U\Documents\Codex\2026-12-18\geeknet-test-reply"));
         assert!(!is_scratch_folder(r"C:\Users\U\source\ClientSite"));
+    }
+
+    #[test]
+    fn account_and_plan_of_a_session_file() {
+        let t = "{\"type\":\"session_meta\",\"payload\":{\"id\":\"s\",\"creator_account_id\":\"acct-9\"}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"plan_type\":\"plus\"}}}\n{\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"plan_type\":null}}}";
+        assert_eq!(account_in(t), Some(("acct-9".into(), Some("plus".into()))));
+        assert_eq!(account_in("{\"type\":\"session_meta\",\"payload\":{\"id\":\"s\"}}"), None);
     }
 
     #[test]

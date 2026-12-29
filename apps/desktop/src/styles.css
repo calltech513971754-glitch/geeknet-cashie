@@ -567,3 +567,12 @@ dl.kv dd { margin: 0; overflow-wrap: anywhere; }
 .offer-card .offer-source { margin-top: auto; }
 .offer-card.ended .offer-title { color: var(--ink-2); }
 @media (max-width: 560px) { .offer-facts { grid-template-columns: 1fr; gap: 2px; } .offer-facts dd { margin-bottom: 8px; } }
+
+/* support, about, picture masking */
+.mask-area { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; touch-action: none; user-select: none; border: 1px solid var(--border, #d2d3d7); border-radius: 8px; overflow: hidden; }
+.mask-area img { display: block; max-width: 100%; max-height: 260px; }
+.mask-box { position: absolute; background: #000; }
+.about-top { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.logo-plate { background: #fff; border-radius: 8px; padding: 3px 10px; display: inline-flex; }
+.logo-plate img { height: 48px; display: block; }
+.plain-list { margin: 0; padding-inline-start: 20px; line-height: 1.6; }

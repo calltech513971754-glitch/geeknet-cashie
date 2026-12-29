@@ -103,6 +103,27 @@ pub fn list_conversations(state: State<AppState>, query: ConversationQuery) -> C
     })
 }
 
+/// How much chosen conversations add up to (API money and the subscription estimate apart).
+#[tauri::command]
+pub fn conversation_sum(state: State<AppState>, ids: Vec<String>) -> CmdResult<geeknet_core::convsum::SumResult> {
+    state.store(|s| s.conversation_sum(&ids))
+}
+
+#[tauri::command]
+pub fn saved_sums(state: State<AppState>) -> CmdResult<Vec<geeknet_core::convsum::SavedSum>> {
+    state.store(|s| s.saved_sums())
+}
+
+#[tauri::command]
+pub fn save_sum(state: State<AppState>, id: Option<String>, name: String, conversations: Vec<String>) -> CmdResult<geeknet_core::convsum::SavedSum> {
+    state.store(|s| s.save_sum(id.as_deref(), &name, &conversations))
+}
+
+#[tauri::command]
+pub fn delete_sum(state: State<AppState>, id: String) -> CmdResult<()> {
+    state.store(|s| s.delete_sum(&id))
+}
+
 #[tauri::command]
 pub fn rename_conversation(state: State<AppState>, id: String, title: Option<String>) -> CmdResult<()> {
     state.store(|s| s.rename_conversation(&id, title.as_deref(), ACTOR))

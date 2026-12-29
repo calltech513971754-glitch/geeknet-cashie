@@ -40,7 +40,7 @@ async fn check(state: &AppState) -> CmdResult<()> {
 }
 
 /// A new offer brings the main window up once, with the soft chime (silent on "do not disturb").
-fn announce(app: &AppHandle) {
+pub fn announce(app: &AppHandle) {
     let st = app.state::<AppState>();
     if st.inner.lock().map(|g| g.demo).unwrap_or(true) {
         return;

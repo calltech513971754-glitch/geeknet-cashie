@@ -118,6 +118,9 @@ fn window_order(w: &str) -> u8 {
 /// Session id prefix of quota reports that are not conversations (not counted as one).
 pub const USAGE_SESSION_PREFIX: &str = "claude-usage:";
 
+/// Session id prefix of the quota read from the Codex account (not a conversation either).
+pub const CODEX_ACCOUNT_PREFIX: &str = "codex-account:";
+
 /// Outcome of running Claude Code's `/usage` command (`claude -p /usage --output-format stream-json`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum UsageRun {
@@ -331,6 +334,21 @@ pub struct PlanAccountUsage {
     pub owner_name: Option<String>,
     #[serde(default)]
     pub owner_email: Option<String>,
+    /// Is this the account the tool is signed in to on this computer now? None = the tool did not say.
+    #[serde(default)]
+    pub connected: Option<bool>,
+    /// The plan as the tool reported it ("max", "plus"). None = not reported.
+    #[serde(default)]
+    pub plan: Option<String>,
+    /// Resets saved in the account (Codex only: read from the account itself).
+    #[serde(default)]
+    pub resets: Option<crate::signin::SavedResets>,
+    /// Tokens of the whole account this month by the maker, all computers together (Codex only).
+    #[serde(default)]
+    pub month_tokens_maker: Option<i64>,
+    /// This month's requests counted here, by API prices: real API use and the subscription estimate apart.
+    #[serde(default)]
+    pub month: Option<crate::convsum::Sum>,
 }
 
 /// What the user told us about a subscription's money side: the monthly price and any extension /
@@ -568,7 +586,7 @@ impl Store {
                 account_id: account,
                 account_label: label,
                 organization_id: org,
-                sessions: sess.iter().filter(|s| !s.starts_with(USAGE_SESSION_PREFIX)).count() as i64,
+                sessions: sess.iter().filter(|s| !s.starts_with(USAGE_SESSION_PREFIX) && !s.starts_with(CODEX_ACCOUNT_PREFIX)).count() as i64,
                 last_session_name: last_name,
                 windows,
                 source: sources.join(","),
@@ -580,6 +598,11 @@ impl Store {
                 extra: None,
                 owner_name: None,
                 owner_email: None,
+                connected: None,
+                plan: None,
+                resets: None,
+                month_tokens_maker: None,
+                month: None,
             });
         }
 
@@ -625,6 +648,11 @@ impl Store {
                 extra: None,
                 owner_name: None,
                 owner_email: None,
+                connected: None,
+                plan: None,
+                resets: None,
+                month_tokens_maker: None,
+                month: None,
             });
         }
         // Grok has no sign-in id in its requests (Grok Build, grok.com): its one subscription card counts every
@@ -636,6 +664,7 @@ impl Store {
                     provider: "xai".into(), account_id: None, account_label: None, organization_id: None, sessions: 0, last_session_name: None,
                     windows: vec![], source: "requests".into(), tokens_7d: 0, requests_7d: 0, requests_without_tokens_7d: 0,
                     tokens_month: None, requests_month: None, extra: None, owner_name: None, owner_email: None,
+                    connected: None, plan: None, resets: None, month_tokens_maker: None, month: None,
                 });
             }
         }
@@ -681,8 +710,59 @@ impl Store {
                 a.owner_name = Some(sub.label).filter(|l| !l.trim().is_empty());
                 a.owner_email = sub.account_email.filter(|e| !e.trim().is_empty());
             }
+            if let Some(ms) = month_start.as_deref() {
+                if a.account_id.is_some() || a.provider == "xai" {
+                    a.month = Some(self.account_sum(&a.provider, a.account_id.as_deref(), ms)?);
+                }
+            }
         }
+        self.mark_signed_in(&mut out, at)?;
         Ok(out)
+    }
+
+    /// Tie the cards to the accounts signed in on this computer, and add a card for a signed-in account that
+    /// has none yet. The account id decides; the e-mail only where the tool gives no id.
+    fn mark_signed_in(&self, out: &mut Vec<PlanAccountUsage>, at: DateTime<Utc>) -> Result<()> {
+        for provider in ["anthropic", "openai", "google"] {
+            let Some(list) = self.sign_ins(provider, at)? else { continue };
+            for a in out.iter_mut().filter(|a| a.provider == provider && a.account_id.is_some()) {
+                // the Claude desktop app has a sign-in of its own that no file here names: recent use there is
+                // "not known", never "not signed in"
+                let recent = provider == "anthropic" && self.tokens_since(a.account_id.as_deref(), &[], &(at - Duration::hours(24)).to_rfc3339())?.1 > 0;
+                a.connected = if recent { None } else { Some(false) };
+            }
+            for s in &list {
+                let email_is = |x: Option<&String>| matches!((x, &s.email), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b));
+                let hit = out.iter().position(|a| {
+                    a.provider == provider
+                        && match (&a.account_id, &s.account_id) {
+                            (Some(x), Some(y)) => x == y,
+                            _ => email_is(a.account_label.as_ref()),
+                        }
+                });
+                let i = match hit {
+                    Some(i) => i,
+                    None => {
+                        out.push(PlanAccountUsage {
+                            provider: provider.into(), account_id: s.account_id.clone(), account_label: s.email.clone(), organization_id: None, sessions: 0, last_session_name: None,
+                            windows: vec![], source: "sign_in".into(), tokens_7d: 0, requests_7d: 0, requests_without_tokens_7d: 0,
+                            tokens_month: None, requests_month: None, extra: None, owner_name: None, owner_email: None,
+                            connected: None, plan: None, resets: None, month_tokens_maker: None, month: None,
+                        });
+                        out.len() - 1
+                    }
+                };
+                let a = &mut out[i];
+                a.connected = Some(true);
+                a.plan = s.plan.clone();
+                a.resets = s.resets.clone();
+                a.month_tokens_maker = s.month_tokens;
+                a.account_label = a.account_label.take().or_else(|| s.email.clone());
+            }
+        }
+        // what is signed in here comes first; the order inside each group stays
+        out.sort_by_key(|a| a.connected == Some(false));
+        Ok(())
     }
 
     /// The subscription a plan card belongs to: through a link, else the provider's only active one.
@@ -977,5 +1057,32 @@ mod tests {
         s.set_account_label("acct-other", Some("other@example.com"), None).unwrap();
         s.set_account_label("acct-info", Some("info@example.com"), None).unwrap();
         assert_eq!(s.claude_cli_login_account().unwrap().as_deref(), Some("acct-info"));
+    }
+
+    #[test]
+    fn cards_follow_the_account_signed_in_here() {
+        use crate::signin::{SavedReset, SavedResets, SignIn};
+        let mut s = Store::open_in_memory().unwrap();
+        for (i, acc) in ["acc-old", "acc-now"].iter().enumerate() {
+            s.ingest(&crate::model::Observation {
+                source: "t".into(), source_event_id: format!("e{i}"), provider: Some("openai".into()), session_id: Some(format!("s{i}")), account_id: Some((*acc).into()),
+                event_time: Some(now()), usage: crate::usage::NormalizedUsage { input_total: Some(100), output_total: Some(1), ..Default::default() }, ..Default::default()
+            }).unwrap();
+            let r = StatusReport { session_id: format!("s{i}"), session_name: None, model: None, client_version: None, observed_at: None,
+                windows: vec![WindowReport { window: "seven_day".into(), used_percentage: 50.0, resets_at: None, used_usd: None, limit_usd: None, observed_at: None }] };
+            s.record_status(&r, "openai", "t").unwrap();
+        }
+        assert!(s.plan_usage(Utc::now()).unwrap().iter().all(|a| a.connected.is_none()), "never checked: nothing is claimed");
+        let who = |acc: &str| SignIn { provider: "openai".into(), account_id: Some(acc.into()), email: Some("me@example.com".into()), plan: Some("plus".into()), seen_at: Utc::now(),
+            resets: Some(SavedResets { available: 1, items: vec![SavedReset { id: "c1".into(), expires_at: None }] }), month_tokens: Some(9) };
+        s.set_sign_ins("openai", &[who("acc-now")]).unwrap();
+        let p = s.plan_usage(Utc::now()).unwrap();
+        assert_eq!(p.iter().map(|a| (a.account_id.as_deref().unwrap(), a.connected)).collect::<Vec<_>>(), [("acc-now", Some(true)), ("acc-old", Some(false))]);
+        assert_eq!((p[0].account_label.as_deref(), p[0].plan.as_deref(), p[0].resets.as_ref().map(|r| r.available), p[0].month_tokens_maker), (Some("me@example.com"), Some("plus"), Some(1), Some(9)));
+        assert_eq!(p[0].month.as_ref().unwrap().tokens, Some(101));
+        assert!(p[1].resets.is_none(), "a saved reset is never shown on another account");
+        s.set_sign_ins("openai", &[who("acc-new")]).unwrap();
+        let p = s.plan_usage(Utc::now()).unwrap();
+        assert_eq!((p.len(), p[0].account_id.as_deref(), p[0].windows.len()), (3, Some("acc-new"), 0), "signed in, nothing counted yet: its own empty card");
     }
 }
