@@ -1,3 +1,19 @@
+# Handoff — 2026-12-29 (accounts, resets, reports inbox, sums)
+
+- `crates/core/src/signin.rs`: which account each tool is signed in to here (`settings`: `sign_in:<provider>`, `sign_in_at:<provider>`;
+  an answer older than 3 days says nothing). `plan.rs::mark_signed_in` ties cards to it; `offers.rs::concerns` decides what pops up.
+  "Nobody is signed in" from Claude Code proves nothing about the Claude desktop app, so use in the last 7 days counts as "not known".
+- `apps/desktop/src-tauri/src/codex_account.rs`: talks to `codex app-server` (documented by OpenAI). Reads every 10 minutes
+  (switch in the card's info window). `codex_use_reset` runs only from the confirm button, checks the account again and repeats
+  the same key when no answer came, so one reset is never used twice. NOT tried with a signed-in Codex or a real reset.
+- `cloud/reports/`: the inbox of fault reports (Cloudflare Worker + KV). The address only takes reports. They are read inside the account.
+- `crates/core/src/convsum.rs`: sums. API = the app's own gateway or a cost the provider billed; everything else is an estimate.
+- `restore.rs` + `restore_cmds.rs`: staged copy, swap before the database opens, today's files put back on any failure. Not tried on Windows.
+- `release.yml`: job `windows` builds, job `sign` signs and publishes; `.github/scripts/check-update.mjs` does the updater's checks.
+- Open: real Windows (125%, 150%, notifications, restore), real plan words of Google and Grok, a person who reads Arabic, NVDA.
+- Next ideas: an index on `requests(account_id, first_seen_at)` (main screen query 0.5 s at 200k requests), cleanup of old backups,
+  look choices in the database, translation of the remaining screens.
+
 # Handoff — 2026-12-29 (GeekNet look, bars, accessibility, languages of the frame)
 
 `tokens.css` holds the GeekNet colours of the four themes and the two accessibility palettes; `styles.css` uses names only

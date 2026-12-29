@@ -277,6 +277,18 @@ mod tests {
         assert!(post("http://127.0.0.1:9/report", &json!({})).await.unwrap_err().contains("אין חיבור"));
     }
 
+    /// Sends one marked test report to the real inbox. Run by hand only: `cargo test -p geeknet-cashier --lib -- --ignored real_report`.
+    #[tokio::test]
+    #[ignore]
+    async fn real_report_arrives() {
+        let r = "0b0e7a52-3f0c-4c53-9d0e-2a1f6d3c9b77";
+        let img = include_bytes!("../icons/icon.png");
+        let b = body("test", "דיווח ניסיון, אפשר למחוק", Some("- test"), None, Some(img), r);
+        let id = post(REPORT_URL, &b).await.unwrap();
+        assert!(id.starts_with("GC-"), "{id}");
+        assert_eq!(post(REPORT_URL, &b).await.unwrap(), id, "the same report twice is one report");
+    }
+
     #[test]
     fn image_must_be_png_or_jpg() {
         let png = base64::engine::general_purpose::STANDARD.encode([0x89, b'P', b'N', b'G', 1, 2]);

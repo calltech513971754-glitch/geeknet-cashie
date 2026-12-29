@@ -193,7 +193,8 @@ jobs:
           $v = $env:VERSION
           $name = $exe.Name -replace ' ', '.'
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v/$name"
-          @{ version = $v; notes = "See CHANGELOG.md"; pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+          $notes = (Get-Content docs/WHATS_NEW.md -Raw -Encoding utf8).Trim()
+          @{ version = $v; notes = $notes; pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
              platforms = @{ "windows-x86_64" = @{ signature = $sig.Trim(); url = $url } } } |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 latest.json
       - name: Dry run - check the signed files exist (not on main)
