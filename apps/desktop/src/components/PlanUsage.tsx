@@ -292,7 +292,7 @@ function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSav
   const usd = (v: string | null | undefined, mark: string) => (v == null || Number(v) <= 0 ? null : `${mark}$${Number(v) < 10 ? Number(v).toFixed(2) : Number(v).toFixed(0)}`);
   const cost = [usd(a.month?.api_usd, ""), usd(a.month?.estimate_usd, "≈")].filter(Boolean).join(" + ");
   const counted = a.month && a.month.tokens == null && a.month.requests > 0 ? null : a.tokens_month;
-  const seen = counted ?? a.month_tokens_maker;
+  const seen = counted || (a.month_tokens_maker ?? counted); // nothing counted here, but the maker knows of use elsewhere
   const month = seen != null || cost ? `החודש: ${seen != null ? tokens(seen) : "לא ידוע"}${cost ? ` · ${cost}` : ""}` : "החודש: לא ידוע";
   return (
     <div className="hint plan-foot" data-testid="plan-foot">

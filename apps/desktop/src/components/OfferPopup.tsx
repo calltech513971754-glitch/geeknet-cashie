@@ -45,7 +45,7 @@ export function OfferBody({ o, onError, onReset }: { o: Offer; onError: (m: stri
         <dt>{w.todo}</dt><dd>{o.todo[lang]}</dd>
       </dl>
       <div className="offer-source">
-        <span className={`badge nodot ${o.confirmed ? "ok" : "warn"}`}>{o.confirmed ? <BadgeCheck size={14} aria-hidden /> : <CircleHelp size={14} aria-hidden />}{o.confirmed ? w.confirmed : w.unconfirmed}</span>
+        {!o.saved_reset && <span className={`badge nodot ${o.confirmed ? "ok" : "warn"}`}>{o.confirmed ? <BadgeCheck size={14} aria-hidden /> : <CircleHelp size={14} aria-hidden />}{o.confirmed ? w.confirmed : w.unconfirmed}</span>}
         {o.saved_reset?.account_id && !o.ended && <button className="btn primary" onClick={() => onReset({ accountId: o.saved_reset!.account_id, creditId: o.saved_reset!.credit_id, who: o.fit_accounts?.[0] ?? null, expiresAt: o.ends_at })} data-testid="offer-reset"><RotateCcw size={15} aria-hidden /> {rw.use}</button>}
         <button className="btn" onClick={() => offersApi.open(o.id).catch((e) => onError(errText(e)))}>
           <ExternalLink size={15} aria-hidden /> {o.confirmed ? w.openMaker : w.openNews} <bdi className="ltr hint">{o.host}</bdi>
