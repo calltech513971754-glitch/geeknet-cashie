@@ -21,8 +21,8 @@ export async function onAccountsChanged(cb: () => void): Promise<() => void> {
   return listen("accounts-changed", cb);
 }
 
-/** The command that opens Claude Code with an account that has a folder of its own (PowerShell; `'` is doubled there). */
-export const openWith = (folder: string) => `$env:CLAUDE_CONFIG_DIR='${folder.replace(/'/g, "''")}'; claude`;
+/** The command that opens Claude Code with an account that has a folder of its own (PowerShell takes the curly quotes as `'` too; each is doubled). */
+export const openWith = (folder: string) => `$env:CLAUDE_CONFIG_DIR='${folder.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'; claude`;
 
 const he = {
   title: "חשבון התנתק", titleMany: (n: number) => `${n} חשבונות התנתקו`,
@@ -32,7 +32,7 @@ const he = {
   both: "אפשר לחבר את שניהם יחד: לחשבון הזה תיפתח תיקייה נפרדת, והחשבון השני נשאר מחובר.",
   swap: "חיבור מחדש יחליף את החשבון שמחובר עכשיו.",
   antigravity: "את החשבון הזה מחברים בתוך תוכנת Antigravity עצמה, ואז הנתונים כאן יתעדכנו לבד.",
-  since: "התנתק", again: "חיבור מחדש", later: "לא עכשיו", stop: "לא לעקוב אחרי החשבון הזה",
+  since: "התנתק", again: "חיבור מחדש", later: "לא עכשיו", noWait: "המשך בלי לחכות", stop: "לא לעקוב אחרי החשבון הזה",
   waiting: "נפתח חלון התחברות. אפשר לסיים בו או בדפדפן, והחלון הזה יתעדכן לבד.",
   ok: "החשבון מחובר.", not_signed_in: "ההתחברות לא הושלמה. אפשר לנסות שוב.", still: "ההתחברות נפתחה. כשהיא תסתיים, החשבון יתעדכן כאן לבד.",
   other_account: (e: string) => `ההתחברות הושלמה עם חשבון אחר: ${e}.`, already: (e: string) => `${e} כבר מחובר במחשב הזה, ולכן לא נוסף שוב. כדי להוסיף חשבון אחר, עוברים אליו קודם בדפדפן באתר Claude ולוחצים שוב.`, unknownAccount: "חשבון בלי כתובת ידועה", close: "סגירה",
@@ -50,7 +50,7 @@ const en: AccountWords = {
   both: "Both can be connected together: this account gets a folder of its own, and the other one stays connected.",
   swap: "Connecting again replaces the account that is signed in now.",
   antigravity: "This account is connected inside Antigravity itself. The data here then updates by itself.",
-  since: "Disconnected", again: "Connect again", later: "Not now", stop: "Stop following this account",
+  since: "Disconnected", again: "Connect again", later: "Not now", noWait: "Continue without waiting", stop: "Stop following this account",
   waiting: "A sign-in window was opened. Finish there or in the browser, and this window updates by itself.",
   ok: "The account is connected.", not_signed_in: "The sign-in was not completed. You can try again.", still: "The sign-in was opened. When it is finished, the account updates here by itself.",
   other_account: (e) => `The sign-in was completed with another account: ${e}.`, already: (e) => `${e} is already connected on this computer, so it was not added again. To add another account, first switch to it on Claude's site in the browser, then press again.`, unknownAccount: "Account with no known address", close: "Close",
@@ -67,7 +67,7 @@ const ar: AccountWords = {
   both: "يمكن وصل الحسابين معًا: يُفتح لهذا الحساب مجلد خاص به، ويبقى الحساب الآخر متصلًا.",
   swap: "إعادة الاتصال تستبدل الحساب المتصل الآن.",
   antigravity: "يتم وصل هذا الحساب داخل برنامج Antigravity نفسه، ثم تتحدّث البيانات هنا وحدها.",
-  since: "انقطع", again: "إعادة الاتصال", later: "ليس الآن", stop: "عدم متابعة هذا الحساب",
+  since: "انقطع", again: "إعادة الاتصال", later: "ليس الآن", noWait: "المتابعة دون انتظار", stop: "عدم متابعة هذا الحساب",
   waiting: "فُتحت نافذة تسجيل الدخول. يمكن الإنهاء فيها أو في المتصفح، وهذه النافذة تتحدّث وحدها.",
   ok: "الحساب متصل.", not_signed_in: "لم يكتمل تسجيل الدخول. يمكن المحاولة مرة أخرى.", still: "فُتح تسجيل الدخول. عند انتهائه يتحدّث الحساب هنا وحده.",
   other_account: (e) => `اكتمل تسجيل الدخول بحساب آخر: ${e}.`, already: (e) => `${e} متصل بالفعل على هذا الحاسوب، لذلك لم يُضف مرة أخرى. لإضافة حساب آخر، انتقل إليه أولًا في المتصفح على موقع Claude ثم اضغط مرة أخرى.`, unknownAccount: "حساب بلا عنوان معروف", close: "إغلاق",

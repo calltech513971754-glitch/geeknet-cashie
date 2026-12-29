@@ -433,7 +433,7 @@ pub fn record_antigravity(store: &mut Store, r: &antigravity_cli::AgReport, mach
         changed |= store.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
         store.note_sign_in(antigravity_sign_in(e, None))?;
         let who = geeknet_core::accountwatch::Answer::SignedIn { account_id: None, email: Some(e.clone()) };
-        store.watch_accounts(antigravity_cli::PROVIDER, &[("agy".into(), who)])?;
+        store.watch_accounts(antigravity_cli::PROVIDER, &[("agy".into(), who)], false)?;
         store.set_session_email(&r.status.session_id, e)?;
     }
     changed |= store.record_status(&r.status, antigravity_cli::PROVIDER, antigravity_cli::SOURCE)?;

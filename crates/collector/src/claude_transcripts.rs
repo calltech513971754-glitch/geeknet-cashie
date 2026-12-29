@@ -324,14 +324,14 @@ mod tests {
     fn reads_titles_and_cwd_only_and_custom_title_wins() {
         let dir = std::env::temp_dir().join(format!("geeknet-tr-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("C--proj")).unwrap();
-        let p = dir.join("C--proj").join("4fc27a22-6413-43fa-bb99-b2d66db21b48.jsonl");
+        let p = dir.join("C--proj").join("eeeeeeee-5555-4555-8555-eeeeeeeeeeee.jsonl");
         // an absolute path on every OS (on Windows "/tmp/x" is not absolute)
         let cwd = dir.join("MyProject");
-        let user = serde_json::json!({"type":"user","cwd": cwd.to_string_lossy(),"sessionId":"4fc27a22-6413-43fa-bb99-b2d66db21b48","message":{"role":"user","content":"SECRET PROMPT sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}).to_string();
+        let user = serde_json::json!({"type":"user","cwd": cwd.to_string_lossy(),"sessionId":"eeeeeeee-5555-4555-8555-eeeeeeeeeeee","message":{"role":"user","content":"SECRET PROMPT sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}).to_string();
         let lines = [
             r#"{"type":"queue-operation","operation":"enqueue"}"#.to_string(),
             user,
-            r#"{"type":"ai-title","aiTitle":"Fix the export button","sessionId":"4fc27a22-6413-43fa-bb99-b2d66db21b48"}"#.to_string(),
+            r#"{"type":"ai-title","aiTitle":"Fix the export button","sessionId":"eeeeeeee-5555-4555-8555-eeeeeeeeeeee"}"#.to_string(),
         ];
         std::fs::write(&p, lines.join("\n") + "\n").unwrap();
         let mut st = FileState::default();
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(st.cwd.as_deref(), Some(cwd.to_string_lossy().as_ref()));
         match pending(&p, &mut st) {
             Some(WriterMsg::TranscriptMeta { session_id, title, project }) => {
-                assert_eq!(session_id, "4fc27a22-6413-43fa-bb99-b2d66db21b48");
+                assert_eq!(session_id, "eeeeeeee-5555-4555-8555-eeeeeeeeeeee");
                 assert_eq!(title.as_deref(), Some("Fix the export button"));
                 assert_eq!(project.as_deref(), Some("MyProject"));
             }
@@ -362,8 +362,8 @@ mod tests {
     #[test]
     fn a_vscode_session_without_hooks_still_gets_a_row() {
         let dir = std::env::temp_dir().join(format!("geeknet-tr-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join("D--Ori-Workspace")).unwrap();
-        let p = dir.join("D--Ori-Workspace").join("7676fdbc-f936-4deb-b28b-493aee39ea74.jsonl");
+        std::fs::create_dir_all(dir.join("D--Workspace")).unwrap();
+        let p = dir.join("D--Workspace").join("dddddddd-4444-4444-8444-dddddddddddd.jsonl");
         // only an empty shell: no row
         std::fs::write(&p, "{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"2026-12-20T11:40:00.000Z\"}\n").unwrap();
         let mut st = FileState::default();
@@ -371,13 +371,13 @@ mod tests {
         assert!(pending_session(&p, &mut st).is_none());
         let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
         use std::io::Write;
-        let line = r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\\Ori-Workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#;
+        let line = r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\\Workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#;
         writeln!(f, "{line}").unwrap();
         drop(f);
         read_new(&p, &mut st).unwrap();
         match pending_session(&p, &mut st) {
             Some(WriterMsg::ClaudeSession { session_id, channel, started_at, last_at }) => {
-                assert_eq!(session_id, "7676fdbc-f936-4deb-b28b-493aee39ea74");
+                assert_eq!(session_id, "dddddddd-4444-4444-8444-dddddddddddd");
                 assert_eq!(channel, "vscode");
                 assert!(started_at.starts_with("2026-12-20T11:40:00"), "{started_at}");
                 assert!(!last_at.is_empty());
@@ -393,17 +393,17 @@ mod tests {
     #[test]
     fn tokens_from_assistant_lines_only_usage_and_one_request_per_id() {
         let dir = std::env::temp_dir().join(format!("geeknet-tr-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(dir.join("D--Ori-Workspace")).unwrap();
-        let p = dir.join("D--Ori-Workspace").join("7676fdbc-f936-4deb-b28b-493aee39ea74.jsonl");
+        std::fs::create_dir_all(dir.join("D--Workspace")).unwrap();
+        let p = dir.join("D--Workspace").join("dddddddd-4444-4444-8444-dddddddddddd.jsonl");
         let a = |uuid: &str, out: u64| {
-            serde_json::json!({"type":"assistant","entrypoint":"claude-vscode","cwd":"D:\\Ori-Workspace","uuid":uuid,"timestamp":"2026-12-20T11:41:05.000Z",
+            serde_json::json!({"type":"assistant","entrypoint":"claude-vscode","cwd":"D:\\Workspace","uuid":uuid,"timestamp":"2026-12-20T11:41:05.000Z",
                 "requestId":"req_011CabcDEF","message":{"id":"msg_01X","model":"claude-sonnet-5-5","role":"assistant",
                 "content":[{"type":"text","text":"SECRET ANSWER"}],
                 "usage":{"input_tokens":3,"cache_creation_input_tokens":1000,"cache_read_input_tokens":20000,"output_tokens":out}}})
             .to_string()
         };
         let lines = [
-            r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\Ori-Workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#.to_string(),
+            r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\Workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#.to_string(),
             a("u-1", 5),
             a("u-2", 420),
             r#"{"type":"assistant","requestId":"req_x","message":{"model":"<synthetic>","usage":"none"}}"#.to_string(),
@@ -417,7 +417,7 @@ mod tests {
         assert_eq!(o.provider_request_id.as_deref(), Some("req_011CabcDEF"));
         assert_eq!(o.source_event_id, "req_011CabcDEF:u-2");
         assert_eq!(o.channel.as_deref(), Some("vscode"));
-        assert_eq!(o.session_id.as_deref(), Some("7676fdbc-f936-4deb-b28b-493aee39ea74"));
+        assert_eq!(o.session_id.as_deref(), Some("dddddddd-4444-4444-8444-dddddddddddd"));
         assert_eq!(o.model_reported.as_deref(), Some("claude-sonnet-5-5"));
         assert_eq!(o.usage.input_total, Some(21003));
         assert_eq!(o.usage.cache_read, Some(20000));
@@ -446,7 +446,7 @@ mod tests {
         assert!(clean_title("<relay from=\"coordinator\" session=\"session_01S8936Y3uKbLXez1").is_none());
         assert_eq!(clean_title("<b>Printer</b> setup").as_deref(), Some("Printer setup"));
         assert!(session_id_of(Path::new("/x/../a b.jsonl")).is_none());
-        assert!(session_id_of(Path::new("/x/7676fdbc-f936-4deb-b28b-493aee39ea74.jsonl")).is_some());
+        assert!(session_id_of(Path::new("/x/dddddddd-4444-4444-8444-dddddddddddd.jsonl")).is_some());
     }
 }
 

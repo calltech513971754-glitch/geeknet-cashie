@@ -181,18 +181,22 @@ fn connect(app: &AppHandle, st: &AppState, provider: &str, place: Option<&str>, 
             let p = SignIn { exe: exe.clone(), args: claude_args(email), dir: dir.clone() };
             let ended = run(&p, &data_dir)?;
             let auth = claude_usage::auth_of(&exe, &data_dir, dir.as_deref());
-            let signed = auth.as_ref().is_some_and(|a| a.logged_in);
+            let mut signed = auth.as_ref().is_some_and(|a| a.logged_in);
             // the browser was still signed in to an account that is connected here already: a second folder adds nothing
             if let (Some(d), Some(e)) = (new.as_ref().filter(|_| signed), auth.as_ref().and_then(|a| a.email.as_deref())) {
-                let here = store.watched_accounts().map_err(err)?.into_iter().filter(|w| w.provider == "anthropic" && w.connected).filter_map(|w| w.email);
-                if here.chain(claude_dirs::config_dirs().iter().filter_map(|c| c.account().email)).any(|x| x.eq_ignore_ascii_case(e)) {
+                // the folder's own answer decides: a state file can name an account that was signed out since
+                let here = claude_dirs::config_dirs().into_iter().filter(|c| c.root != *d).any(|c| {
+                    let dir = (!c.is_default).then_some(c.root.as_path());
+                    claude_usage::auth_of(&exe, &data_dir, dir).is_some_and(|a| a.logged_in && a.email.is_some_and(|x| x.eq_ignore_ascii_case(e)))
+                });
+                if here {
                     let _ = claude_usage::run_capture_in(&exe, &["auth", "logout"], &data_dir, Duration::from_secs(30), Some(d));
                     let _ = std::fs::remove_dir_all(d);
                     return Ok(json!({"state": "already", "email": e}));
                 }
             }
             if let Some(d) = new {
-                if signed || !ended {
+                if signed || !ended || auth.is_none() {
                     let mut all = own_folders(&store, &data_dir);
                     all.push(d);
                     save_added(&store, &all)?;
@@ -207,7 +211,10 @@ fn connect(app: &AppHandle, st: &AppState, provider: &str, place: Option<&str>, 
                 while st.claude_usage_busy.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(180) {
                     std::thread::sleep(Duration::from_millis(300));
                 }
-                crate::claude_usage_run(st, app, false);
+                let v = crate::claude_usage_run(st, app, false);
+                // the check itself can still say that this folder has to sign in
+                let at = dir.map_or("claude".into(), |root| place_of(&ClaudeDir { root, is_default: false }));
+                signed = !v["accounts"].as_array().is_some_and(|l| l.iter().any(|a| a["place"] == at.as_str() && a["state"] == "login_needed"));
             }
             (ended, signed, auth.and_then(|a| a.email))
         }
@@ -227,6 +234,9 @@ fn connect(app: &AppHandle, st: &AppState, provider: &str, place: Option<&str>, 
         _ => return Err("לחשבון הזה אין התחברות מתוך האפליקציה".into()),
     };
     let (ended, signed, now) = done;
+    if signed {
+        store.follow_account(provider, now.as_deref().or(email).unwrap_or("")).map_err(err)?;
+    }
     let other = matches!((email, now.as_deref()), (Some(a), Some(b)) if !a.trim().eq_ignore_ascii_case(b));
     let state = if signed && other { "other_account" } else if signed { "ok" } else if ended { "not_signed_in" } else { "waiting" };
     store.audit("user", "connect_account", provider, state, None).map_err(err)?;

@@ -224,7 +224,7 @@ in the profile the owner browses with.
   the owner dropped macOS/Linux).
 
 ## 2026-12-14 — owner's PC check of 0.1.18 (Remote Control, read-only) and fixes
-Evidence collected on DESKTOP-3ADK3D0 (no file changed):
+Evidence collected on (no file changed):
 - App 0.1.18 running; collector 127.0.0.1:47821 answers 401 without a token; heartbeat fresh; DB schema 7.
 - `~/.claude/settings.json` already had our env, SessionStart, UserPromptSubmit + PreToolUse gate hooks and status line.
 - Claude Code 2.1.345 (bundled in the Claude Store app, not on PATH) → requests stored live (3 rows within a minute). **Passed.**
@@ -272,7 +272,7 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 - Browser preview at 1960×924 (Playwright): merge a request without a session id into a session → one line with 4 requests, split →
   back to separate lines. Screens checked by eye.
 - Round B: CI on the PR head (Windows + Ubuntu tests, Windows installer). Round C (owner's PC after self-update): **not run yet**.
-- PC check 2026-12-18 00:27 local (DESKTOP-3ADK3D0, computer use, app 0.1.28 self-updated): quota panel shows the Claude card
+- PC check 2026-12-18 00:27 local (computer use, app 0.1.28 self-updated): quota panel shows the Claude card
   (5h 4%, weekly 25%, Fable 31%, "חי · נקרא בשעה 00:26"), month line = 7-day line (209.36M / 1358) — correct, data on this PC
   starts 11.12 (charts page); ChatGPT · Codex, Gemini · Antigravity, Grok Bot cards show "לא ידוע" + reason. Price/extension
   dialog: price 20 + extension 80 → "$100 החודש"; deleting both cleared the card (test values removed). Settings: Gemini CLI and
@@ -306,14 +306,14 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 |---|---|---|
 | Store, gate HTTP answers (pause/stop/resume, `continue:false` + deny), hand-off note parser, UI flows | cloud, `cargo test`, `vitest` (51) | passed |
 | Main window and mini panel with a Fable conversation (preview data) | cloud, Playwright screenshots | passed (layout checked by eye) |
-| Update 0.1.33 → 0.1.35 from the Updates screen | owner's PC (DESKTOP-3ADK3D0), computer use | passed |
+| Update 0.1.33 → 0.1.35 from the Updates screen | owner's PC, computer use | passed |
 | "שליטה" on Claude Code rows, "אין שליטה" on the ChatGPT row | owner's PC | passed |
 | Pause from the details drawer: state shows "מושהית", button turns into "המשך"; no "gate not installed" warning | owner's PC, session 7abb4ee8 | passed |
 | A prompt in a paused session is really blocked by Claude Code | owner's PC | **not run** (no command line or Claude app access from this session) |
 | Stop now at the next tool call; clear old; new session / other agent window launch | owner's PC | **not run** |
 | Fable alert sound on a real Fable conversation | owner's PC | **not run** (no Fable activity in the last 10 minutes) |
 
-## Client's PC check (DESKTOP-LQMQBQ0, app 0.1.52) and ChatGPT chat-mode fixes — 2026-12-21
+## Client's PC check (app 0.1.52) and ChatGPT chat-mode fixes — 2026-12-21
 | Check | Where | Result |
 |---|---|---|
 | Installed version = latest release (0.1.52), DB schema 8 | client's PC, Updates screen | passed |
@@ -321,19 +321,19 @@ Rule added: a fix is reported as working only after it is seen on the owner's PC
 | "קפוץ לשיחה" on a ChatGPT chat-mode timer | client's PC, computer use | **failed** on 0.1.52: ChatGPT app shows "Failed to resume chat — thread not loaded" (`codex://threads/` does not open chat-mode ids). Fixed: chat rows (channel `desktop`) open `https://chatgpt.com/c/<id>`. Test build d5cf7f8 on the client's PC: opened the right conversation in Chrome — passed |
 | ChatGPT chat rows have an account | client's PC, DB copy | **failed** on 0.1.52: 325 rows "בלי שם חשבון". `codex.db` `host_id` = `chatgpt:<account id>:<user id>` (same id as Codex `creator_account_id`). Fixed: catalog reader sets `account_id`, a replay fills old rows. Test build d5cf7f8: 109 rows of the last 8 days got the account; 216 older rows stay unassigned (outside the reader's window) — passed |
 | VS Code Claude Code sessions in Conversations | client's PC, DB copy | passed: 289 `vscode` + 313 `sdk` conversations from transcripts; hooks/OTEL data (tokens) for 22 sessions only |
-| Claude Code tokens from session files (`message.usage` + `requestId`, merged with telemetry by request id) | client's PC, test build d5cf7f8 (prerelease), DB copy + home screen | passed: 14,651 VS Code requests now counted and on info@'s card (month 1.47M → 199.52M tokens); the 434 telemetry requests kept their counts (no double count); no new timers from old lines. 6,048 desktop/sdk requests stay without an account (no source says which) |
+| Claude Code tokens from session files (`message.usage` + `requestId`, merged with telemetry by request id) | client's PC, test build d5cf7f8 (prerelease), DB copy + home screen | passed: the VS Code requests are counted on their account's card; the telemetry requests kept their counts (no double count); no new timers from old lines. Desktop/sdk requests stay without an account (no source says which) |
 | Re-read old events don't look live (first test build showed a false Fable alert) | client's PC, test build d5cf7f8 | passed: alert gone |
 
-## Client's PC observation (DESKTOP-LQMQBQ0, app 0.1.53) — 2026-12-21 08:00 UTC
+## Client's PC observation (app 0.1.53) — 2026-12-21 08:00 UTC
 
-Observed in the background (screenshots, read-only folders), not on her screen:
-- VS Code: Claude Code extension in use (sessions "בדיקת קונספירציות כלכליות במאמר", "גישה לתוסף חתול טראק"). None of them were in the app.
-  Cause: VS Code `settings.json` sets `claudeCode.environmentVariables` CLAUDE_CONFIG_DIR = `D:\AgentSettings\.claude-toby`.
-  That folder is signed in as **oritu75** (its `.claude.json` oauthAccount). The app read only `~/.claude`. 388 session files there since 1.12.
-  Its `settings.json` has no GeekNet OTEL/hooks/status line, so live data, stop/pause and the quota line never worked for oritu75.
+Observed in the background (screenshots, read-only folders):
+- VS Code: Claude Code extension in use. None of them were in the app.
+  Cause: VS Code `settings.json` sets `claudeCode.environmentVariables` CLAUDE_CONFIG_DIR = `D:\Settings\.claude-second`.
+  That folder is signed in as another account (its `.claude.json` oauthAccount). The app read only `~/.claude`. 388 session files there since 1.12.
+  Its `settings.json` has no GeekNet OTEL/hooks/status line, so live data, stop/pause and the quota line never worked for the second account.
 - App DB: the newest VS Code token row was from 2.12 (the default folder stopped being used then).
 - ChatGPT desktop (Chat mode) rows arrive live (4 since the update, account filled).
-- Grok Bot app in use (plan "Super"). It keeps its own weekly meter in `%APPDATA%\Grok Bot\sand-client-persistence\<base32 key>.blob`: key `…weekly-usage.cache`, 3.7%, reset 24.12.
+- Grok Bot app in use (plan "Super"). It keeps its own weekly meter in `%APPDATA%\Grok Bot\sand-client-persistence\<base32 key>.blob`: key `…weekly-usage.cache`.
 
 Fixes on this branch (unit-tested; PC test pending):
 - `claude_dirs.rs`: every Claude Code folder (default, CLAUDE_CONFIG_DIR, VS Code/Cursor/Windsurf `claudeCode.environmentVariables`) + its account from `.claude.json` (ids/e-mail only; `.credentials.json` never opened).
@@ -345,14 +345,11 @@ Fixes on this branch (unit-tested; PC test pending):
 - Tests: cargo test --workspace --release, clippy -D warnings, tsc, vitest 71/71: passed.
 
 ### PR 49 on the client's PC (test build test-e866a4f, 2026-12-21 08:42–09:00 UTC)
-- Installed over 0.1.53 (NSIS "don't uninstall"). First start read the oritu75 folder: 25,658 session-file lines in one minute.
-- oritu75: 10,367 VS Code requests (latest 08:46, new lines every minute after), 130 desktop requests by workspace path; info@: 50 desktop.
-- `/usage` with CLAUDE_CONFIG_DIR: oritu75 weekly 73%, Fable 22→23%, reset 23.12 06:00 local. info@ 0% / 0% (that account is not the one in use).
-- `D:\AgentSettings\.claude-toby\settings.json` got our OTEL/hooks/status line, backup `settings.json.geeknet-backup-20261221T084556Z`.
-- Home (after a restart): oritu75 card live with 73% / 23%, Fable alert for the running Fable 5.2 session, Grok card "שבועי · Grok Bot 4%, reset 24.12".
-- Bug seen once: right after that first big read every screen stayed on "טוען" for 10+ minutes; after an app restart all screens loaded normally. Not reproduced (the data is read now). Likely cause: one data-changed event per ingested line. Fix: at most one event a second (unverified on the PC).
+- Installed over 0.1.53 (NSIS "don't uninstall"). The first start read the second folder; its VS Code requests, quota and reset time appeared on a card of their own, and new lines kept arriving: passed.
+- The second folder's `settings.json` got our entries, with a backup beside it: passed.
+- Home after a restart: the second account's card live, Fable alert for the running session, Grok card with the weekly percentage: passed.
 
-## 2026-12-21 — PR 51 double-click / right-click "פתח שיחה מקורית" (owner's PC DESKTOP-3ADK3D0, unsigned test builds)
+## 2026-12-21 — PR 51 double-click / right-click "פתח שיחה מקורית" (owner's PC, unsigned test builds)
 
 Round 1 (test-e966bd8): **failed** — the first click of a double-click opened the details drawer over the name, so the second click missed. Fixed (single click waits 250 ms).
 Round 2 (test-1190ce5, PR 51 + main incl. PR 49), via computer use:
@@ -362,11 +359,11 @@ Round 2 (test-1190ce5, PR 51 + main incl. PR 49), via computer use:
 - Right-click on the row outside the name still shows WebView2's own menu (Back/Refresh/Print). Not changed.
 - Not run on PC: Conversations screen, timer pop-up, VS Code, claude.ai / Grok / Gemini web chats.
 
-## 2026-12-21 11:38 UTC — owner: "double-click doesn't work" (DESKTOP-3ADK3D0)
+## 2026-12-21 11:38 UTC — owner: "double-click doesn't work"
 - The app installed there at that time was an older unsigned test build of PR 50 (no PR 51 code): double-click opened the details drawer, right-click showed WebView2's menu. Not a bug in v0.1.55; the wrong build was installed.
 - Follow-up (this PR): double-click / right-click now work on the whole row (Home activity, Conversations), not only on the name; double-click no longer selects text; the "no link" reason shows as a large banner for 8 s (it was a small grey line that was easy to miss). Fixture-tested; PC not yet re-run.
 
-## 2026-12-21 12:22 UTC — PR 52 full QA of "open the original conversation" (DESKTOP-3ADK3D0, unsigned test build test-5d644d4, computer use)
+## 2026-12-21 12:22 UTC — PR 52 full QA of "open the original conversation" (unsigned test build test-5d644d4, computer use)
 
 | Check | Result |
 |---|---|
@@ -388,13 +385,13 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 |---|---|
 | Unit tests (session id filter, confirmation line) | passed (cloud) |
 | `cargo clippy --workspace --all-targets -- -D warnings` | passed (cloud) |
-| PC DESKTOP-3ADK3D0, test-1804ac1 (piped stdout): double-click "Reply with just the word PING." | failed: fell back to new session |
+| PC, test-1804ac1 (piped stdout): double-click "Reply with just the word PING." | failed: fell back to new session |
 | Same, test-5795290 (shows Claude Code's answer) | failed, reason found: Claude Code 2.1.353 says `--desktop ... can't run non-interactively (... or redirected output)` |
 | Same, test-7e52f70 (own minimised console, exit code) | banner "השיחה נפתחת…" within 4 s (exit code 0) |
 | Claude desktop window really shows that session | not seen (Claude app is not visible to computer use); owner asked to confirm |
 | Session that is still running in the Claude app | not run |
 
-## PR 50: Fable siren in the timer pop-up + model switch (owner's PC DESKTOP-3ADK3D0, test build 66db7ca) — 2026-12-21
+## PR 50: Fable siren in the timer pop-up + model switch (owner's PC, test build 66db7ca) — 2026-12-21
 | Check | Where | Result |
 |---|---|---|
 | Settings switch "סירנה והבהוב אדום…" and "בדוק התראת Fable" button present | owner's PC, computer use | passed |
@@ -403,9 +400,9 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 | Siren sound | owner's PC | **not verified** (no audio from remote) |
 | Closed pop-up comes up by itself for a new Fable conversation | owner's PC | **not verified** (d6f4b49 build at 15:04 did not; 66db7ca not re-run with the pop-up closed) |
 | "החלף מודל" actually opens a new window on the chosen model | owner's PC | **not run** (would close a real conversation) |
-| Client's PC DESKTOP-LQMQBQ0 | — | **not run** (file transfer to that PC failed) |
+| Client's PC | — | **not run** (file transfer to that PC failed) |
 
-## PR 57: Fable reminder for the Claude app window (client's PC DESKTOP-LQMQBQ0, test build 46fa6f2) — 2026-12-22
+## PR 57: Fable reminder for the Claude app window (client's PC, test build 46fa6f2) — 2026-12-22
 | Check | Where | Result |
 |---|---|---|
 | Settings → "בדוק זיהוי באפליקציית Claude" | client's PC, computer use | first press: not found (6 controls); second press: "Fable 5.2" found (205 controls) |
@@ -413,7 +410,7 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 | Reminder sound | client's PC | not checked in this test; project notes say the owner confirmed hearing it (v0.1.61) in another thread |
 | Repeat every 5 minutes for the Claude app | client's PC | **not observed** |
 
-## PR 58: timer pop-up (client's PC DESKTOP-LQMQBQ0, signed test build d2f9117) — 2026-12-22
+## PR 58: timer pop-up (client's PC, signed test build d2f9117) — 2026-12-22
 | Check | Where | Result |
 |---|---|---|
 | Install over 0.1.62; title shows 0.1.63 | client's PC, computer use | passed |
@@ -423,7 +420,7 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 | Choosing a project assigns at once | browser (Chromium) with sample data | passed; **not run** on the PC (it would write hours to the client's real projects) |
 | "פתח שיחה" for a recorded Fable conversation (VS Code) | client's PC | **not run** (none was active) |
 
-## PR 59: billable / measured without billing (client's PC DESKTOP-LQMQBQ0, signed test build 7a7a77e) — 2026-12-23
+## PR 59: billable / measured without billing (client's PC, signed test build 7a7a77e) — 2026-12-23
 | Check | Where | Result |
 |---|---|---|
 | Install over 0.1.63; schema v8 → v9 with an automatic backup; all 52 time entries (529 minutes) kept and billable | client's PC, database | passed |

@@ -1201,7 +1201,7 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
                 let Some(d) = dir else { continue };
                 answers.push((accounts::place_of(d), claude_answer(auth.as_ref(), &d.account())));
             }
-            store.watch_accounts("anthropic", &answers).map_err(err)?;
+            store.watch_accounts("anthropic", &answers, true).map_err(err)?;
             let _ = app.emit("accounts-changed", ());
         }
         Ok(first)
@@ -1229,7 +1229,7 @@ async fn antigravity_local_run(app: &AppHandle) -> Value {
                     changed |= s.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
                     s.note_sign_in(geeknet_collector::antigravity_sign_in(e, None))?;
                     let who = geeknet_core::accountwatch::Answer::SignedIn { account_id: None, email: Some(e.clone()) };
-                    s.watch_accounts("google", &[("antigravity".into(), who)])?;
+                    s.watch_accounts("google", &[("antigravity".into(), who)], false)?;
                     s.set_session_email(&r.session_id, e)?;
                 }
                 changed |= s.record_status(&r, antigravity_cli::PROVIDER, antigravity_local::SOURCE)?;

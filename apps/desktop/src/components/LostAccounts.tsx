@@ -39,7 +39,7 @@ function LostRow({ a, busy, setBusy, onDone }: { a: LostAccount; busy: boolean; 
       {msg && <p role="status" className="lost-msg">{msg}</p>}
       <div className="offer-actions">
         {!inApp && <button className="btn primary" disabled={busy} onClick={connect} data-testid="connect-again"><Link2 size={15} aria-hidden /> {w.again}</button>}
-        <button className="btn" disabled={busy} onClick={() => answer(false)}>{w.later}</button>
+        <button className="btn" onClick={() => answer(false)}>{busy ? w.noWait : w.later}</button>
         <button className="btn offer-all" disabled={busy} onClick={() => answer(true)}>{w.stop}</button>
       </div>
     </section>

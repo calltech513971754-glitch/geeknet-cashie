@@ -139,7 +139,7 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(
             "CREATE TABLE local_thread_catalog(thread_id TEXT, display_title TEXT, source_kind TEXT, host_id TEXT, source_created_at REAL, source_updated_at REAL, cwd TEXT);
-             INSERT INTO local_thread_catalog VALUES('6b25174a-9be4-83ed-b964-a9b6895dc034','GeekNet chat test','chatgpt','chatgpt:7deda411-3fec-4d2b-8c63-a939cd244b53:user-abc',1797592907.143,1797592910.751,NULL);
+             INSERT INTO local_thread_catalog VALUES('abababab-7777-4777-8777-abababababab','GeekNet chat test','chatgpt','chatgpt:ffffffff-6666-4666-8666-ffffffffffff:user-abc',1797592907.143,1797592910.751,NULL);
              INSERT INTO local_thread_catalog VALUES('w-1','Work chat','codex','x',1797592000,1797592001,'C:\\x');",
         )
         .unwrap();
@@ -147,10 +147,10 @@ mod tests {
         let out = scan(&c, "PC", 0.0, &mut st).unwrap();
         assert_eq!(out.len(), 2);
         let WriterMsg::Observation(o) = &out[0] else { panic!() };
-        assert_eq!(o.source_event_id, "6b25174a-9be4-83ed-b964-a9b6895dc034:1797592910");
+        assert_eq!(o.source_event_id, "abababab-7777-4777-8777-abababababab:1797592910");
         assert_eq!(o.provider.as_deref(), Some("openai"));
         assert!(o.usage.input_total.is_none() && o.usage.output_total.is_none());
-        assert_eq!(o.account_id.as_deref(), Some("7deda411-3fec-4d2b-8c63-a939cd244b53"));
+        assert_eq!(o.account_id.as_deref(), Some("ffffffff-6666-4666-8666-ffffffffffff"));
         let WriterMsg::TranscriptMeta { title, .. } = &out[1] else { panic!() };
         assert_eq!(title.as_deref(), Some("GeekNet chat test"));
         // a retitle seconds later is the same exchange; nothing new

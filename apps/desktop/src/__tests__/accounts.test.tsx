@@ -35,6 +35,17 @@ test("nothing disconnected, no window; a failed sign-in says so and stays", asyn
   expect(screen.getByTestId("lost-popup").textContent).toContain("b@example.com");
 });
 
+test("a sign-in that waits in the browser does not hold the app", async () => {
+  vi.spyOn(accountsApi, "lost").mockResolvedValueOnce([lost()]).mockResolvedValue([]);
+  vi.spyOn(accountsApi, "connect").mockReturnValue(new Promise(() => {}));
+  const seen = vi.spyOn(accountsApi, "seen").mockResolvedValue(undefined);
+  render(<LostAccounts />);
+  fireEvent.click(await screen.findByTestId("connect-again"));
+  fireEvent.click(await screen.findByText("המשך בלי לחכות"));
+  await waitFor(() => expect(screen.queryByTestId("lost-popup")).toBeNull());
+  expect(seen).toHaveBeenCalledWith("k1", false);
+});
+
 test("later and stop following are two different answers", async () => {
   vi.spyOn(accountsApi, "lost").mockResolvedValue([lost()]);
   const seen = vi.spyOn(accountsApi, "seen").mockResolvedValue(undefined);
@@ -61,6 +72,7 @@ test("every Claude account is listed with its own state, and removing one asks f
 
 test("the copied command can't break out of its quotes", () => {
   expect(openWith("C:\\O'Neil\\x")).toBe("$env:CLAUDE_CONFIG_DIR='C:\\O''Neil\\x'; claude");
+  expect(openWith("a\u2019b")).toBe("$env:CLAUDE_CONFIG_DIR='a\u2019\u2019b'; claude");
 });
 
 test("two connected accounts share one page when narrower columns make it possible", () => {

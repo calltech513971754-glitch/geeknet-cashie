@@ -243,6 +243,11 @@ pub fn check(state: &AppState) -> Value {
             return Ok("files_only");
         };
         let mut r = read(&mut Session::open(&exe, &data_dir(state)?)?, now)?;
+        // signed in a moment ago and suddenly not: asked once more before it is called a disconnection
+        if r.is_none() && state.live_store()?.watched_accounts().map_err(err)?.iter().any(|w| w.provider == "openai" && w.connected) {
+            std::thread::sleep(Duration::from_secs(5));
+            r = read(&mut Session::open(&exe, &data_dir(state)?)?, now)?;
+        }
         if let Some(r) = r.as_mut() {
             fill_id(&state.live_store()?, r)?;
         }
@@ -251,7 +256,7 @@ pub fn check(state: &AppState) -> Value {
             Some(r) => Answer::SignedIn { account_id: r.who.account_id.clone(), email: r.who.email.clone() },
             None => Answer::SignedOut,
         };
-        state.live_store()?.watch_accounts("openai", &[("codex".into(), who)]).map_err(err)?;
+        state.live_store()?.watch_accounts("openai", &[("codex".into(), who)], true).map_err(err)?;
         Ok(if r.is_some() { "ok" } else { "login_needed" })
     })();
     let v = match res {
