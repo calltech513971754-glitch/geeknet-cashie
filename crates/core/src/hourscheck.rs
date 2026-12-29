@@ -44,7 +44,7 @@ pub struct HoursCheck {
 impl Store {
     /// The check for a report that is about to be issued now.
     pub fn check_new_report(&self, req: &ReportRequest) -> Result<HoursCheck> {
-        self.compare_hours(&self.snapshot_without_ai(req)?)
+        self.compare_hours(&self.snapshot_of_hours(req)?)
     }
 
     /// The check for a report that was already issued, against the hours approved today.
@@ -67,11 +67,13 @@ impl Store {
             .conn
             .query_row("SELECT id FROM reports WHERE number=?1 AND version=?2 AND kind='full'", params![snap.number, snap.version], |r| r.get(0))
             .optional()?;
-        let request = match internal {
-            Some(i) if i != id => self.report_snapshot(i)?.request,
-            _ => snap.request,
+        let last = match internal {
+            Some(i) if i != id => self.report_snapshot(i)?,
+            _ => snap,
         };
-        self.issue_report(&request, actor, Some(&snap.number))
+        let (request, number) = (last.request.clone(), last.number.clone());
+        // the pictures stay as they were: a logo that was cut can't be cut again here
+        self.issue_with_logos(&request, actor, Some(&number), Some(last).filter(|l| l.logos_plain))
     }
 
     pub(crate) fn compare_hours(&self, snap: &Snapshot) -> Result<HoursCheck> {

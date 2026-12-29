@@ -97,11 +97,13 @@ describe("hours check before a report goes out", () => {
     const wait: ((c: HoursCheck) => void)[] = [];
     vi.spyOn(biz, "checkReportHours").mockImplementation(() => new Promise((r) => { wait.push(r); }));
     const issue = vi.spyOn(biz, "issueReport").mockResolvedValue({ number: "GN-2026-0002", version: 1 });
+    const preview = vi.spyOn(biz, "previewReport"); // its own hours check comes with the document
     await open();
     fireEvent.click(screen.getByText("הפקת דוח"));
     fireEvent.click(screen.getByText("הפקת דוח"));
     fireEvent.click(screen.getByText("תצוגה מקדימה"));
-    await waitFor(() => expect(wait.length).toBe(3));
+    await screen.findByTitle("תצוגת דוח");
+    expect([wait.length, preview.mock.calls.length]).toEqual([2, 1]);
     wait.forEach((r) => r(check()));
     await waitFor(() => expect(issue).toHaveBeenCalledTimes(1));
     await screen.findByText(/הופק דוח GN-2026-0002/);

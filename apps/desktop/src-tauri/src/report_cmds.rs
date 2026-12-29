@@ -5,17 +5,38 @@
 use crate::biz_cmds::ACTOR;
 use crate::{err, AppState, CmdResult};
 use geeknet_core::logoplace::{LogoPair, ReportLogos};
-use geeknet_core::report::{CustomerOptions, ReportRequest};
-use geeknet_core::reporthtml::{customer_check, CustomerCheck};
-use geeknet_core::reportshare::{eml_draft, file_stem, recipients, report_file, whatsapp_number, whatsapp_url, FileState, ShareDraft};
+use geeknet_core::report::CustomerOptions;
+use geeknet_core::reportshare::{clean_up, eml_draft, file_stem, private_copy, recipients, report_file, whatsapp_number, whatsapp_url, FileState, ShareDraft};
+use geeknet_core::store::{Result as StoreResult, Store};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
+/// Every use of the reports folder also clears old mail drafts and old private copies.
 pub(crate) fn reports_dir(state: &AppState) -> CmdResult<PathBuf> {
     let dir = state.inner.lock().map_err(err)?.data_dir.join("reports");
     std::fs::create_dir_all(&dir).map_err(err)?;
+    clean_up(&dir, &copies_dir(&dir), std::time::SystemTime::now());
     Ok(dir)
+}
+
+/// The files that were opened or handed over from here, beside the reports folder.
+fn copies_dir(reports: &Path) -> PathBuf {
+    reports.with_file_name("report-copies")
+}
+
+/// Long work on a thread and a database connection of its own, so neither the window nor another command waits for it.
+pub(crate) async fn in_background<R: Send + 'static>(app: AppHandle, f: impl FnOnce(&Store) -> StoreResult<R> + Send + 'static) -> CmdResult<R> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = {
+            let state = app.state::<AppState>();
+            let g = state.inner.lock().map_err(err)?;
+            g.data_dir.join(if g.demo { "demo.sqlite" } else { "cashier.sqlite" })
+        };
+        f(&Store::open(&path).map_err(err)?).map_err(err)
+    })
+    .await
+    .map_err(err)?
 }
 
 #[tauri::command]
@@ -38,12 +59,6 @@ pub fn set_customer_options(state: State<AppState>, options: CustomerOptions) ->
     state.store(|s| s.set_customer_options(&options))
 }
 
-/// What to look at in the customer's version before it is issued.
-#[tauri::command]
-pub fn check_customer_report(state: State<AppState>, request: ReportRequest) -> CmdResult<CustomerCheck> {
-    state.store(|s| Ok(customer_check(&s.build_snapshot(&request)?)))
-}
-
 #[tauri::command]
 pub fn report_file_state(state: State<AppState>, id: i64) -> CmdResult<FileState> {
     let dir = reports_dir(&state)?;
@@ -57,7 +72,9 @@ pub fn open_report_pdf(state: State<AppState>, id: i64) -> CmdResult<FileState> 
     let row = state.store(|s| s.get_report(id))?;
     let path = report_file(&dir, &row).ok_or("קובץ ה־PDF לא נמצא. צריך לשמור אותו שוב.")?;
     let bytes = std::fs::read(&path).map_err(err)?;
-    open_file(&path).map_err(|e| format!("ה־PDF לא נפתח ({e}). אפשר לפתוח אותו מתיקיית הדוחות."))?;
+    // he sees exactly the bytes that he can approve next
+    let shown = private_copy(&copies_dir(&dir), &file_stem(&row), &bytes).map_err(err)?;
+    open_file(&shown).map_err(|e| format!("ה־PDF לא נפתח ({e}). אפשר לפתוח אותו מתיקיית הדוחות."))?;
     state.store(|s| {
         s.report_opened(id, &bytes)?;
         s.report_file_state(id, &dir)
@@ -89,7 +106,7 @@ pub struct Prepared {
 #[allow(clippy::too_many_arguments)]
 pub fn share_report(window: tauri::WebviewWindow, state: State<AppState>, id: i64, channel: String, to: String, subject: String, text: String, internal_ok: bool) -> CmdResult<Prepared> {
     let dir = reports_dir(&state)?;
-    let (row, path, bytes) = state.store(|s| s.approved_file(id, &dir))?;
+    let (row, bytes) = state.store(|s| s.approved_file(id, &dir))?;
     if !row.for_customer() && !internal_ok {
         return Err("זה הדוח הפנימי, עם עלויות. צריך לאשר את השיתוף שלו במפורש.".into());
     }
@@ -97,7 +114,7 @@ pub fn share_report(window: tauri::WebviewWindow, state: State<AppState>, id: i6
         "whatsapp" => {
             let phone = if to.trim().is_empty() { None } else { Some(whatsapp_number(&to).map_err(err)?) };
             let url = whatsapp_url(phone.as_deref(), &text).map_err(err)?;
-            let copied = copy_file(&window, &path);
+            let copied = private_copy(&copies_dir(&dir), &file_stem(&row), &bytes).map_err(err).and_then(|p| copy_file(&window, &p));
             let opened = crate::biz_cmds::shell_open(&url);
             Prepared { copied: copied.is_ok(), opened: opened.is_ok(), reason: copied.err().or(opened.err()) }
         }

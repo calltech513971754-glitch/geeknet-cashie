@@ -203,10 +203,8 @@ mod tests {
                 s.decide_billing(w.id, "overage_billed", over, 0, "none", "owner", None).unwrap();
             }
         }
-        let logos = LogoPair {
-            business: Some(LogoPlacement { width: 48.0, x: 28.0, rotation: -4.0, ..LogoPlacement::auto((560, 132)) }),
-            client: Some(LogoPlacement { crop: Crop { x: 0.1, y: 0.2, w: 0.8, h: 0.6 }, width: 24.0, x: 16.0, y: 13.0, rotation: 8.0, zoom: 1.2 }),
-        };
+        let logos = LogoPair { business: Some(LogoPlacement { width: 48.0, x: 28.0, rotation: -4.0, ..LogoPlacement::auto((560, 132)) }), client: None };
+        let client = LogoPlacement { crop: Crop { x: 0.1, y: 0.2, w: 0.8, h: 0.6 }, width: 24.0, x: 16.0, y: 13.0, rotation: 8.0, zoom: 1.2 };
         let mut snap = s
             .build_snapshot(&ReportRequest {
                 client_id: c,
@@ -222,6 +220,8 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
+        // the app gets a cut picture from its window; without a window the frame does the cutting, as in older reports
+        snap.logo_places.client = Some(client.fit((128, 128)));
         (snap.number, snap.version) = ("GN-2026-0000".into(), 1);
         snap
     }

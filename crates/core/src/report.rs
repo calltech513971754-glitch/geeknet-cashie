@@ -14,9 +14,11 @@
 
 use crate::biz::local_date;
 use crate::brand::Branding;
-use crate::logoplace::LogoPair;
+use crate::hourscheck::HoursCheck;
+use crate::logoplace::{LogoCuts, LogoInfo, LogoPair, LogoPlacement};
 use crate::projectsum::{ProjectCosts, ProjectScope};
 pub use crate::reporthtml::{esc, render_html, with_fonts};
+use crate::reporthtml::{customer_check, CustomerCheck};
 use crate::store::{now, Result, Store, StoreError};
 use crate::timeline::{DAYS_ERROR, MAX_DAYS};
 use rusqlite::{params, OptionalExtension};
@@ -75,6 +77,9 @@ pub struct ReportRequest {
     /// Places of the logos in this report only. None = as remembered.
     #[serde(default)]
     pub logos: Option<LogoPair>,
+    /// The logos with only the part that is seen, when one was cut. Used once and not kept with the request.
+    #[serde(default, skip_serializing)]
+    pub logo_cuts: LogoCuts,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -205,6 +210,24 @@ pub struct Snapshot {
     /// Where the logos stand in this report.
     #[serde(default)]
     pub logo_places: LogoPair,
+    /// The pictures hold only what is seen, so a corrected version can use them again.
+    #[serde(default)]
+    pub logos_plain: bool,
+}
+
+/// Which slow or strict parts a snapshot needs.
+struct Parts {
+    ai: bool,
+    logos: bool,
+}
+
+/// What the screen gets for a preview, all of it from one snapshot.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReportPreview {
+    pub html: String,
+    pub customer: CustomerCheck,
+    /// None = the check did not work, which the screen says.
+    pub hours: Option<HoursCheck>,
 }
 
 impl Snapshot {
@@ -379,15 +402,24 @@ impl Store {
 
     /// Build the data of a report (no side effects).
     pub fn build_snapshot(&self, req: &ReportRequest) -> Result<Snapshot> {
-        self.snapshot_parts(req, true)
+        self.snapshot_parts(req, Parts { ai: true, logos: true })
     }
 
-    /// The same without the AI work, for what only looks at hours and texts. Reading every request is the slow part.
-    pub(crate) fn snapshot_without_ai(&self, req: &ReportRequest) -> Result<Snapshot> {
-        self.snapshot_parts(req, false)
+    /// Only the tasks and the hours. Reading every request is the slow part of the others.
+    pub(crate) fn snapshot_of_hours(&self, req: &ReportRequest) -> Result<Snapshot> {
+        self.snapshot_parts(req, Parts { ai: false, logos: false })
     }
 
-    fn snapshot_parts(&self, req: &ReportRequest, with_ai: bool) -> Result<Snapshot> {
+    /// The document as it would be issued now, with what to look at before that. Only the exact ask gives the
+    /// customer's version, and that one has no AI work to count.
+    pub fn preview_report(&self, req: &ReportRequest, kind: &str) -> Result<ReportPreview> {
+        let kind = if kind == "summary" { "summary" } else { "full" };
+        let mut snap = self.snapshot_parts(req, Parts { ai: kind == "full", logos: true })?;
+        snap.number = "טיוטה".into();
+        Ok(ReportPreview { html: with_fonts(&render_html(&snap, kind)), customer: customer_check(&snap), hours: self.compare_hours(&snap).ok() })
+    }
+
+    fn snapshot_parts(&self, req: &ReportRequest, parts: Parts) -> Result<Snapshot> {
         let client = self.get_client(req.client_id)?.ok_or_else(|| StoreError::Invalid("no such client".into()))?;
         let start = chrono::NaiveDate::parse_from_str(&req.period_start, "%Y-%m-%d").map_err(|_| StoreError::Invalid(BAD_DATE.into()))?;
         let end = chrono::NaiveDate::parse_from_str(&req.period_end, "%Y-%m-%d").map_err(|_| StoreError::Invalid(BAD_DATE.into()))?;
@@ -452,7 +484,7 @@ impl Store {
         };
         // `project_costs` takes 1-100 projects. More than that: not counted, which the report says.
         let mut ai = match pids.len() {
-            1..=100 if with_ai => Some(self.report_ai(&ProjectScope { project_ids: pids.clone(), from: Some(req.period_start.clone()), to: Some(req.period_end.clone()) })?),
+            1..=100 if parts.ai => Some(self.report_ai(&ProjectScope { project_ids: pids.clone(), from: Some(req.period_start.clone()), to: Some(req.period_end.clone()) })?),
             0 => Some(Default::default()),
             _ => None,
         };
@@ -609,11 +641,14 @@ impl Store {
             None => None,
         };
         let logos = self.report_logos(req.client_id)?;
-        let place = |info: &Option<crate::logoplace::LogoInfo>, own: Option<crate::logoplace::LogoPlacement>| {
-            info.as_ref().map(|i| own.map_or(i.placement, |p| p.fit((i.width, i.height))))
-        };
         let own = req.logos.unwrap_or_default();
-        let logo_places = LogoPair { business: place(&logos.business, own.business), client: place(&logos.client, own.client) };
+        let ready = |info: Option<LogoInfo>, own: Option<LogoPlacement>, cut: &Option<String>| -> Result<Option<(String, LogoPlacement)>> {
+            let Some(i) = info.filter(|_| parts.logos) else { return Ok(None) };
+            let img = (i.width, i.height);
+            own.map_or(i.placement, |p| p.fit(img)).for_report(&i.data_url, img, cut.as_deref()).map(Some)
+        };
+        let (logo_data_url, business) = ready(logos.business, own.business, &req.logo_cuts.business)?.unzip();
+        let (client_logo, client_place) = ready(logos.client.filter(|_| req.include_client_logo), own.client, &req.logo_cuts.client)?.unzip();
         Ok(Snapshot {
             format: FORMAT,
             number: String::new(),
@@ -621,10 +656,10 @@ impl Store {
             generated_at: now(),
             request: req.clone(),
             branding: self.branding()?,
-            logo_data_url: logos.business.map(|l| l.data_url).unwrap_or_default(),
+            logo_data_url: logo_data_url.unwrap_or_default(),
             client_name: client.name,
             client_contact: client.contact,
-            client_logo: logos.client.filter(|_| req.include_client_logo).map(|l| l.data_url),
+            client_logo,
             project_names: projects.into_iter().map(|p| p.name).collect(),
             progress,
             items,
@@ -638,7 +673,8 @@ impl Store {
             tz: tz.name().into(),
             entry_ids: Some(entry_ids),
             ai: ai.map(|a| a.costs),
-            logo_places,
+            logo_places: LogoPair { business, client: client_place },
+            logos_plain: parts.logos,
         })
     }
 
@@ -675,13 +711,23 @@ impl Store {
 
     /// Issue a report: snapshot + both renderings stored. `correct_number` issues a new version.
     pub fn issue_report(&self, req: &ReportRequest, actor: &str, correct_number: Option<&str>) -> Result<(String, i64)> {
+        self.issue_with_logos(req, actor, correct_number, None)
+    }
+
+    /// `logos`: a report whose pictures and places are used again as they are.
+    pub(crate) fn issue_with_logos(&self, req: &ReportRequest, actor: &str, correct_number: Option<&str>, logos: Option<Snapshot>) -> Result<(String, i64)> {
         if !self.actor_has_role(actor, crate::biz::ROLE_REPORT)? {
             return Err(StoreError::Invalid(format!("'{actor}' is not allowed to issue reports")));
         }
-        let mut snap = self.build_snapshot(req)?;
+        let mut snap = self.snapshot_parts(req, Parts { ai: true, logos: logos.is_none() })?;
+        if let Some(old) = logos {
+            (snap.logo_data_url, snap.client_logo, snap.logo_places, snap.logos_plain) = (old.logo_data_url, old.client_logo, old.logo_places, true);
+        }
+        // the number is taken and used in one step, also when another window issues a report at this moment
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
         let (number, version) = match correct_number {
             Some(n) => {
-                let v: Option<i64> = self.conn.query_row("SELECT MAX(version) FROM reports WHERE number=?1", [n], |r| r.get(0))?;
+                let v: Option<i64> = tx.query_row("SELECT MAX(version) FROM reports WHERE number=?1", [n], |r| r.get(0))?;
                 let v = v.ok_or_else(|| StoreError::Invalid("no such report".into()))?;
                 (n.to_string(), v + 1)
             }
@@ -691,7 +737,6 @@ impl Store {
         snap.version = version;
         let full = serde_json::to_string(&snap)?;
         let customer = serde_json::to_string(&snap.for_customer())?;
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
         for (kind, json, note) in [("summary", &customer, None), ("full", &full, req.note.as_ref())] {
             tx.execute(
                 "INSERT INTO reports(number,version,kind,client_id,project_id,period_start,period_end,created_at,created_by,snapshot,html,note) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",

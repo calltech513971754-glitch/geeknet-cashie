@@ -89,8 +89,8 @@ Other:
 | Daily charts (tokens, USD, ILS, human hours, AI time) | fixture-tested | Asia/Jerusalem days, missing ≠ 0 |
 | Client report totals: time without a task, one decision over all months, bank by work date, rate per bank | fixture-tested (2026-12-25), **PC unverified** | `crates/core/tests/client_reports.rs`. "שייך למשימה" uses a new host command, `set_time_entry_item`, that was not compiled on Linux |
 | Client reports: internal and customer's version, PDF | html tested; the new pages were **not seen printed yet** | `report.rs`, `reporthtml.rs`, `crates/core/tests/report_versions.rs`. The Windows CI prints both with Edge and keeps them as the artifact `sample-reports`. `docs/samples` shows the older layout |
-| Logos of a report: place, size, crop, turn, zoom | unit + UI tested; not seen in a real window | `logoplace.rs`, `LogoEditor.tsx`, one list of cases for both |
-| Approve a printed file and share it (WhatsApp by clipboard, mail draft) | rules and draft tested; clipboard, WhatsApp and mail programs on Windows **unverified** | `reportshare.rs`, `report_cmds.rs`, `ReportShare.tsx`. The app itself sends nothing. Whether the new Outlook opens the draft for editing is not known |
+| Logos of a report: place, size, crop, turn, zoom | unit + UI tested; not seen in a real window | `logoplace.rs`, `LogoEditor.tsx`, one list of cases for both. A report holds only the part that is seen (`logoCut.ts`); the cutting itself is tested with a stand-in canvas |
+| Approve a printed file and share it (WhatsApp by clipboard, mail draft) | rules and draft tested; clipboard, WhatsApp and mail programs on Windows **unverified** | `reportshare.rs`, `report_cmds.rs`, `ReportShare.tsx`. The app itself sends nothing. Whether the new Outlook opens the draft for editing is not known. What is opened and handed over is a private copy of the checked bytes, removed after a day |
 | Loop guard 60 s in the background | fixture-tested | atomic race test |
 | Appearance (font, size, density, themes) | tested in browser preview | screenshots |
 | Connection check per provider | tested in browser preview | real checks run in the app |

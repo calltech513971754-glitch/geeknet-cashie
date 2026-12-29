@@ -2,6 +2,7 @@
 //! projects, work items, time and hour bank, exchange rates, daily series, branding, reports and
 //! the background loop guard. Sensitive actions are recorded in the audit log by the store.
 
+use super::report_cmds::in_background;
 use super::{err, AppState, CmdResult};
 use geeknet_core::biz::{Client, Contract, WorkItem};
 use geeknet_core::brand::Branding;
@@ -162,8 +163,8 @@ pub fn assign_conversation(state: State<AppState>, id: String, project_id: Optio
 // ------------------------------------------------------------------ project summary
 
 #[tauri::command]
-pub fn project_costs(state: State<AppState>, scope: ProjectScope) -> CmdResult<ProjectCosts> {
-    state.store(|s| s.project_costs(&scope))
+pub async fn project_costs(app: AppHandle, scope: ProjectScope) -> CmdResult<ProjectCosts> {
+    in_background(app, move |s| s.project_costs(&scope)).await
 }
 
 #[tauri::command]
@@ -794,42 +795,40 @@ pub fn set_brand_logo(state: State<AppState>, data_url: Option<String>) -> CmdRe
     state.store(|s| s.set_brand_logo(data_url.as_deref(), ACTOR))
 }
 
+/// The document and what to look at before it is issued, from one reading.
 #[tauri::command]
-pub fn preview_report(state: State<AppState>, request: ReportRequest, kind: String) -> CmdResult<String> {
-    state.store(|s| {
-        let mut snap = s.build_snapshot(&request)?;
-        snap.number = "טיוטה".into();
-        // the internal report is the default: only an exact ask gives the customer's version
-        Ok(geeknet_core::report::with_fonts(&geeknet_core::report::render_html(&snap, if kind == "summary" { "summary" } else { "full" })))
-    })
+pub async fn preview_report(app: AppHandle, request: ReportRequest, kind: String) -> CmdResult<geeknet_core::report::ReportPreview> {
+    in_background(app, move |s| s.preview_report(&request, &kind)).await
 }
 
 #[tauri::command]
-pub fn issue_report(state: State<AppState>, request: ReportRequest, correct_number: Option<String>) -> CmdResult<Value> {
-    state.store(|s| {
+pub async fn issue_report(app: AppHandle, request: ReportRequest, correct_number: Option<String>) -> CmdResult<Value> {
+    in_background(app, move |s| {
         let (n, v) = s.issue_report(&request, ACTOR, correct_number.as_deref())?;
         Ok(json!({ "number": n, "version": v }))
     })
+    .await
 }
 
 /// Before a report goes out: the hours in it against the hours approved today. With `id`: a report
 /// that was issued; with `request`: one that would be issued now.
 #[tauri::command]
-pub fn check_report_hours(state: State<AppState>, id: Option<i64>, request: Option<ReportRequest>) -> CmdResult<geeknet_core::hourscheck::HoursCheck> {
+pub async fn check_report_hours(app: AppHandle, id: Option<i64>, request: Option<ReportRequest>) -> CmdResult<geeknet_core::hourscheck::HoursCheck> {
     match (id, request) {
-        (Some(id), _) => state.store(|s| s.check_issued_report(id)),
-        (None, Some(r)) => state.store(|s| s.check_new_report(&r)),
+        (Some(id), _) => in_background(app, move |s| s.check_issued_report(id)).await,
+        (None, Some(r)) => in_background(app, move |s| s.check_new_report(&r)).await,
         (None, None) => Err("לא נבחר דוח לבדיקה".into()),
     }
 }
 
 /// The same report with today's hours, as a new version of its number.
 #[tauri::command]
-pub fn reissue_report(state: State<AppState>, id: i64) -> CmdResult<Value> {
-    state.store(|s| {
+pub async fn reissue_report(app: AppHandle, id: i64) -> CmdResult<Value> {
+    in_background(app, move |s| {
         let (n, v) = s.reissue_report(id, ACTOR)?;
         Ok(json!({ "number": n, "version": v }))
     })
+    .await
 }
 
 #[tauri::command]

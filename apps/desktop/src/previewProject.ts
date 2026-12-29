@@ -10,15 +10,22 @@ const local = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZ
 export function previewProject(cmd: string, args: Record<string, unknown>, { conversations, overview, items }: ProjectDemo): { hit: boolean; value?: unknown } {
   const ok = (value?: unknown) => ({ hit: true, value: value ?? null });
   const byFolder = (c: Conversation) => (c.project_id == null ? overview.projects.find((p) => p.mappings.some(([k, v]) => k === "folder" && v === c.folder)) ?? null : null);
-  const shown = (c: Conversation): Conversation => { const p = byFolder(c); return { ...c, folder_project_id: p?.id ?? null, folder_project_name: p?.name ?? null, folder_client_name: p?.client_name ?? null }; };
   const own = (c: Conversation) => c.project_id ?? byFolder(c)?.id ?? 0;
   const ruleOf = (id: number) => (rules[id] ??= { include: [], exclude: [] });
+  const addedTo = (c: Conversation) => overview.projects.filter((p) => ruleOf(p.id).include.includes(c.id));
+  const takenOut = (c: Conversation) => ruleOf(own(c)).exclude.includes(c.id);
+  const shown = (c: Conversation): Conversation => {
+    const p = byFolder(c);
+    return { ...c, folder_project_id: p?.id ?? null, folder_project_name: p?.name ?? null, folder_client_name: p?.client_name ?? null, added_to: addedTo(c).map((x) => [x.id, `${x.client_name} · ${x.name}`]), taken_out: takenOut(c) };
+  };
+  /** The projects whose summary counts it; [0] = none. */
+  const counted = (c: Conversation) => { const l = [...(own(c) && !takenOut(c) ? [own(c)] : []), ...addedTo(c).map((p) => p.id)]; return l.length ? l : [0]; };
   switch (cmd) {
     case "list_conversations": {
       const q = (args.query ?? {}) as ConvQuery;
       const any = <T,>(l: T[] | undefined, x: T) => !l?.length || l.includes(x);
       const f = conversations.map(shown).filter((c) => (!q.q || [c.title, c.folder, c.project_name, c.account_label].some((x) => x?.includes(q.q!))) && (!q.provider || c.provider === q.provider)
-        && any(q.project_ids, own(c)) && any(q.tools, keyOf(c)) && any(q.accounts, c.account_label ?? "") && (!q.from || local(c.updated_at) >= q.from) && (!q.to || local(c.created_at) <= q.to));
+        && (!q.project_ids?.length || counted(c).some((p) => q.project_ids!.includes(p))) && any(q.tools, keyOf(c)) && any(q.accounts, c.account_label ?? "") && (!q.from || local(c.updated_at) >= q.from) && (!q.to || local(c.created_at) <= q.to));
       return ok({ items: f.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? 50)), total: f.length });
     }
     case "conversation_filters": {
@@ -30,6 +37,7 @@ export function previewProject(cmd: string, args: Record<string, unknown>, { con
     }
     case "assign_conversations": {
       const ids = args.ids as string[], p = overview.projects.find((x) => x.id === args.projectId) ?? null;
+      for (const c of conversations.filter((x) => ids.includes(x.id))) for (const r of Object.values(rules)) { r.include = r.include.filter((x) => x !== c.id); if (p) r.exclude = r.exclude.filter((x) => x !== c.id); }
       for (const c of conversations.filter((x) => ids.includes(x.id))) Object.assign(c, { project_id: p?.id ?? null, project_name: p?.name ?? null, client_name: p?.client_name ?? null });
       return ok(ids.length);
     }

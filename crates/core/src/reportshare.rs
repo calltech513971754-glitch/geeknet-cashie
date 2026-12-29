@@ -42,6 +42,43 @@ pub fn report_file(dir: &Path, r: &ReportRow) -> Option<PathBuf> {
     (inside && p.symlink_metadata().ok()?.is_file()).then_some(p)
 }
 
+/// A copy of the bytes that were checked, in a new folder of its own. What is opened or handed over is this copy, so a
+/// file that is replaced in the reports folder a moment later is never the one that goes out.
+pub fn private_copy(dir: &Path, stem: &str, bytes: &[u8]) -> Result<PathBuf> {
+    let io = |e: std::io::Error| StoreError::Invalid(format!("הקובץ לא הוכן: {e}"));
+    let own = dir.join(uuid::Uuid::new_v4().simple().to_string());
+    std::fs::create_dir_all(dir).and_then(|()| std::fs::create_dir(&own)).map_err(io)?;
+    let path = own.join(format!("{stem}.pdf"));
+    std::fs::write(&path, bytes).map_err(io)?;
+    if sha256(&std::fs::read(&path).map_err(io)?) != sha256(bytes) {
+        return no("הקובץ לא הוכן כמו שצריך. מנסים שוב.");
+    }
+    Ok(path)
+}
+
+/// How long a mail draft or a private copy stays: the person may still be about to send it.
+pub const KEEP: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+/// Removes mail drafts from the reports folder and private copies, once they are older than [`KEEP`]. Nothing else is
+/// touched: a draft is a plain `GN-...eml` file, and a private copy is a folder with a name that `private_copy` gave.
+pub fn clean_up(reports: &Path, copies: &Path, now: std::time::SystemTime) {
+    let old = |e: &std::fs::DirEntry| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > KEEP));
+    let list = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| old(e)).collect::<Vec<_>>();
+    for e in list(reports) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with("GN-") && name.ends_with(".eml") && e.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    for e in list(copies) {
+        let name = e.file_name().to_string_lossy().into_owned();
+        // a copy that is still open in a program stays until the next time
+        if name.len() == 32 && name.bytes().all(|b| b.is_ascii_hexdigit()) && e.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Seen {
     /// The file he opened from the app.
@@ -105,15 +142,16 @@ impl Store {
         self.report_file_state(id, dir)
     }
 
-    /// The approved file and its bytes, read once more now. Anything else is refused.
-    pub fn approved_file(&self, id: i64, dir: &Path) -> Result<(ReportRow, PathBuf, Vec<u8>)> {
+    /// The bytes of the approved file, read once more now. Anything else is refused. There is no path in the answer on
+    /// purpose: only these bytes were approved (see [`private_copy`]).
+    pub fn approved_file(&self, id: i64, dir: &Path) -> Result<(ReportRow, Vec<u8>)> {
         let row = self.get_report(id)?;
         let Some(path) = report_file(dir, &row) else { return no("קובץ ה־PDF לא נמצא. צריך לשמור אותו שוב.") };
         let bytes = std::fs::read(&path).map_err(|e| StoreError::Invalid(e.to_string()))?;
         if self.seen(id)?.approved != Some(sha256(&bytes)) {
             return no("הקובץ עוד לא אושר, או שהשתנה אחרי האישור. פותחים אותו ומאשרים שוב.");
         }
-        Ok((row, path, bytes))
+        Ok((row, bytes))
     }
 
     /// Which version went to which channel. No phone and no address.
@@ -219,8 +257,10 @@ fn email_ok(s: &str) -> bool {
 /// One address or several, with a comma between them. Nothing else gets into the head of the draft.
 pub fn recipients(s: &str) -> Result<Vec<String>> {
     let v: Vec<String> = s.split([',', ';']).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect();
-    match v.iter().find(|x| !email_ok(x)) {
-        Some(x) => no(&format!("כתובת המייל לא תקינה: {}", x.chars().filter(|c| !c.is_control()).take(80).collect::<String>())),
+    // the address itself stays out: an error can end up in a fault report
+    match v.iter().position(|x| !email_ok(x)) {
+        Some(_) if v.len() == 1 => no("כתובת המייל לא תקינה. לדוגמה: name@example.com"),
+        Some(i) => no(&format!("כתובת מספר {} ברשימה לא תקינה.", i + 1)),
         None if v.len() > 10 => no("אפשר עד 10 כתובות."),
         None => Ok(v),
     }
@@ -341,6 +381,38 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_address_is_not_repeated_in_the_error() {
+        for (typed, says) in [("דנה.כהן@חברה", "example.com"), ("a@example.com, dana@@secret-site", "כתובת מספר 2")] {
+            let e = recipients(typed).unwrap_err().to_string();
+            assert!(e.contains(says) && !["דנה", "חברה", "dana", "secret"].iter().any(|x| e.contains(x)), "{e}");
+        }
+    }
+
+    #[test]
+    fn what_goes_out_is_a_copy_of_the_approved_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b) = (private_copy(dir.path(), "GN-1-v1", b"%PDF-1").unwrap(), private_copy(dir.path(), "GN-1-v1", b"%PDF-2").unwrap());
+        assert_eq!((std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap()), (b"%PDF-1".to_vec(), b"%PDF-2".to_vec()));
+        assert_eq!(a.file_name().unwrap(), "GN-1-v1.pdf");
+    }
+
+    #[test]
+    fn drafts_and_copies_go_after_a_day_and_nothing_else_does() {
+        let (reports, copies) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let file = |n: &str| { let p = reports.path().join(n); std::fs::write(&p, "x").unwrap(); p };
+        let (eml, pdf, other) = (file("GN-2026-0001-v1.eml"), file("GN-2026-0001-v1.pdf"), file("mine.eml"));
+        let copy = private_copy(copies.path(), "GN-1-v1", b"%PDF-1").unwrap();
+        std::fs::create_dir(copies.path().join("mine")).unwrap();
+        let after = |hours: u64| std::time::SystemTime::now() + std::time::Duration::from_secs(hours * 3600);
+        clean_up(reports.path(), copies.path(), after(23));
+        assert!(eml.exists() && copy.exists(), "he may still be sending it");
+        clean_up(reports.path(), copies.path(), after(25));
+        assert!(!eml.exists() && !copy.exists() && !copy.parent().unwrap().exists());
+        assert!(pdf.exists() && other.exists() && copies.path().join("mine").exists());
+        clean_up(&reports.path().join("none"), &copies.path().join("none"), after(25));
+    }
+
+    #[test]
     fn the_draft_is_unsent_right_to_left_and_nothing_can_add_a_header() {
         assert!(recipients("a@example.com\r\nBcc: b@example.com").is_err());
         let to = recipients("a@example.com; b@example.com").unwrap();
@@ -385,7 +457,7 @@ mod tests {
         s.report_opened(id, b"%PDF-1").unwrap();
         assert!(s.approved_file(id, dir.path()).is_err(), "not approved yet");
         assert!(s.approve_report_file(id, dir.path(), "owner").unwrap().approved);
-        assert_eq!(s.approved_file(id, dir.path()).unwrap().2, b"%PDF-1");
+        assert_eq!(s.approved_file(id, dir.path()).unwrap().1, b"%PDF-1");
         std::fs::write(&p, b"%PDF-2").unwrap();
         assert!(!s.report_file_state(id, dir.path()).unwrap().approved && s.approved_file(id, dir.path()).is_err(), "changed");
         std::fs::write(&p, b"%PDF-1").unwrap();
