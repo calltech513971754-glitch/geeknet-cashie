@@ -6,6 +6,7 @@ use super::{err, AppState, CmdResult};
 use geeknet_core::biz::{Client, Contract, WorkItem};
 use geeknet_core::brand::Branding;
 use geeknet_core::guard::GuardConfig;
+use geeknet_core::projectsum::{ProjectCosts, ProjectRules, ProjectScope, ProjectView};
 use geeknet_core::report::ReportRequest;
 use geeknet_core::subs::{ConversationQuery, Subscription};
 use geeknet_core::timeline::SeriesFilter;
@@ -97,10 +98,19 @@ pub async fn set_subscription_power(app: AppHandle, state: State<'_, AppState>, 
 #[tauri::command]
 pub fn list_conversations(state: State<AppState>, query: ConversationQuery) -> CmdResult<Value> {
     state.store(|s| {
-        s.sync_conversations()?;
         let (items, total) = s.list_conversations(&query)?;
         Ok(json!({ "items": items, "total": total }))
     })
+}
+
+#[tauri::command]
+pub fn conversation_filters(state: State<AppState>) -> CmdResult<geeknet_core::subs::ConversationFilters> {
+    state.store(|s| s.conversation_filters())
+}
+
+#[tauri::command]
+pub fn assign_conversations(state: State<AppState>, ids: Vec<String>, project_id: Option<i64>) -> CmdResult<usize> {
+    state.store(|s| s.assign_conversations(&ids, project_id, ACTOR))
 }
 
 /// How much chosen conversations add up to (API money and the subscription estimate apart).
@@ -147,6 +157,49 @@ pub fn set_project_alias(state: State<AppState>, folder: String, name: Option<St
 #[tauri::command]
 pub fn assign_conversation(state: State<AppState>, id: String, project_id: Option<i64>, work_item_id: Option<i64>) -> CmdResult<()> {
     state.store(|s| s.assign_conversation(&id, project_id, work_item_id, ACTOR))
+}
+
+// ------------------------------------------------------------------ project summary
+
+#[tauri::command]
+pub fn project_costs(state: State<AppState>, scope: ProjectScope) -> CmdResult<ProjectCosts> {
+    state.store(|s| s.project_costs(&scope))
+}
+
+#[tauri::command]
+pub fn project_rules(state: State<AppState>, project_id: i64) -> CmdResult<ProjectRules> {
+    state.store(|s| s.project_rules(project_id))
+}
+
+#[tauri::command]
+pub fn save_project_rules(state: State<AppState>, project_id: i64, rules: ProjectRules) -> CmdResult<ProjectRules> {
+    state.store(|s| s.save_project_rules(project_id, &rules, ACTOR))
+}
+
+/// Conversations into the sum of the chosen projects, or out of it.
+#[tauri::command]
+pub fn choose_project_conversations(state: State<AppState>, project_ids: Vec<i64>, ids: Vec<String>, on: bool) -> CmdResult<()> {
+    state.store(|s| s.choose_project_conversations(&project_ids, &ids, on, ACTOR))
+}
+
+#[tauri::command]
+pub fn project_view(state: State<AppState>) -> CmdResult<ProjectView> {
+    state.store(|s| s.project_view())
+}
+
+#[tauri::command]
+pub fn save_project_view(state: State<AppState>, view: ProjectView) -> CmdResult<()> {
+    state.store(|s| s.save_project_view(&view))
+}
+
+/// The summary as the screen shows it, in the Downloads folder. Returns the path.
+#[tauri::command]
+pub fn export_project_csv(app: AppHandle, headers: Vec<String>, rows: Vec<Vec<String>>) -> CmdResult<String> {
+    let csv = geeknet_core::export::table_csv(&headers, &rows)?;
+    let name = format!("GeekNet_Cashier_project_{}.csv", chrono::Local::now().format("%Y-%m-%d_%H%M%S"));
+    let path = app.path().download_dir().map_err(err)?.join(name);
+    std::fs::write(&path, csv).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// Open a conversation at its provider. Only https links on the provider's own sites are opened.
