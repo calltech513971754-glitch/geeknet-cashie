@@ -12,6 +12,7 @@ pub mod hourscheck;
 pub mod model;
 pub mod offers;
 pub mod plan;
+pub mod projectsum;
 pub mod price_seed;
 pub mod pricing;
 pub mod redact;
