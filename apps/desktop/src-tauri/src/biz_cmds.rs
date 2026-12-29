@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The desktop app has one local user; roles are still checked by the store (see Settings → roles).
-const ACTOR: &str = "owner";
+pub(crate) const ACTOR: &str = "owner";
 
 fn since_days(days: i64) -> String {
     (chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339()
@@ -746,7 +746,8 @@ pub fn preview_report(state: State<AppState>, request: ReportRequest, kind: Stri
     state.store(|s| {
         let mut snap = s.build_snapshot(&request)?;
         snap.number = "טיוטה".into();
-        Ok(geeknet_core::report::render_html(&snap, if kind == "full" { "full" } else { "summary" }))
+        // the internal report is the default: only an exact ask gives the customer's version
+        Ok(geeknet_core::report::with_fonts(&geeknet_core::report::render_html(&snap, if kind == "summary" { "summary" } else { "full" })))
     })
 }
 
@@ -792,13 +793,17 @@ pub fn report_html(state: State<AppState>, id: i64) -> CmdResult<String> {
 /// time-limited) into the app's reports folder. The report is never sent anywhere.
 #[tauri::command]
 pub async fn export_report_pdf(state: State<'_, AppState>, id: i64) -> CmdResult<String> {
-    let (html, number, version, kind) = state.store(|s| s.report_html(id))?;
-    let dir = state.inner.lock().map_err(err)?.data_dir.join("reports");
-    std::fs::create_dir_all(&dir).map_err(err)?;
-    let safe = number.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>();
-    let base = dir.join(format!("{safe}-v{version}-{kind}"));
-    let html_path = base.with_extension("html");
-    let pdf_path = base.with_extension("pdf");
+    let dir = super::report_cmds::reports_dir(&state)?;
+    let (html, row) = state.store(|s| Ok((s.report_html(id)?.0, s.get_report(id)?)))?;
+    let stem = geeknet_core::reportshare::file_stem(&row);
+    let html_path = dir.join(format!("{stem}.html"));
+    let pdf_path = dir.join(format!("{stem}.pdf"));
+    // an approval and a mail draft belong to the file that is replaced now
+    state.store(|s| s.report_exported(id))?;
+    let _ = std::fs::remove_file(dir.join(format!("{stem}.eml")));
+    if pdf_path.exists() {
+        std::fs::remove_file(&pdf_path).map_err(|_| "ה־PDF הקודם פתוח בתוכנה אחרת. סוגרים אותו ומנסים שוב.")?;
+    }
     std::fs::write(&html_path, html).map_err(err)?;
     let (h2, p2) = (html_path.clone(), pdf_path.clone());
     tokio::task::spawn_blocking(move || crate::pdf::print_to_pdf(&h2, &p2)).await.map_err(err)??;
@@ -809,8 +814,7 @@ pub async fn export_report_pdf(state: State<'_, AppState>, id: i64) -> CmdResult
 
 #[tauri::command]
 pub fn open_reports_folder(state: State<AppState>) -> CmdResult<()> {
-    let dir = state.inner.lock().map_err(err)?.data_dir.join("reports");
-    std::fs::create_dir_all(&dir).map_err(err)?;
+    let dir = super::report_cmds::reports_dir(&state)?;
     #[cfg(windows)]
     std::process::Command::new("explorer").arg(&dir).spawn().map_err(err)?;
     #[cfg(not(windows))]
