@@ -1085,4 +1085,26 @@ mod tests {
         let p = s.plan_usage(Utc::now()).unwrap();
         assert_eq!((p.len(), p[0].account_id.as_deref(), p[0].windows.len()), (3, Some("acc-new"), 0), "signed in, nothing counted yet: its own empty card");
     }
+
+    #[test]
+    fn a_claude_account_used_today_elsewhere_is_unknown_and_not_signed_out() {
+        use crate::signin::SignIn;
+        let mut s = Store::open_in_memory().unwrap();
+        for (acc, hours) in [("cli", 1), ("desktop-app", 2), ("long-ago", 50)] {
+            s.ingest(&crate::model::Observation {
+                source: "t".into(), source_event_id: acc.into(), provider: Some("anthropic".into()), session_id: Some(format!("s-{acc}")), account_id: Some(acc.into()),
+                event_time: Some((Utc::now() - Duration::hours(hours)).to_rfc3339()), usage: crate::usage::NormalizedUsage { input_total: Some(1), output_total: Some(1), ..Default::default() }, ..Default::default()
+            }).unwrap();
+            s.set_account_label(acc, Some(&format!("{acc}@example.com")), None).unwrap();
+        }
+        // Claude Code named an e-mail only, in other letters: it is the card with that label
+        s.set_sign_ins("anthropic", &[SignIn { provider: "anthropic".into(), account_id: None, email: Some("CLI@example.com".into()), plan: Some("max".into()), seen_at: Utc::now(), resets: None, month_tokens: None }]).unwrap();
+        let p = s.plan_usage(Utc::now()).unwrap();
+        let of = |id: &str| p.iter().find(|a| a.account_id.as_deref() == Some(id)).unwrap();
+        assert_eq!((p.len(), of("cli").connected, of("desktop-app").connected, of("long-ago").connected), (3, Some(true), None, Some(false)));
+        assert_eq!((of("cli").plan.as_deref(), of("desktop-app").plan.as_deref()), (Some("max"), None));
+        assert_eq!(p.last().unwrap().account_id.as_deref(), Some("long-ago"), "an account that is not here comes last");
+        // three days without a check: nobody is called signed in or signed out
+        assert!(s.plan_usage(Utc::now() + Duration::days(4)).unwrap().iter().all(|a| a.connected.is_none()));
+    }
 }
