@@ -1,5 +1,5 @@
 // Browser-preview answers for the business commands. Everything here is DEMO data (labelled in the UI).
-import type { BizOverview, Conversation, ConvTimer, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
+import type { BackupInfo, BizOverview, Conversation, ConvTimer, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
 
 const now = Date.now();
 const iso = (minsAgo: number) => new Date(now - minsAgo * 60000).toISOString();
@@ -39,7 +39,7 @@ const overview: BizOverview = {
   projects: [{ id: 1, client_id: 1, client_name: "לקוח הדגמה בע״מ", name: "אתר תדמית", kind: "retainer", archived: false, mappings: [["folder", "site-demo"]] }, { id: 2, client_id: 2, client_name: "GeekNet (פנימי)", name: "GeekNet_Cashier", kind: "internal", archived: false, mappings: [] }],
   progress: { 1: { items: 3, completed: 1, delivered: 1, client_approved: 0, blocked: 1, percent: "33.3", method: "ממוצע משוקלל של משימות שהושלמו" }, 2: { items: 0, completed: 0, delivered: 0, client_approved: 0, blocked: 0, percent: null, method: "אין משימות" } },
   contracts: [{ id: 1, client_id: 1, project_id: null, name: "בנק 10 שעות (הדגמה)", period_start: day(20), period_end: null, expiry_policy: "none", alert_percent: 80, overage_policy: "ask", hourly_rate: "250", rate_currency: "ILS", archived: false }],
-  balances: { 1: { contract_id: 1, purchased_minutes: 600, added_minutes: 0, deducted_minutes: 600, adjusted_minutes: 0, overage_minutes: 180, pending_minutes: 45, balance_minutes: 0, alert: true } },
+  balances: { 1: { contract_id: 1, purchased_minutes: 600, added_minutes: 0, deducted_minutes: 600, adjusted_minutes: 0, overage_minutes: 180, pending_minutes: 45, balance_minutes: 0, alert: true, left_percent: 0, level: "empty" } },
   unmapped_folders: [["GeekNet One", 42], ["experiments", 5]],
 };
 const item = (id: number, title: string, status: string, worked: number, overage: number): WorkRow => ({
@@ -65,6 +65,11 @@ let guard: GuardConfig = { mode: "enforce", response_secs: 60, stop_timeout_secs
 let fromContent = true;
 const reports: ReportRow[] = [{ id: 1, number: "GN-2026-0001", version: 1, kind: "summary", client_id: 1, project_id: 1, period_start: day(30), period_end: day(1), created_at: iso(600), created_by: "owner", pdf_path: null, note: null }];
 const reportHtml = `<!doctype html><html dir="rtl" lang="he"><body style="font-family:Segoe UI,Arial;padding:24px"><h2>דוח הדגמה</h2><p>בתצוגת הדפדפן אין נתונים אמיתיים. באפליקציה הדוח נבנה מהנתונים שלך ונשמר כ־PDF.</p><p><strong>מסמך זה אינו חשבונית מס.</strong></p></body></html>`;
+
+const backups: BackupInfo[] = [
+  { file: "cashier-20261228T060000Z.sqlite", kind: "manual", created_at: "2026-12-28T06:00:00Z", size_bytes: 18_400_000 },
+  { file: "cashier-pre-migration-v8-20261221T070000Z-0a1b2c3d.sqlite", kind: "before_update", created_at: "2026-12-21T07:00:00Z", size_bytes: 15_900_000 },
+];
 
 export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: boolean; value?: unknown } {
   const ok = (value?: unknown) => ({ hit: true, value: value ?? null });
@@ -109,6 +114,12 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
     case "get_branding": return ok({ branding: { business_name: "GeekNet", contact: null, address: null, business_id: null, color: "#7c4dff", header: null, footer: null, terms: null, language: "he", currency_display: "ILS" }, logo: null });
     case "list_reports": return ok(reports);
     case "report_html": case "preview_report": return ok(reportHtml);
+    case "check_report_hours": return ok({ state: "differ", approved_minutes: 780, report_minutes: 720, difference_minutes: -60, pending_minutes: 45, newer_version: null, extra: [],
+      missing: [{ id: 9, work_date: day(2), project: "אתר תדמית", description: "תיקוני טופס (הדגמה)", minutes: 60, state: "approved" }] });
+    case "list_backups": return ok(backups);
+    case "check_backup": return ok({ info: backups.find((b) => b.file === args.file) ?? backups[0], backup: { schema_version: 8, requests: 5100, clients: 2, time_entries: 31, last_activity_at: "2026-12-21T06:58:00Z" }, now: { schema_version: 9, requests: 6240, clients: 3, time_entries: 40, last_activity_at: iso(3) } });
+    case "restore_backup": case "reissue_report": case "open_backups_folder": throw new Error("זמין רק באפליקציית שולחן העבודה");
+    case "restore_result": case "dismiss_restore_result": return ok();
     case "guard_alerts": return ok([]);
     case "provider_diagnostics": {
       const web = (p: boolean, m: boolean) => ({ extension_installed: true, pages: p ? { total: 12, day: 3, last_at: iso(30) } : null, messages: m ? { total: 9, day: 2, last_at: iso(31) } : null });

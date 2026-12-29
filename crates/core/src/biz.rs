@@ -156,6 +156,12 @@ pub struct BankBalance {
     pub pending_minutes: i64,
     pub balance_minutes: i64,
     pub alert: bool,
+    /// Part of the bought hours that is left, in whole percent (rounded down, may be negative).
+    /// None = no hours were bought, so there is nothing to compare with.
+    pub left_percent: Option<i64>,
+    /// "low" | "empty" while the client works on this bank now; None = enough is left, or the bank
+    /// is archived, ended or replaced by a newer one.
+    pub level: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1098,7 +1104,8 @@ impl Store {
         let overage = sum("overage");
         let balance = purchased + added - deducted + adjusted;
         // drafts that would hit this bank once approved
-        let c = self.list_contracts(None)?.into_iter().find(|c| c.id == contract_id).ok_or_else(|| StoreError::Invalid("no such contract".into()))?;
+        let all = self.list_contracts(None)?;
+        let c = all.iter().find(|c| c.id == contract_id).ok_or_else(|| StoreError::Invalid("no such contract".into()))?;
         let pending: i64 = self.conn.query_row(
             "SELECT COALESCE(SUM(t.minutes),0) FROM time_entries t JOIN biz_projects p ON p.id=t.project_id
               WHERE t.state='draft' AND t.billable=1 AND p.client_id=?1 AND (?2 IS NULL OR t.project_id=?2) AND t.work_date>=?3 AND (?4 IS NULL OR t.work_date<=?4)",
@@ -1107,6 +1114,12 @@ impl Store {
         )?;
         let total_in = purchased + added;
         let alert = c.alert_percent.is_some_and(|p| total_in > 0 && (total_in - balance) * 100 >= p * total_in);
+        let left_percent = (total_in > 0).then(|| (balance * 100).div_euclid(total_in));
+        let level = if total_in > 0 && crate::bankalert::in_use(c, &all, &Utc::now().with_timezone(&self.report_tz()?).date_naive().to_string()) {
+            crate::bankalert::level(balance, total_in, c.alert_percent)
+        } else {
+            None
+        };
         Ok(BankBalance {
             contract_id,
             purchased_minutes: purchased,
@@ -1117,6 +1130,8 @@ impl Store {
             pending_minutes: pending,
             balance_minutes: balance,
             alert,
+            left_percent,
+            level: level.map(Into::into),
         })
     }
 
