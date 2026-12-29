@@ -1,3 +1,15 @@
+# Handoff — 2026-12-29 (project summary, filters)
+
+- `crates/core/src/projectsum.rs`: which requests belong to a project = the conversation's project, else its mapped folder, then the
+  owner's changes (`settings`: `project_rules:<id>`). `choose_project_conversations` keeps only choices that differ from the automatic
+  one. What to show: `settings` `project_view`. A conversation taken out is listed with its numbers, which are in no total.
+- `subs.rs::list_conversations` reads in two steps (which fit, then the shown page) and `sync_conversations` does nothing when no
+  connection wrote since the last time. 20,000 conversations over 200,000 requests: 15 ms, 255 ms right after a change (was 590).
+  `PERF_SESSIONS=20000 cargo test -p geeknet-core --release --test perf_volume a_year -- --ignored --nocapture`.
+- The list filter shows what belongs to a project; changes by hand touch only the summary.
+- `projectSum.ts` builds the words, the text and the CSV table; `export_project_csv` protects and writes it. `project.css` loads after `styles.css`.
+- Open: not seen in a real window (1093x560, 760, 360 px), NVDA, the CSV in a real Excel.
+
 # Handoff — 2026-12-29 (accounts, resets, reports inbox, sums)
 
 - `crates/core/src/signin.rs`: which account each tool is signed in to here (`settings`: `sign_in:<provider>`, `sign_in_at:<provider>`;

@@ -85,6 +85,15 @@ const he: Section[] = [
     "סכום של כמה שיחות: במסך \"שיחות\" מסמנים שיחות ולוחצים \"חישוב הסכום\". העלות האמיתית ב־API והאומדן לשימוש במנוי מוצגים בנפרד. אפשר לתת לחישוב שם ולשמור אותו.",
     "תקלה: \"תמיכה\" ← \"דיווח על תקלה\". כותבים מה קרה, מצרפים צילום, מסתירים בו פרטים אם צריך ולוחצים \"שליחת הדיווח\". הדיווח מקבל מספר.",
   ] },
+  { title: "14. סינון לפי פרויקט וסיכום פרויקט", steps: [
+    "במסך \"שיחות\" לוחצים \"סינון\" ומסמנים פרויקטים, כלים, חשבונות או תאריכים, גם כמה יחד. כל בחירה מופיעה מעל הרשימה, ולחיצה עליה מסירה אותה. הכפתור ליד שם הפרויקט בשורה משאיר רק את הפרויקט הזה.",
+    "במסך הראשי, הכפתור הקטן בראש טבלת הפעילות מציג רק את הפרויקטים שבוחרים. הוא נשאר פעיל עד שמבטלים אותו או סוגרים את האפליקציה.",
+    "שיוך של כמה שיחות יחד: מסמנים אותן ברשימה ולוחצים \"שיוך לפרויקט\".",
+    "סיכום פרויקט: הכפתור \"סיכום פרויקט\" במסך \"שיחות\", או כפתור המחשבון ליד הפרויקט במסך \"לקוחות ופרויקטים\". הסיכום מחבר את כל החשבונות והכלים של הפרויקט, וגם כמה פרויקטים יחד.",
+    "השיחות נבחרות לבד: לפי הפרויקט של השיחה, ואם אין לה פרויקט, לפי התיקייה שלה. ב\"תיקיות\" משייכים תיקייה לפרויקט. תיקייה לא משויכת לבד אף פעם.",
+    "שינוי ביד: מסירים או מחזירים את הסימון ליד שיחה, או לוחצים \"הוספת שיחה אחרת\". \"חזרה לבחירה האוטומטית\" מבטלת את השינויים.",
+    "ב\"מה מציגים\" בוחרים פירוטים, עמודות וסדר, והבחירה נשמרת. אפשר להעתיק את הסיכום כטקסט או לשמור אותו כקובץ CSV בתיקיית ההורדות.",
+  ] },
 ];
 
 // The buttons of screens that are only in Hebrew are named as they stand on the screen, with the meaning beside them.
@@ -168,6 +177,15 @@ const en: Section[] = [
     "Claude resets are done only on Anthropic's page, and \"פתיחת דף השימוש של Claude\" (open Claude's usage page) opens it in the browser. Google and Grok offer no reset from another program.",
     "The sum of several chats: tick chats on the Chats screen and press \"חישוב הסכום\" (add up). The real API cost and the estimate for subscription use are shown apart. The sum can be saved under a name.",
     "A fault: \"Support\" → \"Report a fault\". Write what happened, attach a picture, cover details in it if needed and press \"Send the report\". The report gets a number.",
+  ] },
+  { title: "14. Filter by project and the project summary", steps: [
+    "On the Chats screen press \"סינון\" (filter) and tick projects, tools, accounts or dates, several together if needed. Every choice stands above the list, and a click on it removes it. The button beside the project name in a row keeps only that project.",
+    "On the main screen, the small button above the activity table shows only the projects you choose. It stays until you remove it or close the app.",
+    "Several chats to one project: tick them in the list and press \"שיוך לפרויקט\" (assign to a project).",
+    "The project summary: \"סיכום פרויקט\" (project summary) on the Chats screen, or the calculator beside a project on Clients and projects. It adds up all the accounts and tools of the project, or of several projects.",
+    "Chats are chosen automatically: by the project of the chat, and without one, by its folder. Under \"תיקיות\" (folders) you assign a folder to the project. A folder is never assigned by itself.",
+    "Changes by hand: untick or tick a chat, or press \"הוספת שיחה אחרת\" (add another chat). \"חזרה לבחירה האוטומטית\" (back to the automatic choice) undoes them.",
+    "Under \"מה מציגים\" (what to show) choose break-downs, columns and order. The choice is kept. The summary can be copied as text or saved as a CSV file in the Downloads folder.",
   ] },
 ];
 

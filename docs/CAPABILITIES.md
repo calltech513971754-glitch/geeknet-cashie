@@ -100,6 +100,8 @@ Other:
 | Reset of Claude quotas from the app | unsupported by Anthropic for other programs: the button opens their page | `AccountLine.tsx` |
 | Reset of Google / Grok quotas from the app | unsupported by the makers | `AccountLine.tsx` |
 | Sum of several chats | tested | `convsum.rs`, `ConvSum.tsx` |
+| Project summary from every account and tool, with changes by hand, copy and CSV | unit + UI tested; not seen in a real window, CSV file unverified on Windows | `projectsum.rs`, `ProjectSummary.tsx` |
+| Filter of chats by projects, tools, accounts and days; project filter of the live activity | unit + UI tested; not seen in a real window | `subs.rs::list_conversations`, `ConvFilter.tsx`, `ProjectFilterButton.tsx` |
 | Hours of a client report against approved hours | tested | `hourscheck.rs`, `ReportHours.tsx` |
 | Alert at 20% of an hours bank | tested; Windows notification unverified | `bankalert.rs`, `BankNotice.tsx` |
 | Restore a backup from the app | tested on Linux with real files; unverified on Windows | `restore.rs`, `BackupRestore.tsx` |
