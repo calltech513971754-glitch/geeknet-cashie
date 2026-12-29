@@ -67,7 +67,7 @@ describe("conversations", () => {
     const open = vi.spyOn(biz, "openConversation").mockResolvedValue(true);
     render(<Conversations />);
     fireEvent.contextMenu(await screen.findByText("מסך תשלום חדש"));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /פתח שיחה מקורית/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /פתיחת השיחה המקורית/ }));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("menu")).toBeNull();
   });

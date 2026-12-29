@@ -244,17 +244,17 @@ fn saved_reset_offers(list: &[SignIn], now: DateTime<Utc>) -> Vec<(Offer, SavedR
                         t("יש בחשבון איפוס שמור ל-Codex", "The account has a saved Codex reset", "توجد في الحساب إعادة ضبط محفوظة لـ Codex")
                     },
                     what: t(
-                        "איפוס אחד של המכסה, שמחכה בחשבון. נקרא עכשיו מהחשבון עצמו.",
+                        "איפוס אחד של המכסה, שמחכה בחשבון. המידע נקרא מהחשבון עצמו.",
                         "One reset of the usage limits, waiting in the account. Read from the account itself.",
                         "إعادة ضبط واحدة للحصة تنتظر في الحساب. قُرئت من الحساب نفسه.",
                     ),
                     who: if who.is_empty() || who.chars().count() > 150 {
-                        t("החשבון שמחובר ל-Codex במחשב הזה.", "The account signed in to Codex on this computer.", "الحساب المتصل بـ Codex على هذا الحاسوب.")
+                        t("החשבון שמחובר ל-Codex במחשב הזה.", "The account signed in to Codex on this computer.", "الحساب المتصل بـ Codex على هذا الجهاز.")
                     } else {
-                        t(&format!("החשבון {who}, שמחובר ל-Codex במחשב הזה."), &format!("{who}, signed in to Codex on this computer."), &format!("الحساب {who} المتصل بـ Codex على هذا الحاسوب."))
+                        t(&format!("החשבון {who}, שמחובר ל-Codex במחשב הזה."), &format!("{who}, signed in to Codex on this computer."), &format!("الحساب {who} المتصل بـ Codex على هذا الجهاز."))
                     },
                     todo: t(
-                        "אפשר לאפס מכאן או לשמור לאחר כך. OpenAI מאפשרת איפוס רק אחרי ניצול של יותר מ-20% מהמכסה, או ב-48 השעות האחרונות לפני שהוא פג.",
+                        "אפשר לאפס מכאן או לשמור להמשך. OpenAI מאפשרת איפוס רק אחרי ניצול של יותר מ-20% מהמכסה, או ב-48 השעות האחרונות לפני שהוא פג.",
                         "Reset from here or keep it for later. OpenAI allows it once over 20% of a limit is used, or in the last 48 hours before it expires.",
                         "يمكن إعادة الضبط من هنا أو تركها لوقت لاحق. تسمح OpenAI بذلك بعد استخدام أكثر من 20% من الحصة أو في آخر 48 ساعة قبل انتهائها.",
                     ),

@@ -25,7 +25,7 @@ export function MonthMore({ a, label }: { a: PlanAccountUsage; label: string }) 
         <dt>עלות API אמיתית</dt><dd>{usd(m?.api_usd) ? <bdi className="ltr">{usd(m?.api_usd)}</bdi> : "אין"}</dd>
         <dt>אומדן לפי מחירי API</dt><dd>{usd(m?.estimate_usd) ? <><bdi className="ltr">≈{usd(m?.estimate_usd)}</bdi> (כלול במנוי, לא חיוב נוסף)</> : "לא ידוע"}</dd>
       </dl>
-      {m && m.requests_without_cost > 0 && <p className="hint">{m.requests_without_cost.toLocaleString("en-US")} בקשות בלי מחיר ידוע, ולכן הן לא בסכום.</p>}
+      {m && m.requests_without_cost > 0 && <p className="hint">בקשות בלי מחיר ידוע, שלא נכללו בסכום: {m.requests_without_cost.toLocaleString("en-US")}.</p>}
       <p className="hint">החודש נספר מה־1 בחודש. במנוי חודשי אין מחיר לכל בקשה, ולכן האומדן רק מראה כמה אותו שימוש היה עולה ב־API.</p>
     </More>
   );

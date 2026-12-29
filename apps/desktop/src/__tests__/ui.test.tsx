@@ -29,7 +29,7 @@ describe("app shell (browser preview backend)", () => {
     const rowsBefore = (await screen.findAllByRole("row")).length;
     fireEvent.click(screen.getByText("gpt-demo", { selector: "td.c-model *" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
-    fireEvent.click(screen.getByText("סגור"));
+    fireEvent.click(screen.getByText("סגירה"));
     expect((await screen.findAllByRole("row")).length).toBe(rowsBefore);
   });
   it("unmanaged rows have a disabled control with a reason", async () => {

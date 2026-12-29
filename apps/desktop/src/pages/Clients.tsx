@@ -199,7 +199,7 @@ function ItemPanel({ row, close, act }: { row: WorkRow; close: () => void; act: 
   const need = to === "blocked" ? "סיבה לחסימה (חובה)" : to === "client_approved" ? "מי אישר ואיך (חובה)" : "הערה (רשות)";
   const toMin = (s: string) => { const m = /^(\d+)(?::(\d{1,2}))?$/.exec(s.trim()); return m ? Number(m[1]) * 60 + Number(m[2] ?? 0) : NaN; };
   return (
-    <Card className="fit-card" title={<span className="ltr">{w.code}</span>} extra={<button className="btn" onClick={close}>סגור</button>}>
+    <Card className="fit-card" title={<span className="ltr">{w.code}</span>} extra={<button className="btn" onClick={close}>סגירה</button>}>
       <div style={{ display: "flex", flexDirection: "column", gap: 6, minHeight: 0 }}>
         <strong>{w.title}</strong>
         <div className="hint" style={{ margin: 0 }}>{kindHe[w.kind] ?? w.kind} · {statusHe[w.status]} · עבודה {hm(row.minutes.worked)} · מהבנק {hm(row.minutes.deducted)} · חריגה {hm(row.minutes.overage)} · ממתין לאישור {hm(row.minutes.pending)}</div>
@@ -378,7 +378,7 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
                 {link.items.map((w) => <option key={w.item.id} value={w.item.id}>{w.item.code} {w.item.title}</option>)}
               </select>
               <button className="btn primary" disabled={!link.item} onClick={() => { const x = link; setLink(null); act(() => biz.setTimeItem(x.entry.id, Number(x.item)), "השעות שויכו למשימה"); }}>שייך</button>
-              <button className="btn" onClick={() => setLink(null)}>סגור</button>
+              <button className="btn" onClick={() => setLink(null)}>סגירה</button>
             </div>
           </div>
         </div>
@@ -398,7 +398,7 @@ function LedgerDialog({ id, close, act }: { id: number; close: () => void; act: 
   return (
     <div className="drawer-bg" onClick={close}>
       <div ref={box} className="card drawer" role="dialog" aria-modal="true" aria-label="תנועות בנק שעות" onClick={(x) => x.stopPropagation()}>
-        <div className="row space"><h3>תנועות בנק שעות</h3><button className="btn" onClick={close}>סגור</button></div>
+        <div className="row space"><h3>תנועות בנק שעות</h3><button className="btn" onClick={close}>סגירה</button></div>
         {b && <p>נרכש {hm(b.purchased_minutes)} · נוסף {hm(b.added_minutes)} · ירד {hm(b.deducted_minutes)} · התאמות {hm(b.adjusted_minutes)} · <strong>יתרה {hm(b.balance_minutes)}</strong> · חריגה {hm(b.overage_minutes)} · ממתין לאישור {hm(b.pending_minutes)}</p>}
         <div className="mini-form">
           <select aria-label="סוג תנועה" value={e.kind} onChange={(x) => setE({ ...e, kind: x.target.value })}><option value="addition">תוספת שעות</option><option value="adjustment">התאמה (+/-)</option></select>
@@ -474,8 +474,8 @@ function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: BizOvervie
   const [ask, setAsk] = useState<HoursQuestion | null>(null);
   const turn = useRef(0); // an answer that comes back after he moved on is dropped
   useEffect(() => { turn.current++; setHours(undefined); }, [client, projectId, r.from, r.to]);
-  const toTime = { label: "עבור לרשומות השעות", run: openTime };
-  const reissue = (id: number) => ({ label: "הפק גרסה מתוקנת", run: () => { act(async () => { const x = await biz.reissueReport(id); setHours(undefined); return x; }, (x) => { const v = x as { number: string; version: number }; return `הופקה גרסה ${v.version} של דוח ${v.number}, עם השעות שאושרו עד עכשיו. ה־PDF שלה נמצא ברשימה.`; }); } });
+  const toTime = { label: "מעבר לרשומות השעות", run: openTime };
+  const reissue = (id: number) => ({ label: "הפקת גרסה מתוקנת", run: () => { act(async () => { const x = await biz.reissueReport(id); setHours(undefined); return x; }, (x) => { const v = x as { number: string; version: number }; return `הופקה גרסה ${v.version} של דוח ${v.number}, עם השעות שאושרו עד עכשיו. ה־PDF שלה נמצא ברשימה.`; }); } });
   const fixOf = (h: { check: HoursCheck | null; id?: number }) => (h.id == null ? toTime : h.check?.newer_version == null ? reissue(h.id) : undefined);
   /** Nothing goes out before the check. Different hours stop for a question; not known does not. */
   const checked = async (what: { id: number } | { request: ReportRequest }, label: string, go: () => void) => {
@@ -500,14 +500,14 @@ function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: BizOvervie
           <select aria-label="חשיפת AI" value={r.exposure} onChange={(e) => setR({ ...r, exposure: e.target.value as ReportRequest["ai_exposure"] })}>
             <option value="none">בלי פירוט AI</option><option value="summary">סיכום שימוש ב־AI</option><option value="detailed">פירוט AI מלא</option>
           </select>
-          <label className="row" style={{ gap: 4 }}><input type="checkbox" checked={r.internal} onChange={(e) => setR({ ...r, internal: e.target.checked })} /> הצג עלות AI פנימית</label>
+          <label className="row" style={{ gap: 4 }}><input type="checkbox" checked={r.internal} onChange={(e) => setR({ ...r, internal: e.target.checked })} /> הצגת עלות AI פנימית</label>
           <label className="row" style={{ gap: 4 }}><input type="checkbox" checked={r.logo} onChange={(e) => setR({ ...r, logo: e.target.checked })} /> לוגו הלקוח</label>
           <input aria-label="הערה לדוח" placeholder="הערה (רשות)" value={r.note} onChange={(e) => setR({ ...r, note: e.target.value })} />
           <select aria-label="סוג תצוגה" value={kind} onChange={(e) => setKind(e.target.value as "summary" | "full")}><option value="summary">סיכום</option><option value="full">מלא</option></select>
           <button className="btn" disabled={client == null} onClick={() => { const q = req(); if (q) { biz.previewReport(q, kind).then(setHtml).catch((e) => say(err(e))); void note({ request: q }); } }}>תצוגה מקדימה</button>
-          <button className="btn primary" disabled={client == null} onClick={() => { const q = req(); if (q) void checked({ request: q }, "הפק את הדוח בכל זאת", () => act(() => biz.issueReport(q), (x) => `הופק דוח ${(x as { number: string }).number}`)); }}>הפק דוח</button>
+          <button className="btn primary" disabled={client == null} onClick={() => { const q = req(); if (q) void checked({ request: q }, "הפקת הדוח בכל זאת", () => act(() => biz.issueReport(q), (x) => `הופק דוח ${(x as { number: string }).number}`)); }}>הפקת דוח</button>
         </div>
-        {client == null && <p className="hint">בחר לקוח (ואפשר גם פרויקט) למעלה.</p>}
+        {client == null && <p className="hint">בוחרים למעלה לקוח, ואפשר גם פרויקט.</p>}
         {hours && <HoursNote check={hours.check} fix={fixOf(hours)} />}
         {ask && <HoursDialog q={ask} onClose={() => setAsk(null)} />}
       </Card>
@@ -524,7 +524,7 @@ function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: BizOvervie
                       <td>{x.kind === "full" ? "מלא" : "סיכום"}</td>
                       <td className="ltr">{x.period_start} – {x.period_end}</td>
                       <td className="ltr">{x.created_at.slice(0, 10)}</td>
-                      <td><button className="btn" onClick={() => { biz.reportHtml(x.id).then(setHtml).catch((e) => say(err(e))); void note({ id: x.id }); }}>הצג</button> <button className="btn" onClick={() => void checked({ id: x.id }, "שמור PDF בכל זאת", () => act(() => biz.exportReportPdf(x.id), (p) => `ה־PDF נשמר: ${p}`))}><FileDown size={14} /> PDF</button></td>
+                      <td><button className="btn" onClick={() => { biz.reportHtml(x.id).then(setHtml).catch((e) => say(err(e))); void note({ id: x.id }); }}>הצגה</button> <button className="btn" onClick={() => void checked({ id: x.id }, "שמירת PDF בכל זאת", () => act(() => biz.exportReportPdf(x.id), (p) => `ה־PDF נשמר: ${p}`))}><FileDown size={14} /> PDF</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -534,7 +534,7 @@ function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: BizOvervie
           <Pager page={paged.page} pages={paged.pages} label={`עמוד ${paged.page + 1} מתוך ${paged.pages}`} onPage={paged.setPage} />
         </Card>
         {html && (
-          <Card className="fit-card" title="תצוגה" extra={<button className="btn" onClick={() => setHtml(null)}>סגור</button>}>
+          <Card className="fit-card" title="תצוגה" extra={<button className="btn" onClick={() => setHtml(null)}>סגירה</button>}>
             <iframe className="preview-frame fit" title="תצוגת דוח" sandbox="" srcDoc={html} />
           </Card>
         )}

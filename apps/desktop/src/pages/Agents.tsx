@@ -79,7 +79,7 @@ export function Agents({ refreshKey }: { refreshKey: number }) {
                     <td>{stamp(r.updated_at)}</td>
                     <td>{r.state === "running" ? (
                       <span className="row" style={{ gap: 6 }}>
-                        <button className="btn danger" onClick={() => stopNow(r.id)} title="עוצר מייד את כל עץ התהליכים של הסוכן, בלי המתנה"><Square size={14} /> עצור מייד</button>
+                        <button className="btn danger" onClick={() => stopNow(r.id)} title="עוצר מייד את כל עץ התהליכים של הסוכן, בלי המתנה"><Square size={14} /> עצירה מיידית</button>
                         <button className="btn" onClick={() => stop(r.id)} title="מבקש מהסוכן להיסגר בצורה מסודרת, ואחרי 10 שניות עוצר בכוח">עצירה מסודרת</button>
                       </span>
                     ) : <button className="btn ghost-muted" disabled title="הריצה אינה פעילה">—</button>}</td>

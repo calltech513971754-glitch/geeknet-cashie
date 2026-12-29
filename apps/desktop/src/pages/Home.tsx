@@ -150,7 +150,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
     load();
   };
   const stopAll = async () => {
-    try { setMsg(`נעצרו ${await api.stopAllManaged()} פעילויות מנוהלות (מקומית)`); } catch (e) { setMsg(String(e)); }
+    try { setMsg(`פעילויות מנוהלות שנעצרו (מקומית): ${await api.stopAllManaged()}`); } catch (e) { setMsg(String(e)); }
     load();
   };
 
@@ -343,7 +343,7 @@ function RenameDialog({ g, groups, startOf, onClose, onSaved }: { g: ActivityGro
   return (
     <div className="drawer-bg" onClick={onClose}>
       <div ref={box} role="dialog" aria-modal="true" aria-label="שינוי שם ומיזוג" onClick={(e) => e.stopPropagation()} className="drawer small-window">
-        <Card title="שינוי שם ומיזוג" extra={<button className="btn" onClick={onClose}>סגור</button>}>
+        <Card title="שינוי שם ומיזוג" extra={<button className="btn" onClick={onClose}>סגירה</button>}>
           <form className="rename-form" onSubmit={(e) => { e.preventDefault(); save(); }}>
             <label>שם השיחה<input autoFocus value={conv} maxLength={120} onChange={(e) => setConv(e.target.value)} placeholder={r.session_id ? fallbackTitle(r, startOf(g)) : providerName[r.provider ?? ""] ?? "שיחה"} /></label>
             {r.project && <label>שם הפרויקט<input value={proj} maxLength={120} onChange={(e) => setProj(e.target.value)} placeholder={r.project} />

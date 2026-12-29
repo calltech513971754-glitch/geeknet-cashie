@@ -44,7 +44,7 @@ describe("loop guard", () => {
     const stop = vi.spyOn(api, "stopRunNow").mockResolvedValue("stopped_now");
     render(<LoopGuard pollMs={60000} />);
     await screen.findByRole("alertdialog");
-    fireEvent.click(screen.getByText("עצור מייד"));
+    fireEvent.click(screen.getByText("עצירה מיידית"));
     await waitFor(() => expect(dec).toHaveBeenCalledWith(7, "stop_now"));
     expect(stop).not.toHaveBeenCalled();
   });

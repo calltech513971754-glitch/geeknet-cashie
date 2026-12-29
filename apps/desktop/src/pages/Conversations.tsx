@@ -91,7 +91,7 @@ export function Conversations() {
                 <thead><tr><th style={{ width: "2.4rem" }}><input type="checkbox" aria-label="סימון כל השיחות בעמוד" checked={allHere} onChange={(e) => mark(data.items.map((c) => c.id), e.target.checked)} /></th><th style={{ width: "36%" }}>שיחה</th>{!sel && <th>חשבון</th>}<th>פרויקט</th><th style={{ width: 80 }}>בקשות</th><th style={{ width: 90 }}>טוקנים</th><th style={{ width: 120 }}>עודכן</th></tr></thead>
                 <tbody>
                   {data.items.map((c) => (
-                    <tr key={c.id} onClick={() => click.later(() => setSel(c))} onMouseDown={(e) => { if (e.detail > 1) e.preventDefault(); }} onDoubleClick={() => jump(c)} onContextMenu={menu.onContextMenu(() => jump(c))} title="לחיצה כפולה או קליק ימני: פתח את השיחה המקורית" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
+                    <tr key={c.id} onClick={() => click.later(() => setSel(c))} onMouseDown={(e) => { if (e.detail > 1) e.preventDefault(); }} onDoubleClick={() => jump(c)} onContextMenu={menu.onContextMenu(() => jump(c))} title="לחיצה כפולה או קליק ימני: פתיחת השיחה המקורית" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setSel(c)} aria-selected={sel?.id === c.id}>
                       <td onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`סימון לסכום: ${convTitle(c).text}`} checked={marked.includes(c.id)} onChange={(e) => mark([c.id], e.target.checked)} /></td>
                       <td title={convTitle(c).text}><span className="conv-cell">{c.provider && <ProviderGlyph p={c.provider} size={18} />}<span><strong dir="auto" data-testid="conv-name">{convTitle(c).text}</strong><span className="hint"><bdi>{toolName(c)}</bdi></span></span></span></td>
                       {!sel && <td title={c.account_label ?? undefined}>{c.account_label ? <Bidi>{c.account_label}</Bidi> : <span className="muted">לא ידוע</span>}</td>}
@@ -124,7 +124,7 @@ function ConversationDetails({ c, projects, onClose, onChanged }: { c: Conversat
   useEffect(() => { if (proj) biz.workItems(Number(proj), null).then(setItems).catch(() => setItems([])); else setItems([]); }, [proj]);
   const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); onChanged(ok); } catch (e) { onChanged("שגיאה: " + String(e)); } };
   return (
-    <Card className="fit-card" title="פרטי שיחה" extra={<button className="btn" onClick={onClose}>סגור</button>}>
+    <Card className="fit-card" title="פרטי שיחה" extra={<button className="btn" onClick={onClose}>סגירה</button>}>
       <dl className="kv">
         <dt>שם</dt><dd><bdi>{convTitle(c).text}</bdi> <span className="badge nodot muted">{convTitle(c).real ? srcHe[c.title_source] : "אין שם, אפשר לתת כאן"}</span></dd>
         <dt>ספק / כלי</dt><dd>{c.provider ? providerTab[c.provider] ?? c.provider : "לא ידוע"}{c.tool ? <> · <Bidi>{toolName(c)}</Bidi></> : null}</dd>

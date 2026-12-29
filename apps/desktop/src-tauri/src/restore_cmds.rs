@@ -18,7 +18,7 @@ fn data_dir(state: &AppState) -> CmdResult<PathBuf> {
 /// The disk work of a large database must not hold the window.
 async fn off_thread<T: Send + 'static>(f: impl FnOnce() -> Result<T, restore::RestoreError> + Send + 'static) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _one = BUSY.try_lock().map_err(|_| "בדיקה או שחזור אחרים עדיין רצים. המתן רגע ונסה שוב.".to_string())?;
+        let _one = BUSY.try_lock().map_err(|_| "בדיקה או שחזור אחר עדיין לא הסתיימו. צריך להמתין רגע ולנסות שוב.".to_string())?;
         f().map_err(err)
     })
     .await
@@ -42,7 +42,7 @@ fn toast(r: &restore::RestoreResult) -> (String, String) {
     if r.ok {
         ("הגיבוי שוחזר".into(), "הנתונים שהיו לפני השחזור נשמרו בתיקיית הגיבויים.".into())
     } else {
-        ("השחזור לא בוצע".into(), format!("הנתונים של היום נשארו כמו שהיו. {}", r.error.as_deref().unwrap_or("")))
+        ("השחזור לא בוצע".into(), format!("הנתונים הנוכחיים נשארו כמו שהיו. {}", r.error.as_deref().unwrap_or("")))
     }
 }
 
@@ -68,7 +68,7 @@ pub async fn check_backup(state: State<'_, AppState>, file: String) -> CmdResult
 pub async fn restore_backup(app: AppHandle, state: State<'_, AppState>, file: String) -> CmdResult<()> {
     let active = state.runs.lock().map_err(err)?.len();
     if active > 0 {
-        return Err(format!("יש {active} ריצות מנוהלות פעילות. עצור אותן או המתן לסיומן לפני השחזור."));
+        return Err(format!("ריצות מנוהלות פעילות עכשיו: {active}. לפני השחזור צריך לעצור הכל במסך סוכנים, או להמתין לסיום."));
     }
     let dir = data_dir(&state)?;
     off_thread(move || restore::stage(&dir, &file)).await?;
@@ -121,7 +121,7 @@ mod tests {
             Ok(1)
         }));
         is_up.await.unwrap();
-        assert!(off_thread(|| Ok(2)).await.unwrap_err().contains("המתן"));
+        assert!(off_thread(|| Ok(2)).await.unwrap_err().contains("להמתין"));
         tx.send(()).unwrap();
         assert_eq!(first.await.unwrap(), Ok(1));
         assert_eq!(off_thread(|| Ok(3)).await, Ok(3));

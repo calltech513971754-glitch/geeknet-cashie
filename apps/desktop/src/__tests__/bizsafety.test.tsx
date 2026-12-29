@@ -56,7 +56,7 @@ describe("hours check before a report goes out", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(pdf).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /PDF/ }));
-    fireEvent.click(await screen.findByText("שמור PDF בכל זאת"));
+    fireEvent.click(await screen.findByText("שמירת PDF בכל זאת"));
     await waitFor(() => expect(pdf).toHaveBeenCalledTimes(1));
   });
 
@@ -66,7 +66,7 @@ describe("hours check before a report goes out", () => {
     const again = vi.spyOn(biz, "reissueReport").mockResolvedValue({ number: "GN-2026-0001", version: 2 });
     await open();
     fireEvent.click(screen.getByRole("button", { name: /PDF/ }));
-    fireEvent.click(await screen.findByText("הפק גרסה מתוקנת"));
+    fireEvent.click(await screen.findByText("הפקת גרסה מתוקנת"));
     expect(await screen.findByText(/הופקה גרסה 2 של דוח GN-2026-0001/)).toBeTruthy();
     expect(again).toHaveBeenCalledWith(1);
     expect(pdf).not.toHaveBeenCalled();
@@ -77,18 +77,18 @@ describe("hours check before a report goes out", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: /PDF/ }));
     expect(await screen.findByText(/כבר הופקה גרסה 3/)).toBeTruthy();
-    expect(screen.queryByText("הפק גרסה מתוקנת")).toBeNull();
+    expect(screen.queryByText("הפקת גרסה מתוקנת")).toBeNull();
   });
 
   it("issuing a report is checked too, and can lead to the hours", async () => {
     const ask = vi.spyOn(biz, "checkReportHours").mockResolvedValue(differs);
     const issue = vi.spyOn(biz, "issueReport").mockResolvedValue({ number: "GN-2026-0002", version: 1 });
     await open();
-    fireEvent.click(screen.getByText("הפק דוח"));
+    fireEvent.click(screen.getByText("הפקת דוח"));
     const d = within(await screen.findByRole("alertdialog"));
     expect(ask.mock.calls[0][0]).toMatchObject({ request: { client_id: 1 } });
-    expect(d.getByText("הפק את הדוח בכל זאת")).toBeTruthy();
-    fireEvent.click(d.getByText("עבור לרשומות השעות"));
+    expect(d.getByText("הפקת הדוח בכל זאת")).toBeTruthy();
+    fireEvent.click(d.getByText("מעבר לרשומות השעות"));
     expect(issue).not.toHaveBeenCalled();
     expect(screen.getByRole("tab", { name: "שעות ובנק שעות" }).getAttribute("aria-selected")).toBe("true");
   });
@@ -106,9 +106,9 @@ describe("hours check before a report goes out", () => {
   it("showing a report marks different hours with the details one click away", async () => {
     vi.spyOn(biz, "checkReportHours").mockResolvedValue({ ...differs, missing: null, extra: null });
     await open();
-    fireEvent.click(screen.getByText("הצג"));
+    fireEvent.click(screen.getByText("הצגה"));
     expect(await screen.findByText(/בדוח 2:30, אושרו 3:00/)).toBeTruthy();
-    fireEvent.click(screen.getByText("הצג את ההבדלים"));
+    fireEvent.click(screen.getByText("הצגת ההבדלים"));
     expect(screen.getByText(/לא ידוע אילו רשומות שונות/)).toBeTruthy();
   });
 
@@ -143,7 +143,7 @@ describe("hour bank that is running out", () => {
     await waitFor(() => expect(box.value).toContain("GeekNet"));
     expect(screen.getByText(/האפליקציה לא שולחת כלום/)).toBeTruthy();
     fireEvent.change(box, { target: { value: "נוסח שלי" } });
-    fireEvent.click(screen.getByText("העתק את ההודעה"));
+    fireEvent.click(screen.getByText("העתקת ההודעה"));
     expect(await screen.findByText(/ההודעה הועתקה/)).toBeTruthy();
     expect(write).toHaveBeenCalledWith("נוסח שלי");
     vi.unstubAllGlobals();
@@ -162,7 +162,7 @@ describe("restore a backup", () => {
     vi.spyOn(biz, "checkBackup").mockResolvedValue(inside);
     const go = vi.spyOn(biz, "restoreBackup").mockResolvedValue(undefined);
     render(<BackupRestore />);
-    const first = await screen.findAllByText("שחזר…");
+    const first = await screen.findAllByText("שחזור…");
     expect(first.length).toBe(5);
     expect(screen.getByText("עמוד 1 מתוך 2")).toBeTruthy();
     fireEvent.click(first[0]);
@@ -174,7 +174,7 @@ describe("restore a backup", () => {
     fireEvent.click(d.getByText("ביטול"));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     fireEvent.click(first[0]);
-    fireEvent.click(await screen.findByText("שחזר והפעל מחדש"));
+    fireEvent.click(await screen.findByText("שחזור והפעלה מחדש"));
     await waitFor(() => expect(go).toHaveBeenCalledWith("cashier-1.sqlite"));
     expect(go).toHaveBeenCalledTimes(1);
     // while the app is about to restart the question cannot be closed or pressed again
@@ -182,19 +182,19 @@ describe("restore a backup", () => {
   });
 
   it("a bad file is explained and never gets to the question", async () => {
-    vi.spyOn(biz, "checkBackup").mockRejectedValue("הקובץ פגום ולא ניתן לשחזר ממנו. בחר גיבוי אחר.");
+    vi.spyOn(biz, "checkBackup").mockRejectedValue("הקובץ פגום ואי אפשר לשחזר ממנו. אפשר לבחור גיבוי אחר.");
     render(<BackupRestore />);
-    fireEvent.click((await screen.findAllByText("שחזר…"))[0]);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/אי אפשר לשחזר.*פגום.*בחר גיבוי אחר/);
+    fireEvent.click((await screen.findAllByText("שחזור…"))[0]);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/אי אפשר לשחזר.*פגום.*לבחור גיבוי אחר/);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   it("a restore that did not start says that today's data stayed", async () => {
     vi.spyOn(biz, "checkBackup").mockResolvedValue(inside);
-    vi.spyOn(biz, "restoreBackup").mockRejectedValue("יש 1 ריצות מנוהלות פעילות.");
+    vi.spyOn(biz, "restoreBackup").mockRejectedValue("ריצות מנוהלות פעילות עכשיו: 1.");
     render(<BackupRestore />);
-    fireEvent.click((await screen.findAllByText("שחזר…"))[0]);
-    fireEvent.click(await screen.findByText("שחזר והפעל מחדש"));
+    fireEvent.click((await screen.findAllByText("שחזור…"))[0]);
+    fireEvent.click(await screen.findByText("שחזור והפעלה מחדש"));
     expect((await screen.findByRole("alert")).textContent).toMatch(/נשארו כמו שהיו.*ריצות מנוהלות/);
   });
 
@@ -203,8 +203,8 @@ describe("restore a backup", () => {
     const seen = vi.spyOn(biz, "dismissRestoreResult").mockResolvedValue(undefined);
     render(<RestoreNotice />);
     const d = within(await screen.findByRole("alertdialog", { name: "השחזור לא בוצע" }));
-    expect(d.getByText(/הנתונים של היום נשארו כמו שהיו.*הקובץ פגום/)).toBeTruthy();
-    fireEvent.click(d.getByText("סגור"));
+    expect(d.getByText(/הנתונים הנוכחיים נשארו כמו שהיו.*הקובץ פגום/)).toBeTruthy();
+    fireEvent.click(d.getByText("סגירה"));
     expect(seen).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
@@ -215,7 +215,7 @@ describe("restore a backup", () => {
     fireEvent.click(screen.getByRole("tab", { name: "נתונים וגיבוי" }));
     expect(await screen.findByText("שחזור מגיבוי")).toBeTruthy();
     await waitFor(() => expect(biz.backups).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByText("גבה עכשיו"));
+    fireEvent.click(screen.getByText("גיבוי עכשיו"));
     await waitFor(() => expect(biz.backups).toHaveBeenCalledTimes(2));
   });
 

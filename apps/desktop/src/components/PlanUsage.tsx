@@ -214,7 +214,7 @@ function WindowRow({ w, now, tool, compact }: { w: PlanWindow; now: number; tool
 }
 
 const USAGE_TEXT: Record<ClaudeUsageState["state"], string> = {
-  never: "עוד לא נבדק. הבדיקה הראשונה רצה כחצי דקה אחרי הפעלת התוכנה.",
+  never: "עוד לא נבדק. הבדיקה הראשונה רצה כחצי דקה אחרי הפעלת האפליקציה.",
   busy: "בודק עכשיו…",
   ok: "מעודכן",
   login_needed: "צריך להתחבר ל־Claude Code במחשב הזה: פתח טרמינל, הרץ claude auth login והתחבר עם חשבון המנוי.",

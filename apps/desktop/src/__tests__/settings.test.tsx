@@ -39,12 +39,12 @@ describe("settings", () => {
     const purge = vi.spyOn(api, "purge").mockResolvedValue(3 as never);
     open();
     fireEvent.click(screen.getByRole("tab", { name: "נתונים וגיבוי" }));
-    fireEvent.click(screen.getByText("מחק…"));
+    fireEvent.click(screen.getByText("מחיקה…"));
     expect(purge).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("ביטול"));
-    expect(screen.queryByText("כן, מחק לצמיתות")).toBeNull();
-    fireEvent.click(screen.getByText("מחק…"));
-    fireEvent.click(screen.getByText("כן, מחק לצמיתות"));
+    expect(screen.queryByText("מחיקה לצמיתות")).toBeNull();
+    fireEvent.click(screen.getByText("מחיקה…"));
+    fireEvent.click(screen.getByText("מחיקה לצמיתות"));
     await waitFor(() => expect(purge).toHaveBeenCalledWith(180));
     expect(purge).toHaveBeenCalledTimes(1);
   });
@@ -52,9 +52,9 @@ describe("settings", () => {
   it("changing the number of days cancels a pending confirmation", () => {
     open();
     fireEvent.click(screen.getByRole("tab", { name: "נתונים וגיבוי" }));
-    fireEvent.click(screen.getByText("מחק…"));
+    fireEvent.click(screen.getByText("מחיקה…"));
     fireEvent.change(screen.getByDisplayValue("180"), { target: { value: "1" } });
-    expect(screen.queryByText("כן, מחק לצמיתות")).toBeNull();
+    expect(screen.queryByText("מחיקה לצמיתות")).toBeNull();
   });
 
   it("shows the real state of every tool and a Gemini CLI setup button", async () => {
