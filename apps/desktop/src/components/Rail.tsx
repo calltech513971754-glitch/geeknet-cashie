@@ -1,8 +1,9 @@
-// The side bar (GeekNet design rules, part 7): icon and name, 68 px, its own scroll, the current screen marked.
+// The side bar (GeekNet design rules, part 7): icon and name, 68 px, the current screen marked.
+// The buttons share the full height, so nothing scrolls: in a low window the mark goes first, then the names.
 // The person changes the order, hides screens and moves it to the other side: by dragging, by right click, by
-// Alt with the arrows, or in the settings. Guide, Settings and the version always stay at its foot.
-import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, ChevronUp, EyeOff, SlidersHorizontal } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+// Alt with the arrows, or in the settings. Guide and Settings always stay at its foot.
+import { ArrowDown, ArrowLeftRight, ArrowUp, EyeOff, SlidersHorizontal } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { isPhone } from "../appearance";
 import markUrl from "../assets/geeknet-mark.png";
 import { moveOver, moveScreen, setRail, useBars } from "../bars";
@@ -10,30 +11,37 @@ import { useT } from "../i18n";
 import { footPages, screens, type Page, type RailPage } from "../screens";
 import { PopMenu, type MenuItem } from "./PopMenu";
 
-export function Rail({ page, go, counts, version, waiting, onSettings }: { page: Page; go: (p: Page) => void; counts: Partial<Record<Page, { n: number; label: string }>>; version: string | null; waiting: boolean; onSettings: () => void }) {
+export function Rail({ page, go, counts, onSettings }: { page: Page; go: (p: Page) => void; counts: Partial<Record<Page, { n: number; label: string }>>; onSettings: () => void }) {
   const t = useT();
   const { rail } = useBars();
+  const bar = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ page: RailPage; x: number; y: number; back: HTMLElement } | null>(null);
-  const [more, setMore] = useState({ up: false, down: false });
   const [live, showLive] = useState<RailPage[] | null>(null); // the order while a button is dragged
   const liveNow = useRef<RailPage[] | null>(null);
   const drag = useRef<{ page: RailPage; id: number; x: number; y: number; on: boolean } | null>(null);
   const order = live ?? rail.order;
   const shown = order.filter((p) => !rail.off.includes(p));
 
-  const look = useCallback(() => {
-    const el = list.current;
-    if (el) setMore((m) => { const up = el.scrollTop > 4, down = el.scrollTop + el.clientHeight < el.scrollHeight - 4; return m.up === up && m.down === down ? m : { up, down }; });
+  /** Takes away the mark, then the names, only when a button is too low for what it holds. */
+  const fit = useCallback(() => {
+    const el = bar.current;
+    if (!el) return;
+    el.classList.remove("low", "lowest");
+    if (isPhone()) return;
+    const cut = () => [...el.querySelectorAll(".rail-item")].some((b) => b.scrollHeight > b.clientHeight + 1);
+    if (cut()) el.classList.add("low");
+    if (cut()) el.classList.add("lowest");
   }, []);
+  useLayoutEffect(fit); // names, language and the shown screens can change with any render
   useEffect(() => {
-    look();
-    window.addEventListener("resize", look);
-    window.addEventListener("appearance", look);
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);
-    if (list.current) ro?.observe(list.current);
-    return () => { window.removeEventListener("resize", look); window.removeEventListener("appearance", look); ro?.disconnect(); };
-  }, [look, shown.length]);
+    window.addEventListener("resize", fit);
+    window.addEventListener("appearance", fit);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    if (bar.current) ro?.observe(bar.current);
+    void document.fonts?.ready.then(fit);
+    return () => { window.removeEventListener("resize", fit); window.removeEventListener("appearance", fit); ro?.disconnect(); };
+  }, [fit]);
   useEffect(() => { list.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }, [page]);
 
   const down = (p: RailPage) => (e: PointerEvent) => { if (!e.button && e.pointerType !== "touch") drag.current = { page: p, id: e.pointerId, x: e.clientX, y: e.clientY, on: false }; };
@@ -88,11 +96,10 @@ export function Rail({ page, go, counts, version, waiting, onSettings }: { page:
       { id: "settings", label: t("arrange_bar"), icon: SlidersHorizontal, run: onSettings },
     ];
   };
-  const scroll = (by: 1 | -1) => list.current?.scrollBy?.({ top: by * list.current.clientHeight * 0.8 });
   const item = (p: Page, movable: boolean) => {
     const s = screens[p], c = counts[p];
     return (
-      <button key={p} type="button" className="rail-item" data-page={p} aria-current={page === p ? "page" : undefined} title={p === "guide" ? t("guide_key") : t(s.name)} onClick={() => go(p)}
+      <button key={p} type="button" className="rail-item" data-page={p} aria-label={c && c.n > 0 ? `${t(s.short)}, ${c.label}: ${c.n}` : t(s.short)} aria-current={page === p ? "page" : undefined} title={p === "guide" ? t("guide_key") : t(s.name)} onClick={() => go(p)}
         {...(movable ? { onPointerDown: down(p as RailPage), onKeyDown: key(p as RailPage), onContextMenu: rightClick(p as RailPage) } : {})}>
         <s.icon size={18} aria-hidden /><span>{t(s.short)}</span>
         {c && c.n > 0 && <b className="nav-count" aria-label={`${c.label}: ${c.n}`}>{c.n > 99 ? "99+" : c.n}</b>}
@@ -100,16 +107,11 @@ export function Rail({ page, go, counts, version, waiting, onSettings }: { page:
     );
   };
   return (
-    <nav className="rail" aria-label={t("side_nav")}>
+    <nav ref={bar} className="rail" aria-label={t("side_nav")}>
       <img className="rail-mark" src={markUrl} alt="" />
-      <div className={`rail-scroll ${more.up ? "up" : ""} ${more.down ? "down" : ""}`}>
-        {more.up && <button type="button" className="rail-more" tabIndex={-1} aria-hidden title={t("more_above")} onClick={() => scroll(-1)}><ChevronUp size={16} /></button>}
-        <div ref={list} className={`rail-list ${live ? "drag" : ""}`} onScroll={look}>{shown.map((p) => item(p, true))}</div>
-        {more.down && <button type="button" className="rail-more" tabIndex={-1} aria-hidden title={t("more_below")} onClick={() => scroll(1)}><ChevronDown size={16} /></button>}
-      </div>
+      <div ref={list} className={`rail-list ${live ? "drag" : ""}`} style={{ "--n": shown.length } as CSSProperties}>{shown.map((p) => item(p, true))}</div>
       <div className="rail-foot">
         {footPages.map((p) => item(p, false))}
-        {version && <button type="button" className="rail-ver" onClick={() => go("updates")} title={waiting ? t("update_waits") : t("version_is")}>{waiting && <span className="ver-dot" role="img" aria-label={t("update_waits")} />}<bdi>{version}</bdi></button>}
       </div>
       {menu && <PopMenu label={`${t("rail_menu")}: ${t(screens[menu.page].name)}`} at={menu} back={menu.back} items={items(menu.page)} onClose={closeMenu} />}
     </nav>
