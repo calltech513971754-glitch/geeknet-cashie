@@ -2,10 +2,12 @@
 //! projects, work items, time and hour bank, exchange rates, daily series, branding, reports and
 //! the background loop guard. Sensitive actions are recorded in the audit log by the store.
 
+use super::report_cmds::in_background;
 use super::{err, AppState, CmdResult};
 use geeknet_core::biz::{Client, Contract, WorkItem};
 use geeknet_core::brand::Branding;
 use geeknet_core::guard::GuardConfig;
+use geeknet_core::projectsum::{ProjectCosts, ProjectRules, ProjectScope, ProjectView};
 use geeknet_core::report::ReportRequest;
 use geeknet_core::subs::{ConversationQuery, Subscription};
 use geeknet_core::timeline::SeriesFilter;
@@ -13,7 +15,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// The desktop app has one local user; roles are still checked by the store (see Settings → roles).
-const ACTOR: &str = "owner";
+pub(crate) const ACTOR: &str = "owner";
 
 fn since_days(days: i64) -> String {
     (chrono::Utc::now() - chrono::Duration::days(days)).to_rfc3339()
@@ -97,10 +99,19 @@ pub async fn set_subscription_power(app: AppHandle, state: State<'_, AppState>, 
 #[tauri::command]
 pub fn list_conversations(state: State<AppState>, query: ConversationQuery) -> CmdResult<Value> {
     state.store(|s| {
-        s.sync_conversations()?;
         let (items, total) = s.list_conversations(&query)?;
         Ok(json!({ "items": items, "total": total }))
     })
+}
+
+#[tauri::command]
+pub fn conversation_filters(state: State<AppState>) -> CmdResult<geeknet_core::subs::ConversationFilters> {
+    state.store(|s| s.conversation_filters())
+}
+
+#[tauri::command]
+pub fn assign_conversations(state: State<AppState>, ids: Vec<String>, project_id: Option<i64>) -> CmdResult<usize> {
+    state.store(|s| s.assign_conversations(&ids, project_id, ACTOR))
 }
 
 /// How much chosen conversations add up to (API money and the subscription estimate apart).
@@ -147,6 +158,49 @@ pub fn set_project_alias(state: State<AppState>, folder: String, name: Option<St
 #[tauri::command]
 pub fn assign_conversation(state: State<AppState>, id: String, project_id: Option<i64>, work_item_id: Option<i64>) -> CmdResult<()> {
     state.store(|s| s.assign_conversation(&id, project_id, work_item_id, ACTOR))
+}
+
+// ------------------------------------------------------------------ project summary
+
+#[tauri::command]
+pub async fn project_costs(app: AppHandle, scope: ProjectScope) -> CmdResult<ProjectCosts> {
+    in_background(app, move |s| s.project_costs(&scope)).await
+}
+
+#[tauri::command]
+pub fn project_rules(state: State<AppState>, project_id: i64) -> CmdResult<ProjectRules> {
+    state.store(|s| s.project_rules(project_id))
+}
+
+#[tauri::command]
+pub fn save_project_rules(state: State<AppState>, project_id: i64, rules: ProjectRules) -> CmdResult<ProjectRules> {
+    state.store(|s| s.save_project_rules(project_id, &rules, ACTOR))
+}
+
+/// Conversations into the sum of the chosen projects, or out of it.
+#[tauri::command]
+pub fn choose_project_conversations(state: State<AppState>, project_ids: Vec<i64>, ids: Vec<String>, on: bool) -> CmdResult<()> {
+    state.store(|s| s.choose_project_conversations(&project_ids, &ids, on, ACTOR))
+}
+
+#[tauri::command]
+pub fn project_view(state: State<AppState>) -> CmdResult<ProjectView> {
+    state.store(|s| s.project_view())
+}
+
+#[tauri::command]
+pub fn save_project_view(state: State<AppState>, view: ProjectView) -> CmdResult<()> {
+    state.store(|s| s.save_project_view(&view))
+}
+
+/// The summary as the screen shows it, in the Downloads folder. Returns the path.
+#[tauri::command]
+pub fn export_project_csv(app: AppHandle, headers: Vec<String>, rows: Vec<Vec<String>>) -> CmdResult<String> {
+    let csv = geeknet_core::export::table_csv(&headers, &rows)?;
+    let name = format!("GeekNet_Cashier_project_{}.csv", chrono::Local::now().format("%Y-%m-%d_%H%M%S"));
+    let path = app.path().download_dir().map_err(err)?.join(name);
+    std::fs::write(&path, csv).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// Open a conversation at its provider. Only https links on the provider's own sites are opened.
@@ -741,41 +795,40 @@ pub fn set_brand_logo(state: State<AppState>, data_url: Option<String>) -> CmdRe
     state.store(|s| s.set_brand_logo(data_url.as_deref(), ACTOR))
 }
 
+/// The document and what to look at before it is issued, from one reading.
 #[tauri::command]
-pub fn preview_report(state: State<AppState>, request: ReportRequest, kind: String) -> CmdResult<String> {
-    state.store(|s| {
-        let mut snap = s.build_snapshot(&request)?;
-        snap.number = "טיוטה".into();
-        Ok(geeknet_core::report::render_html(&snap, if kind == "full" { "full" } else { "summary" }))
-    })
+pub async fn preview_report(app: AppHandle, request: ReportRequest, kind: String) -> CmdResult<geeknet_core::report::ReportPreview> {
+    in_background(app, move |s| s.preview_report(&request, &kind)).await
 }
 
 #[tauri::command]
-pub fn issue_report(state: State<AppState>, request: ReportRequest, correct_number: Option<String>) -> CmdResult<Value> {
-    state.store(|s| {
+pub async fn issue_report(app: AppHandle, request: ReportRequest, correct_number: Option<String>) -> CmdResult<Value> {
+    in_background(app, move |s| {
         let (n, v) = s.issue_report(&request, ACTOR, correct_number.as_deref())?;
         Ok(json!({ "number": n, "version": v }))
     })
+    .await
 }
 
 /// Before a report goes out: the hours in it against the hours approved today. With `id`: a report
 /// that was issued; with `request`: one that would be issued now.
 #[tauri::command]
-pub fn check_report_hours(state: State<AppState>, id: Option<i64>, request: Option<ReportRequest>) -> CmdResult<geeknet_core::hourscheck::HoursCheck> {
+pub async fn check_report_hours(app: AppHandle, id: Option<i64>, request: Option<ReportRequest>) -> CmdResult<geeknet_core::hourscheck::HoursCheck> {
     match (id, request) {
-        (Some(id), _) => state.store(|s| s.check_issued_report(id)),
-        (None, Some(r)) => state.store(|s| s.check_new_report(&r)),
+        (Some(id), _) => in_background(app, move |s| s.check_issued_report(id)).await,
+        (None, Some(r)) => in_background(app, move |s| s.check_new_report(&r)).await,
         (None, None) => Err("לא נבחר דוח לבדיקה".into()),
     }
 }
 
 /// The same report with today's hours, as a new version of its number.
 #[tauri::command]
-pub fn reissue_report(state: State<AppState>, id: i64) -> CmdResult<Value> {
-    state.store(|s| {
-        let (n, v) = s.reissue_report(id, ACTOR)?;
+pub async fn reissue_report(app: AppHandle, id: i64, cuts: Option<geeknet_core::logoplace::LogoCuts>) -> CmdResult<Value> {
+    in_background(app, move |s| {
+        let (n, v) = s.reissue_report(id, ACTOR, cuts.unwrap_or_default())?;
         Ok(json!({ "number": n, "version": v }))
     })
+    .await
 }
 
 #[tauri::command]
@@ -792,13 +845,17 @@ pub fn report_html(state: State<AppState>, id: i64) -> CmdResult<String> {
 /// time-limited) into the app's reports folder. The report is never sent anywhere.
 #[tauri::command]
 pub async fn export_report_pdf(state: State<'_, AppState>, id: i64) -> CmdResult<String> {
-    let (html, number, version, kind) = state.store(|s| s.report_html(id))?;
-    let dir = state.inner.lock().map_err(err)?.data_dir.join("reports");
-    std::fs::create_dir_all(&dir).map_err(err)?;
-    let safe = number.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>();
-    let base = dir.join(format!("{safe}-v{version}-{kind}"));
-    let html_path = base.with_extension("html");
-    let pdf_path = base.with_extension("pdf");
+    let dir = super::report_cmds::reports_dir(&state)?;
+    let (html, row) = state.store(|s| Ok((s.report_html(id)?.0, s.get_report(id)?)))?;
+    let stem = geeknet_core::reportshare::file_stem(&row);
+    let html_path = dir.join(format!("{stem}.html"));
+    let pdf_path = dir.join(format!("{stem}.pdf"));
+    // an approval and a mail draft belong to the file that is replaced now
+    state.store(|s| s.report_exported(id))?;
+    let _ = std::fs::remove_file(dir.join(format!("{stem}.eml")));
+    if pdf_path.exists() {
+        std::fs::remove_file(&pdf_path).map_err(|_| "ה־PDF הקודם פתוח בתוכנה אחרת. סוגרים אותו ומנסים שוב.")?;
+    }
     std::fs::write(&html_path, html).map_err(err)?;
     let (h2, p2) = (html_path.clone(), pdf_path.clone());
     tokio::task::spawn_blocking(move || crate::pdf::print_to_pdf(&h2, &p2)).await.map_err(err)??;
@@ -809,8 +866,7 @@ pub async fn export_report_pdf(state: State<'_, AppState>, id: i64) -> CmdResult
 
 #[tauri::command]
 pub fn open_reports_folder(state: State<AppState>) -> CmdResult<()> {
-    let dir = state.inner.lock().map_err(err)?.data_dir.join("reports");
-    std::fs::create_dir_all(&dir).map_err(err)?;
+    let dir = super::report_cmds::reports_dir(&state)?;
     #[cfg(windows)]
     std::process::Command::new("explorer").arg(&dir).spawn().map_err(err)?;
     #[cfg(not(windows))]

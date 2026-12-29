@@ -4,14 +4,20 @@
 //!   stored in UTC and grouped by their own event time, so a late event lands on its real day.
 //! - A missing value is `None`, never 0; a day with some unknown values is marked `partial`.
 //! - Charts read the same rows as everything else: reading never counts anything again.
+//! - With a project, a client or a task: the work that `projectsum::Belongs` counts for it, as in the project summary.
 //! - AI time: cumulative (sum of run durations) and wall-clock (union of overlapping intervals).
 
 use crate::biz::local_date;
 use crate::store::{Result, Store};
-use chrono::{DateTime, NaiveDate, Utc};
+use crate::projectsum::{span_ms, Choice};
+use chrono::{DateTime, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+
+/// The most days that one series or one report covers.
+pub const MAX_DAYS: i64 = 400;
+pub(crate) const DAYS_ERROR: &str = "התקופה צריכה להיות בין יום אחד ל־400 ימים. אפשר לחלק תקופה ארוכה לכמה חלקים.";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SeriesFilter {
@@ -56,38 +62,17 @@ pub struct Series {
     pub totals: DayPoint,
 }
 
-struct Attr {
-    conv_project: HashMap<String, i64>,
-    conv_item: HashMap<String, i64>,
-    folder_project: HashMap<String, i64>,
-    project_client: HashMap<i64, i64>,
-    sub_cache: HashMap<Option<String>, Option<String>>,
-}
-
 impl Store {
-    fn attr(&self) -> Result<Attr> {
-        let mut a = Attr { conv_project: HashMap::new(), conv_item: HashMap::new(), folder_project: HashMap::new(), project_client: HashMap::new(), sub_cache: HashMap::new() };
-        let mut st = self.conn.prepare("SELECT source_session_id, project_id, work_item_id FROM conversations")?;
-        for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?)))? {
-            let (s, p, w) = r?;
-            if let Some(p) = p {
-                a.conv_project.insert(s.clone(), p);
-            }
-            if let Some(w) = w {
-                a.conv_item.insert(s, w);
-            }
+    /// The projects that a filter by project, client or task asks about. None = the filter asks about none of them.
+    fn wanted_projects(&self, f: &SeriesFilter) -> Result<Option<Vec<i64>>> {
+        if f.project_id.is_none() && f.client_id.is_none() && f.work_item_id.is_none() {
+            return Ok(None);
         }
-        let mut st = self.conn.prepare("SELECT match_value, project_id FROM project_mappings WHERE match_kind='folder'")?;
-        for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
-            let (f, p) = r?;
-            a.folder_project.insert(f, p);
-        }
-        let mut st = self.conn.prepare("SELECT id, client_id FROM biz_projects")?;
-        for r in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
-            let (p, c) = r?;
-            a.project_client.insert(p, c);
-        }
-        Ok(a)
+        let mut st = self.conn.prepare(
+            "SELECT p.id FROM biz_projects p WHERE (?1 IS NULL OR p.id=?1) AND (?2 IS NULL OR p.client_id=?2) AND (?3 IS NULL OR p.id=(SELECT w.project_id FROM work_items w WHERE w.id=?3))",
+        )?;
+        let rows = st.query_map(rusqlite::params![f.project_id, f.client_id, f.work_item_id], |r| r.get(0))?;
+        Ok(Some(rows.collect::<std::result::Result<_, _>>()?))
     }
 
     /// Daily series over [from, to] (local dates, inclusive).
@@ -96,17 +81,21 @@ impl Store {
         let tz = self.report_tz()?;
         let from = NaiveDate::parse_from_str(&f.from, "%Y-%m-%d").map_err(|_| crate::store::StoreError::Invalid("bad from".into()))?;
         let to = NaiveDate::parse_from_str(&f.to, "%Y-%m-%d").map_err(|_| crate::store::StoreError::Invalid("bad to".into()))?;
-        if to < from || (to - from).num_days() > 400 {
-            return Err(crate::store::StoreError::Invalid("range must be 1–400 days".into()));
+        if to < from || (to - from).num_days() > MAX_DAYS {
+            return Err(crate::store::StoreError::Invalid(DAYS_ERROR.into()));
         }
-        let mut attr = self.attr()?;
+        let belongs = match self.wanted_projects(f)? {
+            Some(p) => Some(self.belongs(&p)?),
+            None => None,
+        };
+        let mut sub_cache: HashMap<Option<String>, Option<String>> = HashMap::new();
         // widen the UTC window by a day on each side; exact local-day filtering below
         let lo = (from - chrono::Days::new(1)).to_string();
         let hi = (to + chrono::Days::new(2)).to_string();
         let mut st = self.conn.prepare(
             "SELECT COALESCE(started_at, first_seen_at), ended_at, latency_ms, provider, account_id, COALESCE(model_reported, model_requested, model_displayed), channel,
                     session_id, project, input_total, output_total, cache_read, cache_write, reasoning, cost_amount, cost_currency
-               FROM requests WHERE demo=0 AND COALESCE(started_at, first_seen_at) >= ?1 AND COALESCE(started_at, first_seen_at) < ?2",
+               FROM requests WHERE demo=0 AND status IS NOT 'observed' AND COALESCE(started_at, first_seen_at) >= ?1 AND COALESCE(started_at, first_seen_at) < ?2",
         )?;
         #[allow(clippy::type_complexity)]
         let rows: Vec<(String, Option<String>, Option<i64>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Option<i64>, Option<i64>, Option<i64>, Option<i64>, Option<i64>, Option<String>, Option<String>)> = st
@@ -145,11 +134,11 @@ impl Store {
             }
             if let Some(want) = &f.subscription_id {
                 let key = account.clone().or_else(|| provider.as_ref().map(|p| format!("provider:{p}")));
-                let owner = match attr.sub_cache.get(&key) {
+                let owner = match sub_cache.get(&key) {
                     Some(v) => v.clone(),
                     None => {
                         let v = self.subscription_for(provider.as_deref(), account.as_deref())?;
-                        attr.sub_cache.insert(key, v.clone());
+                        sub_cache.insert(key, v.clone());
                         v
                     }
                 };
@@ -157,18 +146,9 @@ impl Store {
                     continue;
                 }
             }
-            if f.project_id.is_some() || f.client_id.is_some() || f.work_item_id.is_some() {
-                let proj = session
-                    .as_ref()
-                    .and_then(|s| attr.conv_project.get(s).copied())
-                    .or_else(|| folder.as_ref().and_then(|fo| attr.folder_project.get(fo).copied()));
-                if f.project_id.is_some() && f.project_id != proj {
-                    continue;
-                }
-                if f.client_id.is_some() && f.client_id != proj.and_then(|p| attr.project_client.get(&p).copied()) {
-                    continue;
-                }
-                if f.work_item_id.is_some() && f.work_item_id != session.as_ref().and_then(|s| attr.conv_item.get(s).copied()) {
+            if let Some(b) = &belongs {
+                let conv = b.conv(&provider, session.as_deref());
+                if !matches!(b.choice(conv, folder.as_deref()), Some(Choice::Auto | Choice::Added)) || (f.work_item_id.is_some() && conv.and_then(|c| c.task) != f.work_item_id) {
                     continue;
                 }
             }
@@ -202,12 +182,9 @@ impl Store {
                 }
                 _ => p.requests_without_cost += 1,
             }
-            let s = DateTime::parse_from_rfc3339(&start).ok().map(|d| d.with_timezone(&Utc).timestamp_millis());
-            let e = end.as_deref().and_then(|e| DateTime::parse_from_rfc3339(e).ok()).map(|d| d.with_timezone(&Utc).timestamp_millis());
-            match (s, e, lat) {
-                (Some(s), Some(e), _) if e >= s => intervals.entry(day).or_default().push((s, e)),
-                (Some(s), _, Some(l)) if l >= 0 => intervals.entry(day).or_default().push((s, s + l)),
-                _ => p.requests_without_duration += 1,
+            match DateTime::parse_from_rfc3339(&start).ok().and_then(|s| span_ms(&s, end.as_deref(), lat)) {
+                Some(x) => intervals.entry(day).or_default().push(x),
+                None => p.requests_without_duration += 1,
             }
         }
         // human time

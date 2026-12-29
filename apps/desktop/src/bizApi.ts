@@ -1,5 +1,6 @@
 // Typed bridge for the business layer (subscriptions, conversations, clients, hours, rates, reports).
 import { call } from "./api";
+import type { LogoCuts, LogoPair, LogoPlacement } from "./logoMath";
 
 export type Subscription = {
   id: string; provider: string; label: string; account_email: string | null; workspace: string | null; plan_kind: string | null; plan_source: string;
@@ -18,12 +19,36 @@ export type PendingAccount = { provider: string | null; account_id: string | nul
 export type Conversation = {
   id: string; provider: string | null; source_session_id: string; tool: string | null; channel: string | null; title: string; title_source: "manual" | "source" | "first_message" | "fallback";
   manual_title: string | null; source_title: string | null; subscription_id: string | null; account_label: string | null; project_id: number | null; project_name: string | null;
-  client_name: string | null; work_item_id: number | null; folder: string | null; requests: number; tokens_known: number | null; open_url: string | null; created_at: string; updated_at: string;
+  client_name: string | null; work_item_id: number | null; folder: string | null;
+  /** not assigned by hand, but it worked in a folder that is mapped to this project */
+  folder_project_id: number | null; folder_project_name: string | null; folder_client_name: string | null;
+  /** projects it was added to by hand in their summary: [id, client · project] */
+  added_to?: [number, string][];
+  /** taken out by hand of the project shown here, which does not count it */
+  taken_out?: boolean; requests: number; tokens_known: number | null; open_url: string | null; created_at: string; updated_at: string;
 };
 
 export type ConvSum = { requests: number; tokens: number | null; requests_without_tokens: number; api_usd: string | null; estimate_usd: string | null; requests_without_cost: number };
 export type SumResult = { rows: { id: string; title: string; provider: string | null; sum: ConvSum }[]; total: ConvSum };
 export type SavedSum = { id: string; name: string; conversations: string[] };
+
+/** What the conversations list can be filtered by. A project id 0 = belongs to no project; an account "" = not known. */
+export type ConvQuery = {
+  q?: string; provider?: string | null; subscription_id?: string | null; project_id?: number | null; client_id?: number | null; limit?: number; offset?: number;
+  project_ids?: number[]; tools?: string[]; accounts?: string[]; from?: string | null; to?: string | null;
+};
+export type ConvFilterOptions = { tools: { key: string; provider: string | null; tool: string | null; conversations: number }[]; accounts: { label: string | null; providers: string[]; conversations: number }[] };
+
+export type ProjectScope = { project_ids: number[]; from: string | null; to: string | null };
+export type CostRow = { key: string; label: string | null; provider: string | null; sum: ConvSum; api_ils: string | null; estimate_ils: string | null };
+/** key "" = requests that came without a conversation. removed = taken out by hand: listed, in no total. */
+export type ConversationCost = CostRow & { choice: "auto" | "added" | "removed"; tool: string | null; account: string | null; accounts: number; last_day: string | null };
+export type ProjectCosts = { total: CostRow | null; by_tool: CostRow[]; by_account: CostRow[]; by_model: CostRow[]; by_month: CostRow[]; by_task: CostRow[]; by_conversation: ConversationCost[] };
+export type ProjectRules = { include: string[]; exclude: string[] };
+export type ProjectPart = "tool" | "account" | "model" | "month" | "task" | "conversation";
+export type ProjectColumn = "requests" | "tokens" | "api_usd" | "estimate_usd" | "value_usd" | "api_ils" | "estimate_ils";
+export type ProjectSort = "value" | "tokens" | "requests" | "name";
+export type ProjectView = { parts: ProjectPart[]; columns: ProjectColumn[]; sort: ProjectSort };
 
 export type Client = { id: number; name: string; kind: "client" | "internal"; contact: string | null; notes: string | null; has_logo: boolean; archived: boolean };
 export type BizProject = { id: number; client_id: number; client_name: string; name: string; kind: "retainer" | "adhoc" | "internal"; archived: boolean; mappings: [string, string][] };
@@ -54,8 +79,21 @@ export type DayPoint = {
 export type Series = { tz: string; days: DayPoint[]; totals: DayPoint };
 export type SeriesFilter = { from: string; to: string; provider?: string | null; subscription_id?: string | null; model?: string | null; client_id?: number | null; project_id?: number | null; work_item_id?: number | null; channel?: string | null };
 export type Branding = { business_name: string; contact: string | null; address: string | null; business_id: string | null; color: string; header: string | null; footer: string | null; terms: string | null; language: string; currency_display: string };
-export type ReportRequest = { client_id: number; project_id: number | null; period_start: string; period_end: string; ai_exposure: "none" | "summary" | "detailed"; show_internal_cost: boolean; include_client_logo: boolean; note: string | null };
-export type ReportRow = { id: number; number: string; version: number; kind: "summary" | "full"; client_id: number; project_id: number | null; period_start: string; period_end: string; created_at: string; created_by: string; pdf_path: string | null; note: string | null };
+export type ReportRequest = { client_id: number; project_id: number | null; period_start: string; period_end: string; ai_exposure: "none" | "summary" | "detailed"; show_internal_cost: boolean; include_client_logo: boolean; note: string | null;
+  customer?: CustomerOptions; manual_total?: { amount: string; currency: "ILS" | "USD" | "EUR" } | null; /** only for this report; null = as remembered */ logos?: LogoPair | null; /** see logoCut.ts */ logo_cuts?: LogoCuts };
+/** "full" is the internal report and "summary" the customer's version, in reports of format 2. */
+export type ReportKind = "full" | "summary";
+/** What the customer's version shows. Remembered. */
+export type CustomerOptions = { hours_per_task: boolean; dates: boolean; outcome: boolean; amounts: boolean; bank_balance: boolean; terms: boolean };
+export type CustomerCheck = { total: string | null; currency: string | null; by_hand: boolean; total_missing: ("undecided" | "no_rate" | "mixed_currency")[]; undecided_minutes: number; ai_words: string[] };
+export type LogoInfo = { data_url: string; width: number; height: number; placement: LogoPlacement; saved: boolean; own: boolean };
+export type ReportLogos = { business_name: string; business: LogoInfo | null; client: LogoInfo | null };
+/** The document and what to look at before it is issued. hours null = the check did not work. */
+export type ReportPreview = { html: string; customer: CustomerCheck; hours: HoursCheck | null };
+export type ReportFile = { file: string | null; opened: boolean; approved: boolean };
+export type ShareDraft = { customer: boolean; phone: string | null; email: string | null; subject: string; text: string };
+export type Prepared = { copied: boolean; opened: boolean; reason: string | null };
+export type ReportRow = { id: number; number: string; version: number; kind: "summary" | "full"; client_id: number; project_id: number | null; period_start: string; period_end: string; created_at: string; created_by: string; pdf_path: string | null; note: string | null; format?: number };
 export type CheckEntry = { id: number; work_date: string; project: string; description: string | null; minutes: number | null; state: string };
 /** The hours in a report against the hours approved today. missing / extra null = the report kept no list of its entries. */
 export type HoursCheck = {
@@ -113,7 +151,7 @@ export const biz = {
   unlinkSubscription: (kind: string, value: string) => call<void>("unlink_subscription", { kind, value }),
   deleteSubscription: (id: string) => call<void>("delete_subscription", { id }),
   setPower: (id: string, on: boolean, reason?: string) => call<{ power: PowerState; results: { run: string; outcome: string; detail: string }[] }>("set_subscription_power", { id, on, reason: reason ?? null }),
-  conversations: (query: { q?: string; provider?: string | null; subscription_id?: string | null; project_id?: number | null; client_id?: number | null; limit?: number; offset?: number }) =>
+  conversations: (query: ConvQuery) =>
     call<{ items: Conversation[]; total: number }>("list_conversations", { query }),
   conversationSum: (ids: string[]) => call<SumResult>("conversation_sum", { ids }),
   savedSums: () => call<SavedSum[]>("saved_sums"),
@@ -121,6 +159,16 @@ export const biz = {
   deleteSum: (id: string) => call<void>("delete_sum", { id }),
   renameConversation: (id: string, title: string | null) => call<void>("rename_conversation", { id, title }),
   assignConversation: (id: string, projectId: number | null, workItemId: number | null) => call<void>("assign_conversation", { id, projectId, workItemId }),
+  assignConversations: (ids: string[], projectId: number | null) => call<number>("assign_conversations", { ids, projectId }),
+  conversationFilters: () => call<ConvFilterOptions>("conversation_filters"),
+  projectCosts: (scope: ProjectScope) => call<ProjectCosts>("project_costs", { scope }),
+  projectRules: (projectId: number) => call<ProjectRules>("project_rules", { projectId }),
+  saveProjectRules: (projectId: number, rules: ProjectRules) => call<ProjectRules>("save_project_rules", { projectId, rules }),
+  /** Conversations into the sum of these projects, or out of it. Adding one from elsewhere needs exactly one project. */
+  chooseProjectConversations: (projectIds: number[], ids: string[], on: boolean) => call<void>("choose_project_conversations", { projectIds, ids, on }),
+  projectView: () => call<ProjectView>("project_view"),
+  saveProjectView: (view: ProjectView) => call<void>("save_project_view", { view }),
+  exportProjectCsv: (headers: string[], rows: string[][]) => call<string>("export_project_csv", { headers, rows }),
   openSafeUrl: (url: string) => call<void>("open_safe_url", { url }),
   getTitlesFromContent: () => call<boolean>("get_titles_from_content"),
   setTitlesFromContent: (on: boolean) => call<void>("set_titles_from_content", { on }),
@@ -165,15 +213,25 @@ export const biz = {
   getBranding: () => call<{ branding: Branding; logo: string | null }>("get_branding"),
   setBranding: (branding: Branding) => call<void>("set_branding", { branding }),
   setBrandLogo: (dataUrl: string | null) => call<void>("set_brand_logo", { dataUrl }),
-  previewReport: (request: ReportRequest, kind: "summary" | "full") => call<string>("preview_report", { request, kind }),
+  previewReport: (request: ReportRequest, kind: "summary" | "full") => call<ReportPreview>("preview_report", { request, kind }),
   issueReport: (request: ReportRequest, correctNumber?: string) => call<{ number: string; version: number }>("issue_report", { request, correctNumber: correctNumber ?? null }),
   /** Before a report goes out: an issued report by its id, or the report that would be issued now. */
   checkReportHours: (what: { id: number } | { request: ReportRequest }) => call<HoursCheck>("check_report_hours", { id: "id" in what ? what.id : null, request: "request" in what ? what.request : null }),
   /** The same report with today's hours: a new version of its number. */
-  reissueReport: (id: number) => call<{ number: string; version: number }>("reissue_report", { id }),
+  reissueReport: (id: number, cuts: LogoCuts | null) => call<{ number: string; version: number }>("reissue_report", { id, cuts }),
   reports: (clientId: number | null) => call<ReportRow[]>("list_reports", { clientId }),
   reportHtml: (id: number) => call<string>("report_html", { id }),
   exportReportPdf: (id: number) => call<string>("export_report_pdf", { id }),
+  reportLogos: (clientId: number) => call<ReportLogos>("report_logos", { clientId }),
+  saveLogoPlaces: (clientId: number, places: LogoPair) => call<void>("save_logo_places", { clientId, places }),
+  customerOptions: () => call<CustomerOptions>("get_customer_options"),
+  setCustomerOptions: (options: CustomerOptions) => call<void>("set_customer_options", { options }),
+  reportFile: (id: number) => call<ReportFile>("report_file_state", { id }),
+  openReportPdf: (id: number) => call<ReportFile>("open_report_pdf", { id }),
+  approveReportPdf: (id: number) => call<ReportFile>("approve_report_pdf", { id }),
+  shareDraft: (id: number) => call<ShareDraft>("report_share_draft", { id }),
+  /** Opens a chat or a mail draft with the approved file. The app itself sends nothing. */
+  shareReport: (a: { id: number; channel: "whatsapp" | "mail"; to: string; subject: string; text: string; internalOk: boolean }) => call<Prepared>("share_report", a),
   openReportsFolder: () => call<void>("open_reports_folder"),
   backups: () => call<BackupInfo[]>("list_backups"),
   checkBackup: (file: string) => call<BackupCheck>("check_backup", { file }),
@@ -224,5 +282,10 @@ export const channelHe: Record<string, string> = {
   managed_runs: "ריצות שהופעלו מהאפליקציה", gateway: "API דרך ה-gateway המקומי", claude_code_hooks: "Claude Code (hooks)", claude_web: "claude.ai באתר", claude_desktop: "אפליקציית Claude",
   ide_extensions: "תוספי VS Code / Visual Studio", chatgpt_web: "ChatGPT באתר", codex_cli: "Codex CLI", gemini_web: "Gemini באתר", gemini_cli: "Gemini CLI", grok_web: "Grok באתר", grok_desktop: "Grok Build",
 };
+/** 2026-12-05 → 05/12/2026 */
+export const dmy = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
+/** Which document a stored report is. Reports from before there were two keep their old names. */
+export const versionOf = (x: ReportRow): "internal" | "customer" | "old" => ((x.format ?? 0) < 2 ? "old" : x.kind === "full" ? "internal" : "customer");
+export const versionHe = (x: ReportRow) => ({ internal: "פנימי", customer: "ללקוח", old: x.kind === "full" ? "מלא" : "סיכום" })[versionOf(x)];
 export const todayLocal = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
 export const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });

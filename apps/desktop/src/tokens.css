@@ -22,6 +22,8 @@
   --on-red:var(--surface);
   --shade:rgb(0 0 0/.6);
   --logo-plate:#ffffff;
+  /* text and lines on white paper, in every theme (a preview of a printed page) */
+  --plate-ink:#2a2356;
   /* names that the pages used before the GeekNet values; each one points to a value above */
   --card:var(--surface);--card-border:var(--line);--border:var(--line2);--ink:var(--text);--ink-2:var(--text2);
   --primary:var(--accent);--primary-2:color-mix(in srgb,var(--accent) 60%,var(--text));--primary-soft:var(--selected);

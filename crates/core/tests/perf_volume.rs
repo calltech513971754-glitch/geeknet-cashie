@@ -4,6 +4,7 @@
 //! PERF_DB=<path> keeps the file and uses it again.
 use chrono::{Duration, SecondsFormat, Utc};
 use geeknet_core::biz::Contract;
+use geeknet_core::projectsum::ProjectScope;
 use geeknet_core::report::ReportRequest;
 use geeknet_core::restore;
 use geeknet_core::signin::{SavedReset, SavedResets, SignIn};
@@ -14,10 +15,14 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 const REQUESTS: i64 = 200_000;
-const SESSIONS: i64 = 5_000;
+/// `PERF_SESSIONS=20000` builds more conversations over the same requests.
+fn sessions() -> i64 {
+    std::env::var("PERF_SESSIONS").ok().and_then(|v| v.parse().ok()).unwrap_or(5_000)
+}
 
 /// Requests over 180 days, more of them in the last month; four makers, six accounts.
 fn build(path: &Path) {
+    let all = sessions();
     let mut s = Store::open(path).unwrap();
     s.seed_prices().unwrap();
     let now = Utc::now();
@@ -33,7 +38,7 @@ fn build(path: &Path) {
         let mut ob = tx.prepare("INSERT INTO observations(source,source_event_id,request_id,payload,received_at) VALUES('claude_transcript',?1,?2,?3,?4)").unwrap();
         let payload = format!("{{\"usage\":{{\"input_total\":1000}},\"pad\":\"{}\"}}", "x".repeat(600));
         for i in 0..REQUESTS {
-            let sess = i * SESSIONS / REQUESTS; // requests of one conversation are close in time
+            let sess = i * all / REQUESTS; // requests of one conversation are close in time
             let (p, acc) = accounts[(sess % 7) as usize];
             // the last 40% of the rows fall in the last 30 days
             let back = if i > REQUESTS * 6 / 10 { (REQUESTS - i) * 43_200 / (REQUESTS * 4 / 10) } else { 43_200 + (REQUESTS * 6 / 10 - i) * 216_000 / (REQUESTS * 6 / 10) };
@@ -49,14 +54,14 @@ fn build(path: &Path) {
         // four of five conversations reported their quota, each with a few readings of two windows
         let mut sn = tx.prepare("INSERT INTO plan_limit_snapshots(provider,session_id,window,used_percentage,resets_at,observed_at,source) VALUES(?1,?2,?3,?4,?5,?6,'claude_statusline')").unwrap();
         let mut me = tx.prepare("INSERT INTO session_meta(session_id,session_name,model,source,first_seen_at,last_seen_at) VALUES(?1,?2,'m','claude_statusline',?3,?3)").unwrap();
-        for sess in 0..SESSIONS {
+        for sess in 0..all {
             let (p, _) = accounts[(sess % 7) as usize];
-            let t = at((SESSIONS - sess) * 50);
+            let t = at((all - sess) * 250_000 / all);
             me.execute(params![format!("sess-{sess:06}"), format!("Conversation {sess}"), t]).unwrap();
             if sess % 5 != 0 {
                 for k in 0..4 {
                     for w in ["five_hour", "seven_day"] {
-                        sn.execute(params![p, format!("sess-{sess:06}"), w, (k * 10) as f64, (now + Duration::hours(3)).to_rfc3339(), at((SESSIONS - sess) * 50 + 10 - k)]).unwrap();
+                        sn.execute(params![p, format!("sess-{sess:06}"), w, (k * 10) as f64, (now + Duration::hours(3)).to_rfc3339(), at((all - sess) * 250_000 / all + 10 - k)]).unwrap();
                     }
                 }
             }
@@ -83,6 +88,10 @@ fn build(path: &Path) {
     s.set_sign_ins("anthropic", &[who("anthropic", "acc-a1")]).unwrap();
     s.set_sign_ins("openai", &[who("openai", "acc-o1")]).unwrap();
     s.sync_conversations().unwrap();
+}
+
+fn day_of(days_ago: i64) -> String {
+    (Utc::now() - Duration::days(days_ago)).format("%Y-%m-%d").to_string()
 }
 
 /// Warm once, then five runs: the middle and the worst, in ms.
@@ -120,6 +129,29 @@ fn a_year_of_work() {
     time("list_requests (main screen, existing)", || s.list_requests(&newest).unwrap());
     time("list_conversations (500, existing)", || s.list_conversations(&ConversationQuery { limit: Some(500), ..Default::default() }).unwrap());
     time("offers_state", || s.offers_state(now).unwrap());
+    // the filters of the conversations list and the project summary: half of the 40 folders are mapped
+    let own = s.add_client("Own", "internal", None, None).unwrap();
+    let projects: Vec<i64> = (0..20).map(|i| s.add_project(own, &format!("P{i}"), "internal").unwrap()).collect();
+    for (i, p) in projects.iter().enumerate() {
+        s.map_project(*p, "folder", &format!("project-{i}"), "owner").unwrap();
+    }
+    let page = |q: ConversationQuery| s.list_conversations(&ConversationQuery { limit: Some(25), ..q }).unwrap().1;
+    time("list_conversations, first after a change", || { s.set_setting("perf", "1").unwrap(); page(Default::default()) });
+    time("list_conversations, no filter", || page(Default::default()));
+    println!("  {} of the project", page(ConversationQuery { project_ids: projects[..3].to_vec(), ..Default::default() }));
+    time("list_conversations, 3 projects", || page(ConversationQuery { project_ids: projects[..3].to_vec(), ..Default::default() }));
+    // with many choices by hand
+    let far = s.list_conversations(&ConversationQuery { project_ids: vec![0], limit: Some(500), ..Default::default() }).unwrap().0;
+    s.choose_project_conversations(&projects[..1], &far.into_iter().map(|c| c.id).collect::<Vec<_>>(), true, "owner").unwrap();
+    time("list_conversations, 3 projects, 500 by hand", || page(ConversationQuery { project_ids: projects[..3].to_vec(), ..Default::default() }));
+    time("list_requests, 3 projects, 500 by hand", || s.list_requests(&Filter { project_ids: projects[..3].to_vec(), ..newest.clone() }).unwrap());
+    s.save_project_rules(projects[0], &Default::default(), "owner").unwrap();
+    time("list_conversations, account + dates", || page(ConversationQuery { accounts: vec!["a@b.c".into(), "".into()], from: Some(day_of(20)), to: Some(day_of(10)), ..Default::default() }));
+    time("list_conversations, search", || page(ConversationQuery { q: Some("conversation 19".into()), ..Default::default() }));
+    time("conversation_filters", || s.conversation_filters().unwrap());
+    time("list_requests, 3 projects", || s.list_requests(&Filter { project_ids: projects[..3].to_vec(), ..newest.clone() }).unwrap());
+    let scope = ProjectScope { project_ids: projects[..3].to_vec(), ..Default::default() };
+    time("project_costs, 3 projects, everything", || s.project_costs(&scope).unwrap());
     let ids: Vec<String> = s.list_conversations(&ConversationQuery { limit: Some(200), ..Default::default() }).unwrap().0.into_iter().map(|c| c.id).collect();
     assert_eq!(ids.len(), 200);
     time("list_conversations (page of 200)", || s.list_conversations(&ConversationQuery { limit: Some(200), ..Default::default() }).unwrap());
@@ -146,6 +178,40 @@ fn a_year_of_work() {
     plan(&c, "bank alert row", "SELECT id, evidence FROM alerts WHERE rule=?1 LIMIT 1");
     plan(&c, "bank purchases", "SELECT COALESCE(MAX(id),0) FROM bank_ledger WHERE contract_id=?1 AND time_entry_id IS NULL AND minutes>0");
     plan(&c, "provider used", "SELECT EXISTS(SELECT 1 FROM requests WHERE provider=?1 AND demo=0 AND first_seen_at>=?2) OR EXISTS(SELECT 1 FROM plan_limit_snapshots WHERE provider=?1 AND observed_at>=?2)");
+}
+
+/// One report over the whole volume: half of the 40 folders belong to one client, with 100 tasks.
+#[test]
+#[ignore = "builds a database of a few hundred MB; run by hand"]
+fn a_report_over_a_year_of_work() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cashier.sqlite");
+    match std::env::var_os("PERF_DB").map(PathBuf::from).filter(|p| p.exists()) {
+        Some(p) => { Store::open(&p).unwrap().backup_to(&path).unwrap(); }
+        None => build(&path),
+    }
+    let s = Store::open(&path).unwrap();
+    let client = s.add_client("Own", "client", None, None).unwrap();
+    let projects: Vec<i64> = (0..20).map(|i| s.add_project(client, &format!("P{i}"), "adhoc").unwrap()).collect();
+    for (i, p) in projects.iter().enumerate() {
+        s.map_project(*p, "folder", &format!("project-{i}"), "owner").unwrap();
+    }
+    let ids: Vec<String> = s.list_conversations(&ConversationQuery { limit: Some(500), ..Default::default() }).unwrap().0.into_iter().map(|c| c.id).collect();
+    for (i, id) in ids.iter().enumerate() {
+        let p = projects[i % projects.len()];
+        let w = geeknet_core::biz::WorkItem { project_id: p, kind: "development".into(), title: format!("Task {i}"), weight: "1".into(), ..Default::default() };
+        if i < 100 {
+            let w = s.add_work_item(&w, "owner").unwrap();
+            s.assign_conversation(id, Some(p), Some(w), "owner").unwrap();
+        }
+    }
+    let req = ReportRequest { client_id: client, project_id: None, period_start: day_of(200), period_end: day_of(0), ai_exposure: "detailed".into(), show_internal_cost: true, ..Default::default() };
+    let snap = s.build_snapshot(&req).unwrap();
+    println!("tasks {}, requests {:?}", snap.items.len(), snap.ai.as_ref().and_then(|a| a.total.as_ref()).map(|t| t.sum.requests));
+    time("build_snapshot, 20 projects, 100 tasks", || s.build_snapshot(&req).unwrap());
+    time("check_new_report", || s.check_new_report(&req).unwrap());
+    let one = ReportRequest { project_id: Some(projects[0]), ..req };
+    time("build_snapshot, one project", || s.build_snapshot(&one).unwrap());
 }
 
 /// The start of the app with a restore waiting: what the person waits for with no window on screen.

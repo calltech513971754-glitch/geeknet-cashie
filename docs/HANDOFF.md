@@ -1,3 +1,42 @@
+# Handoff — 2026-12-29 (several accounts, disconnected accounts)
+
+- `claude_dirs.rs` finds the folders (the owner's own settings only, no other computer's paths). `claude_usage_run` asks every folder
+  in one round; the usual folder is always asked without `CLAUDE_CONFIG_DIR`. `plan.rs::plan_usage` keeps accounts without an id apart by e-mail.
+- `accountwatch.rs`: `watch_accounts(provider, answers, whole)`. "Signed out" is asked twice before it counts, a missing folder counts
+  after two rounds, no answer changes nothing. `settings`: `account_watch`, `account_watch_ignored`.
+- `accounts.rs`: signs in with the tool's own program in a console window; added accounts live in `<data>/claude-accounts/account-*`
+  (`settings`: `claude_added_dirs`), are signed out by Claude Code itself, and only a folder made a moment ago is ever deleted.
+- Open: a real sign-in, `claude.cmd` and the console on Windows.
+
+# Handoff — 2026-12-29 (reports after QA)
+
+- A report reads the requests once (`Store::report_ai`). 200,000 requests, 20,000 conversations, 20 projects and 100 tasks: 0.16 s
+  (was 37 s on the same data). `cargo test -p geeknet-core --release --test perf_volume a_report -- --ignored --nocapture` with `PERF_SESSIONS=20000`.
+- `preview_report` answers with the document, the hours check and the notes together. The slow commands run on their own thread and
+  database connection (`report_cmds::in_background`), so the window does not wait.
+- Logos: the uploaded picture stays in the settings. `logoCut.ts` draws the seen part when a report is made, and
+  `LogoPlacement::for_report` refuses a cut logo without it. `brand::plain_picture` drops everything that is not the picture.
+  A corrected version uses the pictures of the version before it.
+- Open and share use a private copy of the checked bytes (`<data>/report-copies`). Copies and mail drafts go after a day, on the next
+  use of the reports screen.
+- A report covers up to 400 days. The number is a choice now, not a limit of the counting (`timeline::MAX_DAYS`).
+- Open: the pages with the new content policy were not printed or shown in a real browser here; Windows CI prints samples.
+
+# Handoff — 2026-12-29 (project summary, filters)
+
+- `crates/core/src/projectsum.rs`: which requests belong to a project = the conversation's project, else its mapped folder, then the
+  owner's changes (`settings`: `project_rules:<id>`). `choose_project_conversations` keeps only choices that differ from the automatic
+  one. What to show: `settings` `project_view`. A conversation taken out is listed with its numbers, which are in no total.
+- `subs.rs::list_conversations` reads in two steps (which fit, then the shown page) and `sync_conversations` does nothing when no
+  connection wrote since the last time. 20,000 conversations over 200,000 requests: 15 ms, 255 ms right after a change (was 590).
+  `PERF_SESSIONS=20000 cargo test -p geeknet-core --release --test perf_volume a_year -- --ignored --nocapture`.
+- `projectsum.rs::Belongs` is the one rule of what a project counts: by (maker, session), with the changes by hand. The summary, the
+  reports (tool table, tasks, models, AI time), the daily series, the list filter and the activity table all use it. The list shows
+  on the row what was added or taken out by hand; "no project" lists what no project counts.
+- Assigning a conversation (one, several, or from a timer) ends the choices by hand that would contradict it (`forget_choices`).
+- `projectSum.ts` builds the words, the text and the CSV table; `export_project_csv` protects and writes it. `project.css` loads after `styles.css`.
+- Open: not seen in a real window (1093x560, 760, 360 px), NVDA, the CSV in a real Excel.
+
 # Handoff — 2026-12-29 (accounts, resets, reports inbox, sums)
 
 - `crates/core/src/signin.rs`: which account each tool is signed in to here (`settings`: `sign_in:<provider>`, `sign_in_at:<provider>`;

@@ -6,6 +6,7 @@ import { Dock } from "./components/Dock";
 import { Rail } from "./components/Rail";
 import { LoopGuard } from "./components/LoopGuard";
 import { FablePopupOpener } from "./components/FableAlarm";
+import { LostAccounts } from "./components/LostAccounts";
 import { ResetAlerts } from "./components/ResetAlerts";
 import { AutoUpdater } from "./components/AutoUpdater";
 import { BugReportDialog } from "./components/BugReport";
@@ -158,6 +159,7 @@ export default function App() {
         {reporting && <BugReportDialog onClose={() => setReporting(false)} onSent={() => setReportsKey((k) => k + 1)} />}
         <LoopGuard />
         <ResetAlerts />
+        {(!info?.demo || info.preview) && <LostAccounts />}
         <FablePopupOpener />
         <Dock page={page} go={goHome} area={main} onSettings={() => openLook("dock")} />
       </div>

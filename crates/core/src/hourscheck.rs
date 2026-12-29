@@ -44,7 +44,7 @@ pub struct HoursCheck {
 impl Store {
     /// The check for a report that is about to be issued now.
     pub fn check_new_report(&self, req: &ReportRequest) -> Result<HoursCheck> {
-        self.compare_hours(&self.build_snapshot(req)?)
+        self.compare_hours(&self.snapshot_of_hours(req)?)
     }
 
     /// The check for a report that was already issued, against the hours approved today.
@@ -60,12 +60,25 @@ impl Store {
     }
 
     /// Issue the same report again with today's hours: a new version of the same number.
-    pub fn reissue_report(&self, id: i64, actor: &str) -> Result<(String, i64)> {
+    /// `cuts` = the logos cut as they stand in the settings, for a report from before the pictures were kept in it.
+    pub fn reissue_report(&self, id: i64, actor: &str, cuts: crate::logoplace::LogoCuts) -> Result<(String, i64)> {
         let snap = self.report_snapshot(id)?;
-        self.issue_report(&snap.request, actor, Some(&snap.number))
+        // the customer's row keeps no internal choices and no note: they come from the internal row of the same version
+        let internal: Option<i64> = self
+            .conn
+            .query_row("SELECT id FROM reports WHERE number=?1 AND version=?2 AND kind='full'", params![snap.number, snap.version], |r| r.get(0))
+            .optional()?;
+        let last = match internal {
+            Some(i) if i != id => self.report_snapshot(i)?,
+            _ => snap,
+        };
+        let (mut request, number) = (last.request.clone(), last.number.clone());
+        request.logo_cuts = cuts;
+        // the pictures stay as they were: a logo that was cut can't be cut again here
+        self.issue_with_logos(&request, actor, Some(&number), Some(last).filter(|l| l.logos_plain))
     }
 
-    fn compare_hours(&self, snap: &Snapshot) -> Result<HoursCheck> {
+    pub(crate) fn compare_hours(&self, snap: &Snapshot) -> Result<HoursCheck> {
         let r = &snap.request;
         let mut st = self.conn.prepare(
             "SELECT t.id, t.work_date, p.name, t.description, t.minutes, t.state FROM time_entries t JOIN biz_projects p ON p.id=t.project_id
@@ -185,12 +198,35 @@ mod tests {
         assert_eq!((ids(&k.missing), ids(&k.extra)), (vec![fixed, late], vec![first]));
         assert_eq!(k.extra.unwrap()[0].state, "superseded");
 
-        let (number, version) = s.reissue_report(r, "owner").unwrap();
+        let (number, version) = s.reissue_report(r, "owner", Default::default()).unwrap();
         assert_eq!(version, 2);
         let rows = s.list_reports(Some(c)).unwrap();
         assert!(rows.iter().all(|x| x.number == number));
         assert_eq!(s.check_issued_report(rows[0].id).unwrap().state, "match");
         assert_eq!(s.check_issued_report(r).unwrap().newer_version, Some(2), "the old version points at the new one");
+    }
+
+    #[test]
+    fn a_report_from_before_can_be_corrected_after_its_logo_was_cut() {
+        use crate::logoplace::{Crop, LogoCuts, LogoPair, LogoPlacement};
+        use base64::Engine;
+        let png = |w: u32, h: u32| {
+            let chunk = |kind: &[u8], body: &[u8]| [&(body.len() as u32).to_be_bytes()[..], kind, body, b"crc."].concat();
+            let head = [&w.to_be_bytes()[..], &h.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
+            let b = [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &head), &chunk(b"IDAT", b"x"), &chunk(b"IEND", b"")].concat();
+            format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))
+        };
+        let mut s = Store::open_in_memory().unwrap();
+        let (c, p) = seed(&s);
+        approve(&mut s, p, None, "2026-12-02", 120);
+        let r = issue(&s, c);
+        s.conn.execute("UPDATE reports SET snapshot=json_remove(snapshot,'$.logos_plain')", []).unwrap();
+        s.conn.execute("UPDATE reports SET snapshot=json_set(snapshot,'$.request.include_client_logo',json('true'))", []).unwrap();
+        s.set_client_logo(c, Some(&png(400, 200))).unwrap();
+        let cut = LogoPlacement { crop: Crop { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }, ..LogoPlacement::auto((400, 200)) };
+        s.save_logo_places(c, &LogoPair { business: None, client: Some(cut) }, "owner").unwrap();
+        assert!(s.reissue_report(r, "owner", LogoCuts::default()).is_err());
+        assert_eq!(s.reissue_report(r, "owner", LogoCuts { business: None, client: Some(png(200, 200)) }).unwrap().1, 2);
     }
 
     #[test]

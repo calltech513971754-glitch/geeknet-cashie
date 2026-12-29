@@ -52,7 +52,23 @@ jobs:
         working-directory: apps/desktop
         run: npx vite build
       - name: Rust tests (all crates)
+        env:
+          GEEKNET_PDF_SAMPLES: ${{ github.workspace }}/pdf-samples
         run: cargo test --workspace --release
+      # Invented data. The pages as Edge printed them, to look at before a release.
+      - name: Keep the sample reports
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: GeekNet_Cashier-sample-reports-${{ github.sha }}
+          path: pdf-samples/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Look at the printed sample reports
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y poppler-utils
+          python3 .github/scripts/check-sample-pdf.py pdf-samples
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 

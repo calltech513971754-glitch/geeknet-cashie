@@ -51,14 +51,14 @@ pub struct SumResult {
 }
 
 #[derive(Default)]
-struct Acc {
+pub(crate) struct Acc {
     s: Sum,
     api: Option<Decimal>,
     est: Option<Decimal>,
 }
 
 impl Acc {
-    fn add(&mut self, tokens: Option<i64>, cost: Option<Decimal>, api: bool) {
+    pub(crate) fn add(&mut self, tokens: Option<i64>, cost: Option<Decimal>, api: bool) {
         self.s.requests += 1;
         match tokens {
             Some(t) => self.s.tokens = Some(self.s.tokens.unwrap_or(0) + t),
@@ -72,7 +72,14 @@ impl Acc {
             None => self.s.requests_without_cost += 1,
         }
     }
-    fn done(mut self) -> Sum {
+    /// Real API money and the estimate together.
+    pub(crate) fn worth(&self) -> Option<Decimal> {
+        self.api.map_or(self.est, |a| Some(a + self.est.unwrap_or_default()))
+    }
+    pub(crate) fn count(&self) -> i64 {
+        self.s.requests
+    }
+    pub(crate) fn done(mut self) -> Sum {
         self.s.api_usd = self.api.map(|d| d.round_dp(4).to_string());
         self.s.estimate_usd = self.est.map(|d| d.round_dp(4).to_string());
         self.s

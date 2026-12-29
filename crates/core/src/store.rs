@@ -552,6 +552,8 @@ pub(crate) const MIGRATIONS: &[&str] = &[
 
 pub struct Store {
     pub(crate) conn: Connection,
+    /// What the database looked like after the last `sync_conversations` (writes of others, own writes).
+    pub(crate) synced: std::cell::Cell<Option<(i64, i64)>>,
 }
 
 pub fn now() -> String {
@@ -630,6 +632,9 @@ pub struct Filter {
     /// its own conversation.
     #[serde(default)]
     pub per_session: Option<u32>,
+    /// Only requests of these projects: the conversation's own project, else the one its folder is mapped to.
+    #[serde(default)]
+    pub project_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -773,7 +778,7 @@ impl Store {
         }
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        let mut s = Store { conn };
+        let mut s = Store { conn, synced: Default::default() };
         s.migrate()?;
         Ok(s)
     }
@@ -1366,6 +1371,20 @@ impl Store {
         push("agent =", &f.agent);
         push("first_seen_at >=", &f.since);
         push("first_seen_at <", &f.until);
+        if !f.project_ids.is_empty() {
+            // the same rule as `projectsum::Belongs`, choices by hand included
+            const CONV: &str = "FROM conversations c WHERE c.source_session_id=requests.session_id AND c.provider IS requests.provider";
+            let project = format!("COALESCE((SELECT c.project_id {CONV}), (SELECT m.project_id FROM project_mappings m WHERE m.match_kind='folder' AND m.match_value=requests.project))");
+            let rules: Vec<_> = self.all_project_rules()?.into_iter().filter(|(p, _)| f.project_ids.contains(p)).collect();
+            let mut any = vec![format!("{project} IN ({})", f.project_ids.iter().filter(|p| !rules.iter().any(|r| r.0 == **p)).map(i64::to_string).collect::<Vec<_>>().join(","))];
+            for (p, r) in rules {
+                args.push(serde_json::to_string(&r.exclude)?);
+                any.push(format!("({project}={p} AND NOT EXISTS(SELECT 1 {CONV} AND c.id IN (SELECT value FROM json_each(?{}))))", args.len()));
+                args.push(serde_json::to_string(&r.include)?);
+                any.push(format!("(SELECT c.id {CONV}) IN (SELECT value FROM json_each(?{}))", args.len()));
+            }
+            sql.push_str(&format!(" AND ({})", any.join(" OR ")));
+        }
         if let Some(n) = f.per_session {
             sql.push_str(&format!(
                 " AND id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY provider, COALESCE(session_id, 'req:' || id) ORDER BY first_seen_at DESC, id DESC) AS rn

@@ -306,6 +306,7 @@ impl Store {
             crate::brand::validate_logo_data_url(d)?;
         }
         self.conn.execute("UPDATE clients SET logo=?2, updated_at=?3 WHERE id=?1", params![id, data_url, now()])?;
+        self.forget_logo_place(&crate::logoplace::client_key(id))?;
         self.audit("user", "client_logo", &id.to_string(), "ok", None)
     }
 

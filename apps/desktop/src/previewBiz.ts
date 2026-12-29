@@ -1,5 +1,7 @@
 // Browser-preview answers for the business commands. Everything here is DEMO data (labelled in the UI).
-import type { BackupInfo, BizOverview, Conversation, ConvTimer, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
+import { previewProject, type ProjectDemo } from "./previewProject";
+import type { BackupInfo, BizOverview, Conversation, ConvTimer, CustomerOptions, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
+import { auto } from "./logoMath";
 
 const now = Date.now();
 const iso = (minsAgo: number) => new Date(now - minsAgo * 60000).toISOString();
@@ -24,13 +26,13 @@ let subs: SubItem[] = [
     power: { ...power("sub-c", true), control: "monitor_only", enforced_channels: [], monitor_only_channels: ["grok_web", "grok_desktop"], running_managed: 0 }, usage_24h: usage(3, null, null), usage_30d: usage(20, null, null), links: [] },
 ];
 
-const conv = (i: number, title: string, src: Conversation["title_source"], project: string | null): Conversation => ({
+const conv = (i: number, title: string, src: Conversation["title_source"], project: string | null, folder = "GeekNet One"): Conversation => ({
   id: `conv-${i}`, provider: i % 3 === 2 ? "openai" : "anthropic", source_session_id: `demo-session-${i}abcdef`, tool: i % 3 === 2 ? "codex" : "claude_code", channel: "cli", title, title_source: src,
   manual_title: src === "manual" ? title : null, source_title: src === "source" ? title : null, subscription_id: "sub-a", account_label: "demo-a@example.com", project_id: project ? 1 : null, project_name: project,
-  client_name: project ? "לקוח הדגמה בע״מ" : null, work_item_id: null, folder: "GeekNet One", requests: 10 + i * 3, tokens_known: i === 4 ? null : 20000 * i, open_url: null, created_at: iso(i * 300), updated_at: iso(i * 20),
+  client_name: project ? "לקוח הדגמה בע״מ" : null, work_item_id: null, folder, folder_project_id: null, folder_project_name: null, folder_client_name: null, requests: 10 + i * 3, tokens_known: i === 4 ? null : 20000 * i, open_url: null, created_at: iso(i * 300), updated_at: iso(i * 20),
 });
 const conversations: Conversation[] = [
-  conv(1, "הדגמה: תיקון כפתור ייצוא", "source", "אתר תדמית"), conv(2, "מסך תשלום חדש", "manual", "אתר תדמית"), conv(3, "תסדר את בדיקות הקופה שנכשלות", "first_message", null),
+  conv(1, "הדגמה: תיקון כפתור ייצוא", "source", "אתר תדמית"), conv(2, "מסך תשלום חדש", "manual", "אתר תדמית"), conv(3, "תסדר את בדיקות הקופה שנכשלות", "first_message", null, "site-demo"),
   conv(4, "Claude · GeekNet One · " + day(1) + " · #demo4a", "fallback", null), conv(5, "עדכון מסמך אפיון", "source", null),
 ];
 
@@ -65,7 +67,14 @@ const point = (n: number): DayPoint => {
 };
 let guard: GuardConfig = { mode: "enforce", response_secs: 60, stop_timeout_secs: 10, sound: true, quiet_from: null, quiet_to: null, burn_tokens: 1_000_000, continue_minutes: 30 };
 let fromContent = true;
-const reports: ReportRow[] = [{ id: 1, number: "GN-2026-0001", version: 1, kind: "summary", client_id: 1, project_id: 1, period_start: day(30), period_end: day(1), created_at: iso(600), created_by: "owner", pdf_path: null, note: null }];
+const reports: ReportRow[] = [{ id: 1, number: "GN-2026-0001", version: 1, kind: "summary", client_id: 1, project_id: 1, period_start: day(30), period_end: day(1), created_at: iso(600), created_by: "owner", pdf_path: null, note: null, format: 2 }];
+// a wide drawn shape instead of a real logo (the app itself takes only PNG and JPEG)
+const shape = (text: string, w: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="100"><rect width="${w}" height="100" rx="16" fill="darkslateblue"/><text x="50%" y="64" font-size="42" font-family="Arial" fill="white" text-anchor="middle">${text}</text></svg>`)}`;
+const demoLogos = { business_name: "GeekNet", business: { data_url: shape("LOGO", 400), width: 400, height: 100, placement: auto({ width: 400, height: 100 }), saved: false, own: false }, client: { data_url: shape("DEMO", 200), width: 200, height: 100, placement: auto({ width: 200, height: 100 }), saved: false, own: true } };
+let customerOptions: CustomerOptions = { hours_per_task: true, dates: false, outcome: false, amounts: true, bank_balance: false, terms: true };
+const demoHours = { state: "differ", approved_minutes: 780, report_minutes: 720, difference_minutes: -60, pending_minutes: 45, newer_version: null, extra: [],
+  missing: [{ id: 9, work_date: day(2), project: "אתר תדמית", description: "תיקוני טופס (הדגמה)", minutes: 60, state: "approved" }] };
+const reportFile = { file: "GN-2026-0001-v1.pdf", opened: false, approved: false };
 const reportHtml = `<!doctype html><html dir="rtl" lang="he"><body style="font-family:Segoe UI,Arial;padding:24px"><h2>דוח הדגמה</h2><p>בתצוגת הדפדפן אין נתונים אמיתיים. באפליקציה הדוח נבנה מהנתונים שלך ונשמר כ־PDF.</p><p><strong>מסמך זה אינו חשבונית מס.</strong></p></body></html>`;
 
 const backups: BackupInfo[] = [
@@ -73,8 +82,13 @@ const backups: BackupInfo[] = [
   { file: "cashier-pre-migration-v8-20261221T070000Z-0a1b2c3d.sqlite", kind: "before_update", created_at: "2026-12-21T07:00:00Z", size_bytes: 15_900_000 },
 ];
 
+const projectDemo: ProjectDemo = { conversations, overview, items };
+export const demoFolders = (ids: number[]) => overview.projects.filter((x) => ids.includes(x.id)).flatMap((x) => x.mappings.map((m) => m[1]));
+
 export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: boolean; value?: unknown } {
   const ok = (value?: unknown) => ({ hit: true, value: value ?? null });
+  const p = previewProject(cmd, args, projectDemo);
+  if (p.hit) return p;
   switch (cmd) {
     case "subscriptions_overview": return ok({ items: subs, pending: [{ provider: "anthropic", account_id: "demo-acc-c", email: "demo-c@example.com", requests: 7, last_at: iso(40) }] });
     case "set_subscription_power": {
@@ -83,11 +97,6 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
     }
     case "add_subscription": case "update_subscription": case "link_subscription": case "unlink_subscription":
       throw new Error("תצוגת דפדפן: שינויים זמינים רק באפליקציה");
-    case "list_conversations": {
-      const q = ((args.query ?? {}) as { q?: string; limit?: number; offset?: number });
-      const f = conversations.filter((c) => !q.q || c.title.includes(q.q));
-      return ok({ items: f.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? 50)), total: f.length });
-    }
     case "conversation_sum": {
       const rows = (args.ids as string[]).flatMap((id) => { const c = conversations.find((x) => x.id === id); return c ? [{ id, title: c.title, provider: c.provider, sum: { requests: c.requests, tokens: c.tokens_known, requests_without_tokens: c.tokens_known == null ? c.requests : 0, api_usd: c.provider === "openai" ? "1.25" : null, estimate_usd: c.tokens_known == null ? null : (c.tokens_known / 20000).toFixed(2), requests_without_cost: c.tokens_known == null ? c.requests : 0 } }] : []; });
       const add = (k: "api_usd" | "estimate_usd") => { const v = rows.map((r) => r.sum[k]).filter((x) => x != null); return v.length ? v.reduce((s, x) => s + Number(x), 0).toFixed(2) : null; };
@@ -127,9 +136,19 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
     case "get_report_tz": return ok("Asia/Jerusalem");
     case "get_branding": return ok({ branding: { business_name: "GeekNet", contact: null, address: null, business_id: null, color: "#7c4dff", header: null, footer: null, terms: null, language: "he", currency_display: "ILS" }, logo: null });
     case "list_reports": return ok(reports);
-    case "report_html": case "preview_report": return ok(reportHtml);
-    case "check_report_hours": return ok({ state: "differ", approved_minutes: 780, report_minutes: 720, difference_minutes: -60, pending_minutes: 45, newer_version: null, extra: [],
-      missing: [{ id: 9, work_date: day(2), project: "אתר תדמית", description: "תיקוני טופס (הדגמה)", minutes: 60, state: "approved" }] });
+    case "report_html": return ok(reportHtml);
+    case "preview_report": return ok({ html: reportHtml, hours: demoHours, customer: { total: "1250", currency: "ILS", by_hand: false, total_missing: [], undecided_minutes: 0, ai_words: [] } });
+    case "report_logos": return ok(demoLogos);
+    case "save_logo_places": return ok();
+    case "get_customer_options": return ok(customerOptions);
+    case "set_customer_options": customerOptions = args.options as CustomerOptions; return ok();
+    case "export_report_pdf": Object.assign(reportFile, { opened: false, approved: false }); reports[0].pdf_path = reportFile.file; return ok(reportFile.file);
+    case "report_file_state": return ok({ ...reportFile });
+    case "open_report_pdf": reportFile.opened = true; return ok({ ...reportFile });
+    case "approve_report_pdf": reportFile.approved = true; return ok({ ...reportFile });
+    case "report_share_draft": return ok({ customer: true, phone: "050-0000000", email: null, subject: "סיכום עבודה (הדגמה)", text: "שלום,\nמצורף סיכום העבודה." });
+    case "share_report": return ok({ copied: false, opened: false, reason: "זמין רק באפליקציית שולחן העבודה" });
+    case "check_report_hours": return ok(demoHours);
     case "list_backups": return ok(backups);
     case "check_backup": return ok({ info: backups.find((b) => b.file === args.file) ?? backups[0], backup: { schema_version: 8, requests: 5100, clients: 2, time_entries: 31, last_activity_at: "2026-12-21T06:58:00Z" }, now: { schema_version: 9, requests: 6240, clients: 3, time_entries: 40, last_activity_at: iso(3) } });
     case "restore_backup": case "reissue_report": case "open_backups_folder": throw new Error("זמין רק באפליקציית שולחן העבודה");
