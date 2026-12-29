@@ -23,7 +23,7 @@ export function picture(b64) {
 export function reportNumber(now = new Date(), random = crypto.getRandomValues(new Uint8Array(6))) {
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(now).replaceAll("-", "");
   const abc = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
-  return `GC-${day}-${[...random].map((n) => abc[n % abc.length]).join("")}`;
+  return "GC-" + day + "-" + [...random].map((n) => abc[n % abc.length]).join("");
 }
 
 async function body(req) {
@@ -56,10 +56,10 @@ export default {
     const what = text(r?.what, 4000);
     if (r?.app !== "GeekNet_Cashier" || !what) return json(400, { error: "bad report" });
     const ref = typeof r.ref === "string" && /^[0-9a-f-]{36}$/.test(r.ref) ? r.ref : null;
-    const known = ref && (await env.REPORTS.get(`ref:${ref}`));
+    const known = ref && (await env.REPORTS.get("ref:" + ref));
     if (known) return json(200, { id: known }); // the same report sent again after a lost answer
     const now = new Date();
-    const dayKey = `count:${now.toISOString().slice(0, 10)}`;
+    const dayKey = "count:" + now.toISOString().slice(0, 10);
     const count = Number((await env.REPORTS.get(dayKey)) ?? 0);
     if (count >= PER_DAY) return json(429, { error: "the inbox is full for today" });
     const image = r.image == null ? null : picture(r.image);
@@ -67,9 +67,9 @@ export default {
     const id = reportNumber(now);
     const report = { id, received_at: now.toISOString(), status: "new", version: text(r.version, 40), what, details: text(r.details, 6000), contact: text(r.contact, 120), has_image: Boolean(image) };
     const keep = { expirationTtl: KEEP };
-    if (image) await env.REPORTS.put(`image:${id}`, image, keep);
-    await env.REPORTS.put(`report:${id}`, JSON.stringify(report), { ...keep, metadata: { status: "new", version: report.version, has_image: report.has_image, received_at: report.received_at } });
-    if (ref) await env.REPORTS.put(`ref:${ref}`, id, { expirationTtl: 2 * 86400 });
+    if (image) await env.REPORTS.put("image:" + id, image, keep);
+    await env.REPORTS.put("report:" + id, JSON.stringify(report), { ...keep, metadata: { status: "new", version: report.version, has_image: report.has_image, received_at: report.received_at } });
+    if (ref) await env.REPORTS.put("ref:" + ref, id, { expirationTtl: 2 * 86400 });
     await env.REPORTS.put(dayKey, String(count + 1), { expirationTtl: 2 * 86400 });
     return json(201, { id });
   },

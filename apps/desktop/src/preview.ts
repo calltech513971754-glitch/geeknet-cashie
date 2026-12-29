@@ -30,7 +30,7 @@ const requests: RequestRow[] = [
 
 const inMins = (m: number) => new Date(now + m * 60000).toISOString();
 const plans: PlanAccountUsage[] = [
-  { provider: "anthropic", account_id: "demo-account-a", account_label: "demo-a@example.com", organization_id: null, sessions: 2, last_session_name: "הדגמה: תיקון כפתור ייצוא", source: "demo",
+  { provider: "anthropic", account_id: "demo-account-a", account_label: "demo-a@example.com", organization_id: null, sessions: 2, last_session_name: "הדגמה: תיקון כפתור ייצוא", source: "demo", connected: true, plan: "max", tokens_month: 4200000, requests_month: 610, month: { requests: 610, tokens: 4200000, requests_without_tokens: 0, api_usd: null, estimate_usd: "96.40", requests_without_cost: 0 },
     windows: [
       { window: "five_hour", used_percentage: 34, remaining_percentage: 66, resets_at: inMins(125), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(1), tokens_in_window: 55300, requests_in_window: 12, requests_without_tokens: 0,
         by_model: [
@@ -39,11 +39,17 @@ const plans: PlanAccountUsage[] = [
         ] },
       { window: "seven_day", used_percentage: 52, remaining_percentage: 48, resets_at: inMins(3 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(1), tokens_in_window: 912000, requests_in_window: 240, requests_without_tokens: 3 },
     ] },
-  { provider: "anthropic", account_id: "demo-account-b", account_label: "demo-b@example.com", organization_id: null, sessions: 1, last_session_name: "הדגמה: עיצוב מסך הבית", source: "demo",
+  { provider: "anthropic", account_id: "demo-account-b", account_label: "demo-b@example.com", organization_id: null, sessions: 1, last_session_name: "הדגמה: עיצוב מסך הבית", source: "demo", connected: false, plan: "pro",
     windows: [
       { window: "five_hour", used_percentage: 71.5, remaining_percentage: 28.5, resets_at: inMins(70), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(3), tokens_in_window: 120400, requests_in_window: 30, requests_without_tokens: 0,
         by_model: [{ model: "claude-sonnet-demo", tokens: 120400, requests: 30, requests_without_tokens: 0, share_percentage: 100 }] },
       { window: "seven_day", used_percentage: 18, remaining_percentage: 82, resets_at: inMins(5 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(3), tokens_in_window: 301000, requests_in_window: 80, requests_without_tokens: 0 },
+    ] },
+  { provider: "openai", account_id: "demo-account-c", account_label: "demo-c@example.com", organization_id: null, sessions: 1, last_session_name: "הדגמה: עדכון מסמך", source: "demo", connected: true, plan: "plus",
+    resets: { available: 2, items: [{ id: "demo-credit-late", expires_at: inMins(20 * 1440) }, { id: "demo-credit-soon", expires_at: inMins(4 * 1440) }] }, tokens_month: 800000, requests_month: 90, month_tokens_maker: 2500000,
+    month: { requests: 90, tokens: 800000, requests_without_tokens: 0, api_usd: "3.10", estimate_usd: "12.25", requests_without_cost: 4 },
+    windows: [
+      { window: "seven_day", used_percentage: 64, remaining_percentage: 36, resets_at: inMins(2 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(4), tokens_in_window: 210000, requests_in_window: 25, requests_without_tokens: 0 },
     ] },
 ];
 const sessionTitles: Record<string, string> = {};
@@ -84,6 +90,10 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
         return { version: "0.1.0", os: "browser", arch: "-", machine: "preview", demo: true, preview: true, kill_switch: killSwitch, schema_version: 1, data_dir: "-", collector: { running: false, addr: null, port: 47821, token_persisted: false, error: "תצוגת דפדפן: אין collector" }, collector_health: null, gateway: { running: false, port: 47822, error: "תצוגת דפדפן: אין gateway" }, gateway_stats: null, updater_configured: false } satisfies AppInfo;
       case "summary": return summary();
       case "plan_usage": return plans;
+      case "codex_account_state":
+      case "codex_account_refresh": return { state: "ok", auto: true };
+      case "set_codex_account_auto": return null;
+      case "codex_use_reset": return "reset";
       case "claude_usage_state":
       case "claude_usage_refresh": return { state: "never", auto: true };
       case "set_claude_usage_auto": return null;

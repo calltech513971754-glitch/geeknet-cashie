@@ -6,7 +6,7 @@ import {
   approvedText, biz, daysAgo, decisionHe, hm, kindHe, notCovered, statusHe, todayLocal, undecidedOf,
   type Balance, type BizOverview, type BizProject, type HoursCheck, type ReportRequest, type ReportRow, type TimeEntry, type WorkRow,
 } from "../bizApi";
-import { Card, Empty, More, Pager, SubTabs, usePaged } from "../components/common";
+import { Card, Empty, More, Pager, SubTabs, usePaged, useDialog } from "../components/common";
 import { stamp } from "../format";
 import { ConversationTimers } from "../components/ConversationTimers";
 import { BankNotice } from "../components/BankNotice";
@@ -255,6 +255,8 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
   const [f, setF] = useState({ item: "", date: todayLocal(), minutes: "", desc: "" });
   const [fix, setFix] = useState<{ id: number; minutes: string; reason: string } | null>(null);
   const [link, setLink] = useState<{ entry: TimeEntry; items: WorkRow[]; item: string } | null>(null);
+  const fixBox = useDialog(() => setFix(null));
+  const linkBox = useDialog(() => setLink(null));
   const [k, setK] = useState({ name: "", hours: "", start: todayLocal(), rate: "" });
   const [ledgerFor, setLedgerFor] = useState<number | null>(null);
   const load = useCallback(() => {
@@ -354,7 +356,7 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
       </Card>
       {fix && (
         <div className="drawer-bg" onClick={() => setFix(null)}>
-          <div className="card drawer" role="dialog" aria-modal="true" aria-label="תיקון רשומה" onClick={(e) => e.stopPropagation()} style={{ width: "min(480px, 92vw)" }}>
+          <div ref={fixBox} className="card drawer" role="dialog" aria-modal="true" aria-label="תיקון רשומה" onClick={(e) => e.stopPropagation()} style={{ width: "min(480px, 92vw)" }}>
             <h3>תיקון רשומה מאושרת</h3>
             <p className="hint">הרשומה המקורית נשמרת בהיסטוריה. נוצרת רשומה חדשה (ממתינה לאישור) ותנועת התאמה בבנק.</p>
             <div className="mini-form">
@@ -367,7 +369,7 @@ function TimeTab({ ov, clientId, projectId, say }: { ov: BizOverview; clientId: 
       )}
       {link && (
         <div className="drawer-bg" onClick={() => setLink(null)}>
-          <div className="card drawer" role="dialog" aria-modal="true" aria-label="שיוך למשימה" onClick={(e) => e.stopPropagation()} style={{ width: "min(480px, 92vw)" }}>
+          <div ref={linkBox} className="card drawer" role="dialog" aria-modal="true" aria-label="שיוך למשימה" onClick={(e) => e.stopPropagation()} style={{ width: "min(480px, 92vw)" }}>
             <h3>שיוך {hm(link.entry.minutes)} שעות למשימה</h3>
             <p className="hint">אחרי השיוך השעות יופיעו בדוח תחת המשימה, ואפשר להחליט שם על החריגה. משימה שכבר יש לה החלטת חיוב לא מופיעה כאן.</p>
             <div className="mini-form">
@@ -392,9 +394,10 @@ function LedgerDialog({ id, close, act }: { id: number; close: () => void; act: 
   const [e, setE] = useState({ kind: "addition", hours: "", note: "" });
   useEffect(() => { biz.ledger(id).then(setData).catch(() => {}); }, [id]);
   const b = data?.balance;
+  const box = useDialog(close);
   return (
     <div className="drawer-bg" onClick={close}>
-      <div className="card drawer" role="dialog" aria-modal="true" aria-label="תנועות בנק שעות" onClick={(x) => x.stopPropagation()}>
+      <div ref={box} className="card drawer" role="dialog" aria-modal="true" aria-label="תנועות בנק שעות" onClick={(x) => x.stopPropagation()}>
         <div className="row space"><h3>תנועות בנק שעות</h3><button className="btn" onClick={close}>סגור</button></div>
         {b && <p>נרכש {hm(b.purchased_minutes)} · נוסף {hm(b.added_minutes)} · ירד {hm(b.deducted_minutes)} · התאמות {hm(b.adjusted_minutes)} · <strong>יתרה {hm(b.balance_minutes)}</strong> · חריגה {hm(b.overage_minutes)} · ממתין לאישור {hm(b.pending_minutes)}</p>}
         <div className="mini-form">

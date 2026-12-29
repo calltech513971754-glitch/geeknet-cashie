@@ -3,6 +3,8 @@ import { api, inTauri, type ClaudeUsageState } from "../api";
 import { useEffect, useState } from "react";
 import { cleanName, tokens } from "../format";
 import type { PlanAccountUsage, PlanExtra, PlanWindow } from "../types";
+import { AccountLine, MonthMore } from "./AccountLine";
+import { resetsApi } from "../resets";
 import { Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "./common";
 
 const WINDOW_LABEL: Record<string, string> = {
@@ -183,7 +185,7 @@ export function byModelText(w: PlanWindow): string | null {
 /** One quota on one line (label, bar, percent, reset); with room, a second line adds what is left and what was counted here. */
 function WindowRow({ w, now, tool, compact }: { w: PlanWindow; now: number; tool: string; compact: boolean }) {
   const pct = w.used_percentage;
-  const tone = pct == null ? undefined : pct >= 90 ? "#e11d48" : pct >= 70 ? "#f59e0b" : "#14b8a6";
+  const tone = pct == null ? undefined : pct >= 90 ? "var(--red)" : pct >= 70 ? "var(--warn)" : "var(--ok)";
   // 0% and no reset time: the provider reports that no window is running (it starts with the next request)
   const idle = !w.resets_at && pct === 0;
   const reset = w.resets_at
@@ -272,26 +274,35 @@ function UsageAuto() {
   );
 }
 
+/** The same kind of switch for Codex: account, quotas and saved resets are read from Codex itself, with no question to a model. */
+function CodexAuto() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => { resetsApi.state().then((u) => setOn(u.auto ?? true)).catch(() => setOn(null)); }, []);
+  if (on == null) return null;
+  return (
+    <p><label className="row" style={{ gap: 6 }}>
+      <input type="checkbox" checked={on} onChange={(e) => { const v = e.target.checked; resetsApi.setAuto(v).then(() => setOn(v)).catch(() => {}); }} /> קריאת החשבון, המכסות והאיפוסים השמורים מ־Codex כל 10 דקות
+    </label></p>
+  );
+}
+
 /** Read time + live state, and this month's count / money. */
-function PlanFoot({ a, now, compact, onSaved }: { a: PlanAccountUsage; now: number; compact: boolean; onSaved: () => void }) {
+function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSaved: () => void }) {
   const r = readText(a, now);
-  const month = a.tokens_month != null ? `החודש: ${tokens(a.tokens_month)} טוקנים`
-    : compact && a.requests_7d ? `7 ימים: ${tokens(a.tokens_7d ?? 0)} טוקנים` : null;
-  const counted = [
-    a.tokens_month != null ? `מתחילת החודש: ${tokens(a.tokens_month)} טוקנים ב־${(a.requests_month ?? 0).toLocaleString("en-US")} בקשות` : null,
-    a.requests_7d ? `7 ימים אחרונים: ${tokens(a.tokens_7d ?? 0)} טוקנים ב־${a.requests_7d.toLocaleString("en-US")} בקשות` : null,
-  ].filter(Boolean).join(" · ");
+  const cost = a.month?.api_usd ?? a.month?.estimate_usd;
+  const month = a.tokens_month != null || a.month_tokens_maker != null
+    ? `החודש: ${tokens(a.tokens_month ?? a.month_tokens_maker ?? 0)}${cost != null ? ` · ${a.month?.api_usd != null ? "" : "≈"}$${Number(cost).toFixed(0)}` : ""}` : "החודש: לא ידוע";
   return (
     <div className="hint plan-foot" data-testid="plan-foot">
       {r && <span className={r.live ? "plan-live" : "plan-stale"} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{r.text}</span>}
-      {month && <span className="plan-month" title={`נספר באפליקציה הזאת. ${counted}`}>{month}</span>}
+      <MonthMore a={a} label={month} />
       {inTauri ? <PlanMoney a={a} onSaved={onSaved} /> : (() => { const c = monthCost(a.extra, new Date(now)); return c ? <span>{money(c.total, c.cur)} החודש</span> : null; })()}
     </div>
   );
 }
 
 // Heights in px; they must match .plan-account / .plan-window in styles.css.
-const ACCOUNT_H = { roomy: 64, compact: 52 };
+const ACCOUNT_H = { roomy: 96, compact: 82 };
 const WINDOW_H = { roomy: 42, compact: 24 };
 const GAP = 8;
 const MISSING_H = { roomy: 106, compact: 84 };
@@ -325,12 +336,16 @@ export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: numbe
 export function PlanUsage({ plans, provider, loading = false, onChanged }: { plans: PlanAccountUsage[]; provider: string | null; loading?: boolean; onChanged?: () => void }) {
   const [now, setNow] = useState(() => Date.now());
   const [page, setPage] = useState(0);
+  const [others, setOthers] = useState(false);
   const [box, size] = useSize<HTMLDivElement>();
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(id);
   }, []);
-  const real = plans.filter((p) => !provider || p.provider === provider).map(tidyPlan);
+  const all = plans.filter((p) => !provider || p.provider === provider);
+  // the owner sees the accounts signed in on this computer; the others only when he asks for them
+  const away = all.filter((p) => p.connected === false).length;
+  const real = all.filter((p) => others || p.connected !== false).map(tidyPlan);
   const missing: PlanAccountUsage[] = ALL_PROVIDERS.filter((p) => (!provider || p === provider) && !real.some((a) => a.provider === p))
     .map((p) => ({ provider: p, account_id: null, account_label: PROVIDER_NAME[p], organization_id: null, sessions: 0, last_session_name: null, windows: [], source: MISSING }));
   const list = [...real, ...missing];
@@ -339,12 +354,15 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
   return (
     <Card className="fit-card plan-card" title={<><Gauge size={18} /> מנויים ומכסות {real.length > 1 && <small className="not-tiny">({real.length} מנויים)</small>}</>}
       extra={<div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+        {away > 0 && <button className="btn" aria-pressed={others} onClick={() => setOthers(!others)} title="חשבונות שלא מחוברים עכשיו במחשב הזה">{others ? "רק המחוברים" : `חשבונות אחרים (${away})`}</button>}
         {inTauri && (!provider || provider === "anthropic") && <ModelUsageLine hasData={list.some((a) => a.provider === "anthropic" && a.windows.length > 0)} />}
         {inTauri && <button className="btn" onClick={() => api.openMiniWindow().catch(() => {})} title="חלון קטן שנשאר מעל כל החלונות" aria-label="חלון קטן"><PictureInPicture2 size={14} /><span className="wide-only">חלון קטן</span></button>}
         <More iconOnly title="מנויים ומכסות">
           <p>האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
           <p>האחוז לפי מודל (למשל Fable) נבדק כל 10 דקות דרך הפקודה <span className="ltr">/usage</span> של Claude Code, בלי לשלוח שאלה למודל ובלי לצרוך טוקנים.</p>
           {inTauri && <UsageAuto />}
+          {inTauri && <CodexAuto />}
+          <p>מוצגים החשבונות שמחוברים במחשב הזה. "איפוס" ליד כל מנוי מראה את המועדים, וב־Codex אפשר להשתמש משם באיפוס ששמור בחשבון.</p>
           <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. מכסת Antigravity נקראת מהפקודה <span className="ltr">agy usage</span>. ב־Antigravity אפשר לבחור גם מודלים של Claude ו־GPT, ויש להם שם מכסה נפרדת. היא לא קשורה למנויי Claude ו־ChatGPT שלך, ומופיעה בכרטיס כ־Claude/GPT רק אחרי שהשתמשת בה. אחוז Grok נקרא מהדף Usage & Billing של Grok כשהוא פתוח בדפדפן עם התוסף (רק האחוז, מועד האיפוס ושם המנוי).</p>
         </More>
       </div>}>
@@ -364,8 +382,9 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
                   {a.source !== MISSING && (a.sessions > 0 || cleanName(a.last_session_name)) && <span className="hint plan-conv" title={cleanName(a.last_session_name) ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{cleanName(a.last_session_name) ? <> · אחרונה: <strong>{cleanName(a.last_session_name)}</strong></> : null}</span>}
                 </div>
+                {a.source !== MISSING && <AccountLine a={a} onChanged={() => onChanged?.()} />}
                 {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-noquota" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA_SHORT[a.provider] ?? NO_QUOTA[a.provider]}</div> : <div className="plan-window hint" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: לא ידוע לחשבון הזה (Claude Code שמחובר אליו עוד לא דיווח)</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
-                {a.source !== MISSING && <PlanFoot a={a} now={now} compact={compact} onSaved={() => onChanged?.()} />}
+                {a.source !== MISSING && <PlanFoot a={a} now={now} onSaved={() => onChanged?.()} />}
                 {!compact && a.requests_7d ? <div className="hint plan-week" data-testid="plan-week" title="נספר באפליקציה הזאת, לא נמסר מהספק">7 ימים אחרונים: {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d.toLocaleString("en-US")} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
               </div>
             ))}

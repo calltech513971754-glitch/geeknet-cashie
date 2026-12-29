@@ -21,6 +21,10 @@ export type Conversation = {
   client_name: string | null; work_item_id: number | null; folder: string | null; requests: number; tokens_known: number | null; open_url: string | null; created_at: string; updated_at: string;
 };
 
+export type ConvSum = { requests: number; tokens: number | null; requests_without_tokens: number; api_usd: string | null; estimate_usd: string | null; requests_without_cost: number };
+export type SumResult = { rows: { id: string; title: string; provider: string | null; sum: ConvSum }[]; total: ConvSum };
+export type SavedSum = { id: string; name: string; conversations: string[] };
+
 export type Client = { id: number; name: string; kind: "client" | "internal"; contact: string | null; notes: string | null; has_logo: boolean; archived: boolean };
 export type BizProject = { id: number; client_id: number; client_name: string; name: string; kind: "retainer" | "adhoc" | "internal"; archived: boolean; mappings: [string, string][] };
 export type Progress = { items: number; completed: number; delivered: number; client_approved: number; blocked: number; percent: string | null; method: string };
@@ -111,6 +115,10 @@ export const biz = {
   setPower: (id: string, on: boolean, reason?: string) => call<{ power: PowerState; results: { run: string; outcome: string; detail: string }[] }>("set_subscription_power", { id, on, reason: reason ?? null }),
   conversations: (query: { q?: string; provider?: string | null; subscription_id?: string | null; project_id?: number | null; client_id?: number | null; limit?: number; offset?: number }) =>
     call<{ items: Conversation[]; total: number }>("list_conversations", { query }),
+  conversationSum: (ids: string[]) => call<SumResult>("conversation_sum", { ids }),
+  savedSums: () => call<SavedSum[]>("saved_sums"),
+  saveSum: (id: string | null, name: string, conversations: string[]) => call<SavedSum>("save_sum", { id, name, conversations }),
+  deleteSum: (id: string) => call<void>("delete_sum", { id }),
   renameConversation: (id: string, title: string | null) => call<void>("rename_conversation", { id, title }),
   assignConversation: (id: string, projectId: number | null, workItemId: number | null) => call<void>("assign_conversation", { id, projectId, workItemId }),
   openSafeUrl: (url: string) => call<void>("open_safe_url", { url }),

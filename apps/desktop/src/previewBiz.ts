@@ -34,6 +34,8 @@ const conversations: Conversation[] = [
   conv(4, "Claude · GeekNet One · " + day(1) + " · #demo4a", "fallback", null), conv(5, "עדכון מסמך אפיון", "source", null),
 ];
 
+let sums: { id: string; name: string; conversations: string[] }[] = [];
+
 const overview: BizOverview = {
   clients: [{ id: 1, name: "לקוח הדגמה בע״מ", kind: "client", contact: "דנה (הדגמה)", notes: null, has_logo: false, archived: false }, { id: 2, name: "GeekNet (פנימי)", kind: "internal", contact: null, notes: null, has_logo: false, archived: false }],
   projects: [{ id: 1, client_id: 1, client_name: "לקוח הדגמה בע״מ", name: "אתר תדמית", kind: "retainer", archived: false, mappings: [["folder", "site-demo"]] }, { id: 2, client_id: 2, client_name: "GeekNet (פנימי)", name: "GeekNet_Cashier", kind: "internal", archived: false, mappings: [] }],
@@ -86,6 +88,18 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
       const f = conversations.filter((c) => !q.q || c.title.includes(q.q));
       return ok({ items: f.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? 50)), total: f.length });
     }
+    case "conversation_sum": {
+      const rows = (args.ids as string[]).flatMap((id) => { const c = conversations.find((x) => x.id === id); return c ? [{ id, title: c.title, provider: c.provider, sum: { requests: c.requests, tokens: c.tokens_known, requests_without_tokens: c.tokens_known == null ? c.requests : 0, api_usd: c.provider === "openai" ? "1.25" : null, estimate_usd: c.tokens_known == null ? null : (c.tokens_known / 20000).toFixed(2), requests_without_cost: c.tokens_known == null ? c.requests : 0 } }] : []; });
+      const add = (k: "api_usd" | "estimate_usd") => { const v = rows.map((r) => r.sum[k]).filter((x) => x != null); return v.length ? v.reduce((s, x) => s + Number(x), 0).toFixed(2) : null; };
+      return ok({ rows, total: { requests: rows.reduce((s, r) => s + r.sum.requests, 0), tokens: rows.reduce((s, r) => s + (r.sum.tokens ?? 0), 0), requests_without_tokens: rows.reduce((s, r) => s + r.sum.requests_without_tokens, 0), api_usd: add("api_usd"), estimate_usd: add("estimate_usd"), requests_without_cost: rows.reduce((s, r) => s + r.sum.requests_without_cost, 0) } });
+    }
+    case "saved_sums": return ok([...sums]);
+    case "save_sum": {
+      const s = { id: (args.id as string | null) ?? `sum-${sums.length + 1}`, name: String(args.name), conversations: args.conversations as string[] };
+      sums = [...sums.filter((x) => x.id !== s.id), s];
+      return ok(s);
+    }
+    case "delete_sum": sums = sums.filter((x) => x.id !== args.id); return ok();
     case "get_titles_from_content": return ok(fromContent);
     case "set_titles_from_content": fromContent = Boolean(args.on); return ok();
     case "biz_overview": return ok(overview);

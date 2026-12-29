@@ -604,3 +604,27 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .a-contrast .tab.active, .a-contrast .seg-btn.active { border-color: var(--accent); }
 @media (forced-colors: active) { .rail-item[aria-current], .dock-item[aria-current], .tab.active, .seg-btn.active { outline: 2px solid Highlight; outline-offset: -2px; } }
 @media (pointer: coarse) { .tick, .look-nav button, .pop-menu button { min-height: 2.75rem; } }
+
+/* the account line of a subscription card: signed in here, plan, reset */
+.plan-status { display: flex; align-items: center; gap: 8px; height: 1.875rem; white-space: nowrap; min-width: 0; font-size: var(--t-small); }
+.plan-status .plan-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.plan-actions { margin-inline-start: auto; display: inline-flex; gap: 6px; flex: none; }
+.plan-status .plan-reset-btn { min-height: 0; height: 1.5rem; padding: 0 8px; font-size: var(--t-small); }
+.plan-foot .btn.plan-money.plan-month { margin-inline-start: 0; }
+
+/* does an offer concern the account signed in here */
+.offer-fit { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-weight: 600; flex-wrap: wrap; }
+.offer-fit.yes { color: var(--ok); }
+.offer-fit.unknown, .offer-fit.no, .offer-fit.not_here { color: var(--text2); }
+
+/* the sum of several conversations */
+.sum-dialog { width: min(760px, calc(100vw - 32px)); max-width: none; }
+.sum-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 12px; margin: 8px 0; }
+.sum-totals > div { display: flex; flex-direction: column; }
+.sum-totals .hint { margin: 0; }
+.sum-totals strong { font-size: var(--t-title); }
+.sum-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sum-saved .hint { margin: 0; }
+.sum-chip { display: inline-flex; gap: 2px; max-width: 100%; }
+.sum-scroll { max-height: 40vh; overflow: auto; margin-bottom: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

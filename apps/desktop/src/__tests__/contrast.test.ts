@@ -69,7 +69,7 @@ describe("contrast", () => {
 
 describe("no colour and no small text outside the tokens", () => {
   // PictureMask draws real black and white pixels into the picture; PlanUsage is still to move its meter colours
-  const allowed = new Set(["components/PictureMask.tsx", "components/PlanUsage.tsx"]);
+  const allowed = new Set(["components/PictureMask.tsx"]);
   it("screens and parts take every colour by its name", () => {
     const bad = Object.keys(sources).filter((f) => f.endsWith(".tsx") && !allowed.has(f))
       .flatMap((f) => sources[f].split("\n").flatMap((l, i) => (/["'`(: ]#[0-9a-fA-F]{6}\b|["'`(: ]#[0-9a-fA-F]{3}["'`]|rgba?\(|gradient\(/.test(l) ? [`${f}:${i + 1}`] : [])));
