@@ -7,11 +7,11 @@ import { biz, type ConvSum as Sum, type SavedSum, type SumResult } from "../bizA
 import { tokens } from "../format";
 import { Loading, ProviderGlyph, useDialog } from "./common";
 
-const usd = (v: string | null) => (v == null ? null : Number(v) > 0 && Number(v) < 0.01 ? "<$0.01" : `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-const Cost = ({ v, none, about = "" }: { v: string | null; none: string; about?: string }) => (v == null ? <span className="muted">{none}</span> : <bdi className="ltr">{about}{usd(v)}</bdi>);
+export const usd = (v: string | null) => (v == null ? null : Number(v) > 0 && Number(v) < 0.01 ? "<$0.01" : `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+export const Cost = ({ v, none, about = "" }: { v: string | null; none: string; about?: string }) => (v == null ? <span className="muted">{none}</span> : <bdi className="ltr">{about}{usd(v)}</bdi>);
 
 /** `api` none = there was no API use; `estimate` none = there was none, or nothing had a known price. */
-const estNone = (s: Sum) => (s.requests_without_cost > 0 ? "לא ידוע" : "אין");
+export const estNone = (s: Sum) => (s.requests_without_cost > 0 ? "לא ידוע" : "אין");
 
 export function ConvSumDialog({ ids: first, onClose, onIds }: { ids: string[]; onClose: () => void; onIds: (ids: string[]) => void }) {
   const [ids, setIds] = useState(first);

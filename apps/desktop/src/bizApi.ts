@@ -18,12 +18,32 @@ export type PendingAccount = { provider: string | null; account_id: string | nul
 export type Conversation = {
   id: string; provider: string | null; source_session_id: string; tool: string | null; channel: string | null; title: string; title_source: "manual" | "source" | "first_message" | "fallback";
   manual_title: string | null; source_title: string | null; subscription_id: string | null; account_label: string | null; project_id: number | null; project_name: string | null;
-  client_name: string | null; work_item_id: number | null; folder: string | null; requests: number; tokens_known: number | null; open_url: string | null; created_at: string; updated_at: string;
+  client_name: string | null; work_item_id: number | null; folder: string | null;
+  /** not assigned by hand, but it worked in a folder that is mapped to this project */
+  folder_project_id: number | null; folder_project_name: string | null; folder_client_name: string | null; requests: number; tokens_known: number | null; open_url: string | null; created_at: string; updated_at: string;
 };
 
 export type ConvSum = { requests: number; tokens: number | null; requests_without_tokens: number; api_usd: string | null; estimate_usd: string | null; requests_without_cost: number };
 export type SumResult = { rows: { id: string; title: string; provider: string | null; sum: ConvSum }[]; total: ConvSum };
 export type SavedSum = { id: string; name: string; conversations: string[] };
+
+/** What the conversations list can be filtered by. A project id 0 = belongs to no project; an account "" = not known. */
+export type ConvQuery = {
+  q?: string; provider?: string | null; subscription_id?: string | null; project_id?: number | null; client_id?: number | null; limit?: number; offset?: number;
+  project_ids?: number[]; tools?: string[]; accounts?: string[]; from?: string | null; to?: string | null;
+};
+export type ConvFilterOptions = { tools: { key: string; provider: string | null; tool: string | null; conversations: number }[]; accounts: { label: string | null; providers: string[]; conversations: number }[] };
+
+export type ProjectScope = { project_ids: number[]; from: string | null; to: string | null };
+export type CostRow = { key: string; label: string | null; provider: string | null; sum: ConvSum; api_ils: string | null; estimate_ils: string | null };
+/** key "" = requests that came without a conversation. removed = taken out by hand: listed, in no total. */
+export type ConversationCost = CostRow & { choice: "auto" | "added" | "removed"; tool: string | null; account: string | null; accounts: number; last_day: string | null };
+export type ProjectCosts = { total: CostRow | null; by_tool: CostRow[]; by_account: CostRow[]; by_model: CostRow[]; by_month: CostRow[]; by_task: CostRow[]; by_conversation: ConversationCost[] };
+export type ProjectRules = { include: string[]; exclude: string[] };
+export type ProjectPart = "tool" | "account" | "model" | "month" | "task" | "conversation";
+export type ProjectColumn = "requests" | "tokens" | "api_usd" | "estimate_usd" | "value_usd" | "api_ils" | "estimate_ils";
+export type ProjectSort = "value" | "tokens" | "requests" | "name";
+export type ProjectView = { parts: ProjectPart[]; columns: ProjectColumn[]; sort: ProjectSort };
 
 export type Client = { id: number; name: string; kind: "client" | "internal"; contact: string | null; notes: string | null; has_logo: boolean; archived: boolean };
 export type BizProject = { id: number; client_id: number; client_name: string; name: string; kind: "retainer" | "adhoc" | "internal"; archived: boolean; mappings: [string, string][] };
@@ -113,7 +133,7 @@ export const biz = {
   unlinkSubscription: (kind: string, value: string) => call<void>("unlink_subscription", { kind, value }),
   deleteSubscription: (id: string) => call<void>("delete_subscription", { id }),
   setPower: (id: string, on: boolean, reason?: string) => call<{ power: PowerState; results: { run: string; outcome: string; detail: string }[] }>("set_subscription_power", { id, on, reason: reason ?? null }),
-  conversations: (query: { q?: string; provider?: string | null; subscription_id?: string | null; project_id?: number | null; client_id?: number | null; limit?: number; offset?: number }) =>
+  conversations: (query: ConvQuery) =>
     call<{ items: Conversation[]; total: number }>("list_conversations", { query }),
   conversationSum: (ids: string[]) => call<SumResult>("conversation_sum", { ids }),
   savedSums: () => call<SavedSum[]>("saved_sums"),
@@ -121,6 +141,16 @@ export const biz = {
   deleteSum: (id: string) => call<void>("delete_sum", { id }),
   renameConversation: (id: string, title: string | null) => call<void>("rename_conversation", { id, title }),
   assignConversation: (id: string, projectId: number | null, workItemId: number | null) => call<void>("assign_conversation", { id, projectId, workItemId }),
+  assignConversations: (ids: string[], projectId: number | null) => call<number>("assign_conversations", { ids, projectId }),
+  conversationFilters: () => call<ConvFilterOptions>("conversation_filters"),
+  projectCosts: (scope: ProjectScope) => call<ProjectCosts>("project_costs", { scope }),
+  projectRules: (projectId: number) => call<ProjectRules>("project_rules", { projectId }),
+  saveProjectRules: (projectId: number, rules: ProjectRules) => call<ProjectRules>("save_project_rules", { projectId, rules }),
+  /** Conversations into the sum of these projects, or out of it. Adding one from elsewhere needs exactly one project. */
+  chooseProjectConversations: (projectIds: number[], ids: string[], on: boolean) => call<void>("choose_project_conversations", { projectIds, ids, on }),
+  projectView: () => call<ProjectView>("project_view"),
+  saveProjectView: (view: ProjectView) => call<void>("save_project_view", { view }),
+  exportProjectCsv: (headers: string[], rows: string[][]) => call<string>("export_project_csv", { headers, rows }),
   openSafeUrl: (url: string) => call<void>("open_safe_url", { url }),
   getTitlesFromContent: () => call<boolean>("get_titles_from_content"),
   setTitlesFromContent: (on: boolean) => call<void>("set_titles_from_content", { on }),

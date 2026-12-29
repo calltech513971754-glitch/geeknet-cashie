@@ -1,4 +1,5 @@
 // Browser-preview answers for the business commands. Everything here is DEMO data (labelled in the UI).
+import { previewProject, type ProjectDemo } from "./previewProject";
 import type { BackupInfo, BizOverview, Conversation, ConvTimer, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
 
 const now = Date.now();
@@ -24,13 +25,13 @@ let subs: SubItem[] = [
     power: { ...power("sub-c", true), control: "monitor_only", enforced_channels: [], monitor_only_channels: ["grok_web", "grok_desktop"], running_managed: 0 }, usage_24h: usage(3, null, null), usage_30d: usage(20, null, null), links: [] },
 ];
 
-const conv = (i: number, title: string, src: Conversation["title_source"], project: string | null): Conversation => ({
+const conv = (i: number, title: string, src: Conversation["title_source"], project: string | null, folder = "GeekNet One"): Conversation => ({
   id: `conv-${i}`, provider: i % 3 === 2 ? "openai" : "anthropic", source_session_id: `demo-session-${i}abcdef`, tool: i % 3 === 2 ? "codex" : "claude_code", channel: "cli", title, title_source: src,
   manual_title: src === "manual" ? title : null, source_title: src === "source" ? title : null, subscription_id: "sub-a", account_label: "demo-a@example.com", project_id: project ? 1 : null, project_name: project,
-  client_name: project ? "לקוח הדגמה בע״מ" : null, work_item_id: null, folder: "GeekNet One", requests: 10 + i * 3, tokens_known: i === 4 ? null : 20000 * i, open_url: null, created_at: iso(i * 300), updated_at: iso(i * 20),
+  client_name: project ? "לקוח הדגמה בע״מ" : null, work_item_id: null, folder, folder_project_id: null, folder_project_name: null, folder_client_name: null, requests: 10 + i * 3, tokens_known: i === 4 ? null : 20000 * i, open_url: null, created_at: iso(i * 300), updated_at: iso(i * 20),
 });
 const conversations: Conversation[] = [
-  conv(1, "הדגמה: תיקון כפתור ייצוא", "source", "אתר תדמית"), conv(2, "מסך תשלום חדש", "manual", "אתר תדמית"), conv(3, "תסדר את בדיקות הקופה שנכשלות", "first_message", null),
+  conv(1, "הדגמה: תיקון כפתור ייצוא", "source", "אתר תדמית"), conv(2, "מסך תשלום חדש", "manual", "אתר תדמית"), conv(3, "תסדר את בדיקות הקופה שנכשלות", "first_message", null, "site-demo"),
   conv(4, "Claude · GeekNet One · " + day(1) + " · #demo4a", "fallback", null), conv(5, "עדכון מסמך אפיון", "source", null),
 ];
 
@@ -73,8 +74,13 @@ const backups: BackupInfo[] = [
   { file: "cashier-pre-migration-v8-20261221T070000Z-0a1b2c3d.sqlite", kind: "before_update", created_at: "2026-12-21T07:00:00Z", size_bytes: 15_900_000 },
 ];
 
+const projectDemo: ProjectDemo = { conversations, overview, items };
+export const demoFolders = (ids: number[]) => overview.projects.filter((x) => ids.includes(x.id)).flatMap((x) => x.mappings.map((m) => m[1]));
+
 export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: boolean; value?: unknown } {
   const ok = (value?: unknown) => ({ hit: true, value: value ?? null });
+  const p = previewProject(cmd, args, projectDemo);
+  if (p.hit) return p;
   switch (cmd) {
     case "subscriptions_overview": return ok({ items: subs, pending: [{ provider: "anthropic", account_id: "demo-acc-c", email: "demo-c@example.com", requests: 7, last_at: iso(40) }] });
     case "set_subscription_power": {
@@ -83,11 +89,6 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
     }
     case "add_subscription": case "update_subscription": case "link_subscription": case "unlink_subscription":
       throw new Error("תצוגת דפדפן: שינויים זמינים רק באפליקציה");
-    case "list_conversations": {
-      const q = ((args.query ?? {}) as { q?: string; limit?: number; offset?: number });
-      const f = conversations.filter((c) => !q.q || c.title.includes(q.q));
-      return ok({ items: f.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? 50)), total: f.length });
-    }
     case "conversation_sum": {
       const rows = (args.ids as string[]).flatMap((id) => { const c = conversations.find((x) => x.id === id); return c ? [{ id, title: c.title, provider: c.provider, sum: { requests: c.requests, tokens: c.tokens_known, requests_without_tokens: c.tokens_known == null ? c.requests : 0, api_usd: c.provider === "openai" ? "1.25" : null, estimate_usd: c.tokens_known == null ? null : (c.tokens_known / 20000).toFixed(2), requests_without_cost: c.tokens_known == null ? c.requests : 0 } }] : []; });
       const add = (k: "api_usd" | "estimate_usd") => { const v = rows.map((r) => r.sum[k]).filter((x) => x != null); return v.length ? v.reduce((s, x) => s + Number(x), 0).toFixed(2) : null; };
