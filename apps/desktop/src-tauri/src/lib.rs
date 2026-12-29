@@ -1842,6 +1842,57 @@ pub fn run() {
         .expect("error while running GeekNet_Cashier");
 }
 
+/// The state of a running app over a data folder of a test.
+#[cfg(test)]
+pub(crate) fn test_state(dir: &std::path::Path) -> AppState {
+    AppState {
+        inner: Mutex::new(Inner { data_dir: dir.to_path_buf(), demo: false, store: Store::open(&dir.join("cashier.sqlite")).unwrap() }),
+        collector: Mutex::new(CollectorInfo { running: false, addr: None, port: 0, token_persisted: false, error: None }),
+        collector_stats: Mutex::new(None),
+        collector_token: Mutex::new(String::new()),
+        gateway: Mutex::new(GatewayInfo::default()),
+        gateway_stats: Mutex::new(None),
+        run_runtimes: Mutex::new(HashMap::new()),
+        runs: Default::default(),
+        claude_usage: Mutex::new(Value::Null),
+        claude_usage_busy: Default::default(),
+    }
+}
+
+#[cfg(test)]
+mod sign_in_tests {
+    use super::{claude_usage::Auth, save_claude_sign_ins};
+    use geeknet_collector::claude_dirs::ClaudeDir;
+    use geeknet_core::store::Store;
+
+    #[test]
+    fn claude_accounts_follow_every_folder_and_a_failed_check_drops_none() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = |name: &str, id: &str, email: &str| {
+            let root = d.path().join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join(".claude.json"), format!(r#"{{"oauthAccount":{{"accountUuid":"{id}","emailAddress":"{email}"}}}}"#)).unwrap();
+            Some(ClaudeDir { root, is_default: false })
+        };
+        let dirs = [folder("one", "account-1", "one@example.com"), folder("two", "account-2", "two@example.com")];
+        let auth = |email: &str, plan: &str| Some(Auth { logged_in: true, email: Some(email.into()), plan: Some(plan.into()) });
+        let s = Store::open_in_memory().unwrap();
+        let now = || s.sign_ins("anthropic", chrono::Utc::now()).unwrap().map(|l| l.into_iter().map(|a| (a.account_id.unwrap_or_default(), a.email.unwrap_or_default(), a.plan)).collect::<Vec<_>>());
+        save_claude_sign_ins(&s, &[None, None], &[None, None]).unwrap();
+        assert_eq!(now(), None, "nothing was answered: nothing is claimed");
+        save_claude_sign_ins(&s, &[auth("ONE@example.com", "max"), auth("two@example.com", "pro")], &dirs).unwrap();
+        assert_eq!(now().unwrap(), [("account-1".to_string(), "ONE@example.com".to_string(), Some("max".to_string())), ("account-2".into(), "two@example.com".into(), Some("pro".into()))]);
+        // one check failed: the folder's own file still names its account
+        save_claude_sign_ins(&s, &[None, auth("two@example.com", "pro")], &dirs).unwrap();
+        assert_eq!(now().unwrap().into_iter().map(|a| a.0).collect::<Vec<_>>(), ["account-1", "account-2"]);
+        // signed in as somebody else than the file says: the file's account id is not put on that e-mail
+        save_claude_sign_ins(&s, &[auth("new@example.com", "max"), Some(Auth::default())], &dirs).unwrap();
+        assert_eq!(now().unwrap(), [(String::new(), "new@example.com".to_string(), Some("max".to_string()))]);
+        save_claude_sign_ins(&s, &[Some(Auth::default()), Some(Auth::default())], &dirs).unwrap();
+        assert_eq!(now(), Some(vec![]), "signed out everywhere");
+    }
+}
+
 #[cfg(test)]
 mod title_tests {
     #[test]
