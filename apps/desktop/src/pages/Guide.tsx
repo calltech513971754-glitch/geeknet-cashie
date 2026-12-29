@@ -74,6 +74,8 @@ const he: Section[] = [
   ] },
   { title: "12. דוחות, בנק שעות וגיבויים", steps: [
     "דוח ללקוח: לקוחות ופרויקטים ← \"דוחות ללקוח\". לפני שהדוח מופק או נשמר כ־PDF, השעות בו נבדקות מול השעות שאושרו. אם הן שונות, מוצגים שני המספרים והרשומות, ובוחרים אם לתקן או להמשיך.",
+    "כל הפקה שומרת שני מסמכים: דוח פנימי, עם הכול וגם עבודת ה־AI לפי כלי, וגרסת לקוח נקייה בלי כלי AI ובלי עלויות. ב\"מה הלקוח רואה\" בוחרים מה יופיע בגרסת הלקוח, וב\"עריכת הלוגואים\" קובעים את המקום, הגודל, החיתוך והזווית של כל לוגו.",
+    "שיתוף דוח: לוחצים PDF, פותחים את הקובץ, לוחצים \"אישור הקובץ\" ואז \"שיתוף\". ב־WhatsApp מדביקים את הקובץ עם Ctrl+V, ובמייל הוא כבר מצורף לטיוטה. את השליחה עושים שם, האפליקציה לא שולחת כלום.",
     "דוח ישן שהשעות בו השתנו: לוחצים \"הצגה\" ליד הדוח, \"הצגת ההבדלים\" ואז \"הפקת גרסה מתוקנת\". נוצרת גרסה חדשה עם אותו מספר דוח.",
     "כשנשארו 20% או פחות מבנק שעות, וכשהוא נגמר, מופיעה התראה אחת. בלקוחות ופרויקטים ← \"שעות ובנק שעות\" יש גם \"טיוטת הודעה ללקוח\", לעריכה ולהעתקה. האפליקציה לא שולחת אותה.",
     "שחזור גיבוי: הגדרות ← \"נתונים וגיבוי\" ← \"שחזור…\" ליד הגיבוי. הקובץ נבדק, ומוצג מה יש בו לעומת הנתונים הנוכחיים. אחרי \"שחזור והפעלה מחדש\" הנתונים הנוכחיים נשמרים בגיבוי נוסף, והאפליקציה נפתחת מחדש.",
@@ -167,6 +169,8 @@ const en: Section[] = [
   ] },
   { title: "12. Reports, hour banks and backups", steps: [
     "Client reports: Clients and projects → \"דוחות ללקוח\" (client reports). Before a report is issued or saved as PDF, its hours are checked against the approved hours. When they differ you see both numbers and the entries, and choose whether to fix or go on.",
+    "Every report is kept as two documents: an internal one with everything, also the AI work by tool, and a clean one for the customer without AI tools or costs. \"מה הלקוח רואה\" chooses what the customer sees, and \"עריכת הלוגואים\" sets the place, size, crop and angle of each logo.",
+    "Sharing a report: press PDF, open the file, press \"אישור הקובץ\" (approve) and then \"שיתוף\" (share). In WhatsApp paste the file with Ctrl+V; in mail it is already attached to the draft. You press send there. The app sends nothing.",
     "An older report whose hours changed: press \"הצגה\" (show) beside the report, \"הצגת ההבדלים\" (show the differences) and then \"הפקת גרסה מתוקנת\" (issue a corrected version). The new version keeps the report number.",
     "One alert appears when 20% or less of an hour bank is left, and one when it is used up. Clients and projects → \"שעות ובנק שעות\" (hours and hour bank) also has \"טיוטת הודעה ללקוח\" (draft message to the client), to edit and copy. The app does not send it.",
     "Restore a backup: Settings → \"Data and backup\" → \"שחזור…\" (restore) beside the backup. The file is checked, and you see what is in it next to the current data. After \"שחזור והפעלה מחדש\" (restore and restart) the current data is saved in another backup, and the app restarts.",

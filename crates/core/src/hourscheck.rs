@@ -62,7 +62,16 @@ impl Store {
     /// Issue the same report again with today's hours: a new version of the same number.
     pub fn reissue_report(&self, id: i64, actor: &str) -> Result<(String, i64)> {
         let snap = self.report_snapshot(id)?;
-        self.issue_report(&snap.request, actor, Some(&snap.number))
+        // the customer's row keeps no internal choices and no note: they come from the internal row of the same version
+        let internal: Option<i64> = self
+            .conn
+            .query_row("SELECT id FROM reports WHERE number=?1 AND version=?2 AND kind='full'", params![snap.number, snap.version], |r| r.get(0))
+            .optional()?;
+        let request = match internal {
+            Some(i) if i != id => self.report_snapshot(i)?.request,
+            _ => snap.request,
+        };
+        self.issue_report(&request, actor, Some(&snap.number))
     }
 
     fn compare_hours(&self, snap: &Snapshot) -> Result<HoursCheck> {
