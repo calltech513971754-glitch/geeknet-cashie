@@ -275,7 +275,7 @@ fn a_corrected_version_keeps_the_note_and_the_choices_from_either_row() {
     s.issue_report(&req(c, p), "owner", None).unwrap();
     let customer = s.list_reports(Some(c)).unwrap().into_iter().find(|r| r.for_customer()).unwrap();
     assert_eq!(s.check_issued_report(customer.id).unwrap().state, "match");
-    assert_eq!(s.reissue_report(customer.id, "owner").unwrap().1, 2);
+    assert_eq!(s.reissue_report(customer.id, "owner", Default::default()).unwrap().1, 2);
     let full = s.list_reports(Some(c)).unwrap().into_iter().find(|r| r.version == 2 && r.kind == "full").unwrap();
     assert_eq!(full.note.as_deref(), Some("zz-note"));
     let snap = s.report_snapshot(full.id).unwrap();
@@ -322,7 +322,7 @@ fn a_cut_logo_goes_out_without_its_hidden_parts() {
     // a corrected version uses the same pictures, also after the logo was replaced
     s.set_client_logo(c, Some(&png(300, 300, b"zz-another"))).unwrap();
     let id = s.list_reports(Some(c)).unwrap()[0].id;
-    s.reissue_report(id, "owner").unwrap();
+    s.reissue_report(id, "owner", Default::default()).unwrap();
     let rows = s.list_reports(Some(c)).unwrap();
     assert_eq!(rows.len(), 4);
     let pictures = regex::Regex::new("data:image/png;base64,[A-Za-z0-9+/=]+").unwrap();

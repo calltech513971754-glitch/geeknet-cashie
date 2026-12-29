@@ -68,7 +68,7 @@ describe("hours check before a report goes out", () => {
     fireEvent.click(screen.getByRole("button", { name: /PDF/ }));
     fireEvent.click(await screen.findByText("הפקת גרסה מתוקנת"));
     expect(await screen.findByText(/הופקה גרסה 2 של דוח GN-2026-0001/)).toBeTruthy();
-    expect(again).toHaveBeenCalledWith(1);
+    expect(again).toHaveBeenCalledWith(1, null);
     expect(pdf).not.toHaveBeenCalled();
   });
 

@@ -218,7 +218,7 @@ export const biz = {
   /** Before a report goes out: an issued report by its id, or the report that would be issued now. */
   checkReportHours: (what: { id: number } | { request: ReportRequest }) => call<HoursCheck>("check_report_hours", { id: "id" in what ? what.id : null, request: "request" in what ? what.request : null }),
   /** The same report with today's hours: a new version of its number. */
-  reissueReport: (id: number) => call<{ number: string; version: number }>("reissue_report", { id }),
+  reissueReport: (id: number, cuts: LogoCuts | null) => call<{ number: string; version: number }>("reissue_report", { id, cuts }),
   reports: (clientId: number | null) => call<ReportRow[]>("list_reports", { clientId }),
   reportHtml: (id: number) => call<string>("report_html", { id }),
   exportReportPdf: (id: number) => call<string>("export_report_pdf", { id }),

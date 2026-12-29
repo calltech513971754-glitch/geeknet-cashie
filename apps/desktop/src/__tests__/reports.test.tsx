@@ -90,6 +90,19 @@ describe("the reports screen", () => {
     expect(await screen.findByText(/לא ידוע אם השעות בדוח תואמות/)).toBeTruthy();
   });
 
+  it("a name of an AI tool in the customer's version is asked about before the report is made", async () => {
+    vi.spyOn(biz, "checkReportHours").mockResolvedValue(match);
+    vi.spyOn(biz, "previewReport").mockResolvedValue({ html: "<p>x</p>", customer: { ...good, ai_words: ["חיבור GPT4"] }, hours: match });
+    const issue = vi.spyOn(biz, "issueReport").mockResolvedValue({ number: "GN-2026-0009", version: 1 });
+    await open();
+    fireEvent.click(screen.getByText("הפקת דוח"));
+    const d = within(await screen.findByRole("alertdialog"));
+    d.getByText("חיבור GPT4");
+    expect(issue).not.toHaveBeenCalled();
+    fireEvent.click(d.getByText("הפקת הדוח בכל זאת"));
+    await waitFor(() => expect(issue).toHaveBeenCalledTimes(1));
+  });
+
   it("the choices for the customer are kept, and the typed total goes with this report only", async () => {
     const keep = vi.spyOn(biz, "setCustomerOptions").mockResolvedValue();
     const issue = vi.spyOn(biz, "issueReport").mockResolvedValue({ number: "GN-2026-0009", version: 1 });

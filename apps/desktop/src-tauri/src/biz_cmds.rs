@@ -823,9 +823,9 @@ pub async fn check_report_hours(app: AppHandle, id: Option<i64>, request: Option
 
 /// The same report with today's hours, as a new version of its number.
 #[tauri::command]
-pub async fn reissue_report(app: AppHandle, id: i64) -> CmdResult<Value> {
+pub async fn reissue_report(app: AppHandle, id: i64, cuts: Option<geeknet_core::logoplace::LogoCuts>) -> CmdResult<Value> {
     in_background(app, move |s| {
-        let (n, v) = s.reissue_report(id, ACTOR)?;
+        let (n, v) = s.reissue_report(id, ACTOR, cuts.unwrap_or_default())?;
         Ok(json!({ "number": n, "version": v }))
     })
     .await
