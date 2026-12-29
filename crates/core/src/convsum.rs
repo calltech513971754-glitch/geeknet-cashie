@@ -223,4 +223,21 @@ mod tests {
         s.delete_sum(&saved.id).unwrap();
         assert!(s.saved_sums().unwrap().is_empty());
     }
+
+    #[test]
+    fn another_currency_is_not_added_and_the_number_of_conversations_is_limited() {
+        let mut s = Store::open_in_memory().unwrap();
+        put(&mut s, "a", "anthropic", "one", "cli", Some((10, 10)), "m");
+        put(&mut s, "b", "anthropic", "one", "cli", Some((10, 10)), "m");
+        put(&mut s, "c", "anthropic", "one", "cli", Some((10, 10)), "m");
+        s.conn.execute("UPDATE requests SET cost_amount='5', cost_currency='ILS' WHERE provider_request_id='req-a'", []).unwrap();
+        s.conn.execute("UPDATE requests SET cost_amount='0.1', cost_currency='USD' WHERE provider_request_id='req-b'", []).unwrap();
+        s.conn.execute("UPDATE requests SET cost_amount='0.2', cost_currency='USD', cost_state='reported_billing' WHERE provider_request_id='req-c'", []).unwrap();
+        let id = s.list_conversations(&ConversationQuery::default()).unwrap().0[0].id.clone();
+        let t = s.conversation_sum(&[id]).unwrap().total;
+        assert_eq!((t.api_usd.as_deref(), t.estimate_usd.as_deref(), t.requests_without_cost), (Some("0.2"), Some("0.1"), 1), "shekels are not dollars; a billed amount is real money");
+        let many: Vec<String> = (0..=MAX_IDS).map(|i| i.to_string()).collect();
+        assert!(s.conversation_sum(&many).is_err() && s.save_sum(None, "x", &many).is_err());
+        assert!(s.conversation_sum(&many[1..]).unwrap().rows.is_empty(), "exactly the limit is allowed");
+    }
 }
