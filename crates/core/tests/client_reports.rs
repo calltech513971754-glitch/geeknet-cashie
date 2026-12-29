@@ -95,9 +95,9 @@ fn time_without_a_work_item_is_in_the_report() {
     assert_eq!(t.overage_undecided_minutes, 180, "nobody decided on it: visible as undecided");
     assert_eq!(r.bank.as_ref().unwrap().used_minutes, 120);
     assert_adds_up(&r);
-    for kind in ["summary", "full"] {
-        let html = render_html(&r, kind);
-        assert!(html.contains("עבודה ללא משימה"), "{kind}");
+    // the customer reads it in his own words
+    for (kind, line) in [("summary", "עבודה כללית בפרויקט"), ("full", "עבודה ללא משימה")] {
+        assert!(render_html(&r, kind).contains(line), "{kind}");
     }
     assert!(render_html(&r, "full").contains("ממתין להחלטה"));
     d.s.void_time_entry(draft, "owner").unwrap();
@@ -280,7 +280,7 @@ fn client_report_uses_the_bank_and_rate_of_each_project() {
     let v = serde_json::to_value(&all).unwrap();
     let used: i64 = v["banks"].as_array().unwrap().iter().map(|b| b["used_minutes"].as_i64().unwrap()).sum();
     assert_eq!((v["banks"].as_array().unwrap().len(), used), (2, all.totals.deducted_minutes));
-    assert_eq!(render_html(&all, "summary").matches("<h2>בנק שעות").count(), 2);
+    assert_eq!(render_html(&all, "full").matches("<h2>בנק שעות").count(), 2);
 }
 
 #[test]
@@ -310,12 +310,13 @@ fn different_currencies_and_missing_rates_are_said_not_summed() {
     }
     let all = d.month(None, 12);
     assert_eq!(all.totals.final_amount, None, "shekels and dollars are not added");
-    assert!(render_html(&all, "full").contains("80 USD"));
+    assert!(render_html(&all, "full").contains("80.00 $"));
     assert!(!render_html(&all, "full").contains("לא הוגדר תעריף"));
     d.s.update_contract_rate(k2, None, None, "owner").unwrap();
     let all = d.month(None, 12);
     assert_eq!((all.totals.final_amount.as_deref(), total(&all, "unpriced_minutes")), (Some("250"), 60));
-    assert!(render_html(&all, "summary").contains("לא כולל"));
+    assert!(render_html(&all, "full").contains("לא כולל"));
+    assert!(!render_html(&all, "summary").contains("לתשלום"), "a sum that leaves hours out never reaches the customer");
 }
 
 // ------------------------------------------------------------------ M12
@@ -335,10 +336,8 @@ fn time_without_billing_and_time_without_a_bank_have_their_own_line() {
     assert_eq!((r.totals.worked_minutes, r.totals.deducted_minutes, r.totals.overage_minutes), (225, 60, 0));
     assert_eq!((total(&r, "non_billable_minutes"), total(&r, "uncovered_minutes")), (120, 45));
     assert_adds_up(&r);
-    for kind in ["summary", "full"] {
-        let html = render_html(&r, kind);
-        assert!(html.contains("בלי חיוב") && html.contains("לא מכוסות בבנק שעות"), "{kind}");
-    }
+    let html = render_html(&r, "full");
+    assert!(html.contains("בלי חיוב") && html.contains("לא מכוסות בבנק שעות"));
 }
 
 // ------------------------------------------------------------------ stored reports

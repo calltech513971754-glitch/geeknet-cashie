@@ -1,6 +1,7 @@
 // Browser-preview answers for the business commands. Everything here is DEMO data (labelled in the UI).
 import { previewProject, type ProjectDemo } from "./previewProject";
-import type { BackupInfo, BizOverview, Conversation, ConvTimer, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
+import type { BackupInfo, BizOverview, Conversation, ConvTimer, CustomerOptions, DayPoint, GuardConfig, ReportRow, SubItem, TimeEntry, WorkRow } from "./bizApi";
+import { auto } from "./logoMath";
 
 const now = Date.now();
 const iso = (minsAgo: number) => new Date(now - minsAgo * 60000).toISOString();
@@ -66,7 +67,12 @@ const point = (n: number): DayPoint => {
 };
 let guard: GuardConfig = { mode: "enforce", response_secs: 60, stop_timeout_secs: 10, sound: true, quiet_from: null, quiet_to: null, burn_tokens: 1_000_000, continue_minutes: 30 };
 let fromContent = true;
-const reports: ReportRow[] = [{ id: 1, number: "GN-2026-0001", version: 1, kind: "summary", client_id: 1, project_id: 1, period_start: day(30), period_end: day(1), created_at: iso(600), created_by: "owner", pdf_path: null, note: null }];
+const reports: ReportRow[] = [{ id: 1, number: "GN-2026-0001", version: 1, kind: "summary", client_id: 1, project_id: 1, period_start: day(30), period_end: day(1), created_at: iso(600), created_by: "owner", pdf_path: null, note: null, format: 2 }];
+// a wide drawn shape instead of a real logo (the app itself takes only PNG and JPEG)
+const shape = (text: string, w: number) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="100"><rect width="${w}" height="100" rx="16" fill="darkslateblue"/><text x="50%" y="64" font-size="42" font-family="Arial" fill="white" text-anchor="middle">${text}</text></svg>`)}`;
+const demoLogos = { business_name: "GeekNet", business: { data_url: shape("LOGO", 400), width: 400, height: 100, placement: auto({ width: 400, height: 100 }), saved: false, own: false }, client: { data_url: shape("DEMO", 200), width: 200, height: 100, placement: auto({ width: 200, height: 100 }), saved: false, own: true } };
+let customerOptions: CustomerOptions = { hours_per_task: true, dates: false, outcome: false, amounts: true, bank_balance: false, terms: true };
+const reportFile = { file: "GN-2026-0001-v1.pdf", opened: false, approved: false };
 const reportHtml = `<!doctype html><html dir="rtl" lang="he"><body style="font-family:Segoe UI,Arial;padding:24px"><h2>דוח הדגמה</h2><p>בתצוגת הדפדפן אין נתונים אמיתיים. באפליקציה הדוח נבנה מהנתונים שלך ונשמר כ־PDF.</p><p><strong>מסמך זה אינו חשבונית מס.</strong></p></body></html>`;
 
 const backups: BackupInfo[] = [
@@ -129,6 +135,17 @@ export function previewBiz(cmd: string, args: Record<string, unknown>): { hit: b
     case "get_branding": return ok({ branding: { business_name: "GeekNet", contact: null, address: null, business_id: null, color: "#7c4dff", header: null, footer: null, terms: null, language: "he", currency_display: "ILS" }, logo: null });
     case "list_reports": return ok(reports);
     case "report_html": case "preview_report": return ok(reportHtml);
+    case "report_logos": return ok(demoLogos);
+    case "save_logo_places": return ok();
+    case "get_customer_options": return ok(customerOptions);
+    case "set_customer_options": customerOptions = args.options as CustomerOptions; return ok();
+    case "check_customer_report": return ok({ total: "1250", currency: "ILS", by_hand: false, total_missing: [], undecided_minutes: 0, ai_words: [] });
+    case "export_report_pdf": Object.assign(reportFile, { opened: false, approved: false }); reports[0].pdf_path = reportFile.file; return ok(reportFile.file);
+    case "report_file_state": return ok({ ...reportFile });
+    case "open_report_pdf": reportFile.opened = true; return ok({ ...reportFile });
+    case "approve_report_pdf": reportFile.approved = true; return ok({ ...reportFile });
+    case "report_share_draft": return ok({ customer: true, phone: "050-0000000", email: null, subject: "סיכום עבודה (הדגמה)", text: "שלום,\nמצורף סיכום העבודה." });
+    case "share_report": return ok({ copied: false, opened: false, reason: "זמין רק באפליקציית שולחן העבודה" });
     case "check_report_hours": return ok({ state: "differ", approved_minutes: 780, report_minutes: 720, difference_minutes: -60, pending_minutes: 45, newer_version: null, extra: [],
       missing: [{ id: 9, work_date: day(2), project: "אתר תדמית", description: "תיקוני טופס (הדגמה)", minutes: 60, state: "approved" }] });
     case "list_backups": return ok(backups);

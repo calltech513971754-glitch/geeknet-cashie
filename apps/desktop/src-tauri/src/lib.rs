@@ -18,6 +18,7 @@ mod codex_account;
 mod demo;
 mod env_probe;
 mod providers;
+mod report_cmds;
 mod restore_cmds;
 mod session_cmds;
 mod sound;
@@ -1833,6 +1834,16 @@ pub fn run() {
             biz_cmds::report_html,
             biz_cmds::export_report_pdf,
             biz_cmds::open_reports_folder,
+            report_cmds::report_logos,
+            report_cmds::save_logo_places,
+            report_cmds::get_customer_options,
+            report_cmds::set_customer_options,
+            report_cmds::check_customer_report,
+            report_cmds::report_file_state,
+            report_cmds::open_report_pdf,
+            report_cmds::approve_report_pdf,
+            report_cmds::report_share_draft,
+            report_cmds::share_report,
             bug_report::bug_report_details,
             bug_report::send_bug_report,
             bug_report::sent_bug_reports,

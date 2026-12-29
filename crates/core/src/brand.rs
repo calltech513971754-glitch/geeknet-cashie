@@ -151,6 +151,7 @@ impl Store {
                 self.conn.execute("DELETE FROM settings WHERE key='branding_logo'", [])?;
             }
         }
+        self.forget_logo_place(crate::logoplace::BUSINESS)?;
         self.audit(actor, "branding_logo", "reports", "ok", None)
     }
 }

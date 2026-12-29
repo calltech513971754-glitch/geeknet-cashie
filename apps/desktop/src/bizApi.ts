@@ -1,5 +1,6 @@
 // Typed bridge for the business layer (subscriptions, conversations, clients, hours, rates, reports).
 import { call } from "./api";
+import type { LogoPair, LogoPlacement } from "./logoMath";
 
 export type Subscription = {
   id: string; provider: string; label: string; account_email: string | null; workspace: string | null; plan_kind: string | null; plan_source: string;
@@ -74,8 +75,19 @@ export type DayPoint = {
 export type Series = { tz: string; days: DayPoint[]; totals: DayPoint };
 export type SeriesFilter = { from: string; to: string; provider?: string | null; subscription_id?: string | null; model?: string | null; client_id?: number | null; project_id?: number | null; work_item_id?: number | null; channel?: string | null };
 export type Branding = { business_name: string; contact: string | null; address: string | null; business_id: string | null; color: string; header: string | null; footer: string | null; terms: string | null; language: string; currency_display: string };
-export type ReportRequest = { client_id: number; project_id: number | null; period_start: string; period_end: string; ai_exposure: "none" | "summary" | "detailed"; show_internal_cost: boolean; include_client_logo: boolean; note: string | null };
-export type ReportRow = { id: number; number: string; version: number; kind: "summary" | "full"; client_id: number; project_id: number | null; period_start: string; period_end: string; created_at: string; created_by: string; pdf_path: string | null; note: string | null };
+export type ReportRequest = { client_id: number; project_id: number | null; period_start: string; period_end: string; ai_exposure: "none" | "summary" | "detailed"; show_internal_cost: boolean; include_client_logo: boolean; note: string | null;
+  customer?: CustomerOptions; manual_total?: { amount: string; currency: "ILS" | "USD" | "EUR" } | null; /** only for this report; null = as remembered */ logos?: LogoPair | null };
+/** "full" is the internal report and "summary" the customer's version, in reports of format 2. */
+export type ReportKind = "full" | "summary";
+/** What the customer's version shows. Remembered. */
+export type CustomerOptions = { hours_per_task: boolean; dates: boolean; outcome: boolean; amounts: boolean; bank_balance: boolean; terms: boolean };
+export type CustomerCheck = { total: string | null; currency: string | null; by_hand: boolean; total_missing: ("undecided" | "no_rate" | "mixed_currency")[]; undecided_minutes: number; ai_words: string[] };
+export type LogoInfo = { data_url: string; width: number; height: number; placement: LogoPlacement; saved: boolean; own: boolean };
+export type ReportLogos = { business_name: string; business: LogoInfo | null; client: LogoInfo | null };
+export type ReportFile = { file: string | null; opened: boolean; approved: boolean };
+export type ShareDraft = { customer: boolean; phone: string | null; email: string | null; subject: string; text: string };
+export type Prepared = { copied: boolean; opened: boolean; reason: string | null };
+export type ReportRow = { id: number; number: string; version: number; kind: "summary" | "full"; client_id: number; project_id: number | null; period_start: string; period_end: string; created_at: string; created_by: string; pdf_path: string | null; note: string | null; format?: number };
 export type CheckEntry = { id: number; work_date: string; project: string; description: string | null; minutes: number | null; state: string };
 /** The hours in a report against the hours approved today. missing / extra null = the report kept no list of its entries. */
 export type HoursCheck = {
@@ -204,6 +216,17 @@ export const biz = {
   reports: (clientId: number | null) => call<ReportRow[]>("list_reports", { clientId }),
   reportHtml: (id: number) => call<string>("report_html", { id }),
   exportReportPdf: (id: number) => call<string>("export_report_pdf", { id }),
+  reportLogos: (clientId: number) => call<ReportLogos>("report_logos", { clientId }),
+  saveLogoPlaces: (clientId: number, places: LogoPair) => call<void>("save_logo_places", { clientId, places }),
+  customerOptions: () => call<CustomerOptions>("get_customer_options"),
+  setCustomerOptions: (options: CustomerOptions) => call<void>("set_customer_options", { options }),
+  checkCustomerReport: (request: ReportRequest) => call<CustomerCheck>("check_customer_report", { request }),
+  reportFile: (id: number) => call<ReportFile>("report_file_state", { id }),
+  openReportPdf: (id: number) => call<ReportFile>("open_report_pdf", { id }),
+  approveReportPdf: (id: number) => call<ReportFile>("approve_report_pdf", { id }),
+  shareDraft: (id: number) => call<ShareDraft>("report_share_draft", { id }),
+  /** Opens a chat or a mail draft with the approved file. The app itself sends nothing. */
+  shareReport: (a: { id: number; channel: "whatsapp" | "mail"; to: string; subject: string; text: string; internalOk: boolean }) => call<Prepared>("share_report", a),
   openReportsFolder: () => call<void>("open_reports_folder"),
   backups: () => call<BackupInfo[]>("list_backups"),
   checkBackup: (file: string) => call<BackupCheck>("check_backup", { file }),
@@ -254,5 +277,10 @@ export const channelHe: Record<string, string> = {
   managed_runs: "ריצות שהופעלו מהאפליקציה", gateway: "API דרך ה-gateway המקומי", claude_code_hooks: "Claude Code (hooks)", claude_web: "claude.ai באתר", claude_desktop: "אפליקציית Claude",
   ide_extensions: "תוספי VS Code / Visual Studio", chatgpt_web: "ChatGPT באתר", codex_cli: "Codex CLI", gemini_web: "Gemini באתר", gemini_cli: "Gemini CLI", grok_web: "Grok באתר", grok_desktop: "Grok Build",
 };
+/** 2026-12-05 → 05/12/2026 */
+export const dmy = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
+/** Which document a stored report is. Reports from before there were two keep their old names. */
+export const versionOf = (x: ReportRow): "internal" | "customer" | "old" => ((x.format ?? 0) < 2 ? "old" : x.kind === "full" ? "internal" : "customer");
+export const versionHe = (x: ReportRow) => ({ internal: "פנימי", customer: "ללקוח", old: x.kind === "full" ? "מלא" : "סיכום" })[versionOf(x)];
 export const todayLocal = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
 export const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
