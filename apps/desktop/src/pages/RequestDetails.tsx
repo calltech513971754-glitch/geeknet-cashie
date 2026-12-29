@@ -1,4 +1,4 @@
-import { Card, Certainty } from "../components/common";
+import { Card, Certainty, useDialog } from "../components/common";
 import { agentName, cleanName, money, niceModel, stamp } from "../format";
 import { providerName, useT } from "../i18n";
 import type { RequestRow } from "../types";
@@ -8,9 +8,10 @@ const n = (v: number | null) => (v == null ? "לא ידוע" : v.toLocaleString(
 
 export function RequestDetails({ r, onClose, onChange }: { r: RequestRow; onClose: () => void; onChange?: () => void }) {
   const t = useT();
+  const box = useDialog(onClose);
   return (
-    <div className="drawer-bg" onClick={onClose} role="dialog" aria-modal="true" aria-label={t("details")}>
-      <div onClick={(e) => e.stopPropagation()} className="drawer">
+    <div className="drawer-bg" onClick={onClose}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label={t("details")} onClick={(e) => e.stopPropagation()} className="drawer">
         <Card title={t("details")} extra={<button className="btn" onClick={onClose} autoFocus>{t("close")}</button>}>
           {r.demo && <div className="banner demo" style={{ marginBottom: 10 }}>נתון הדגמה</div>}
           <SessionControl r={r} onChange={onChange} />

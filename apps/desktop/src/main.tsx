@@ -3,10 +3,12 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { MiniPanel } from "./components/MiniPanel";
 import { TimersPopup } from "./components/ConversationTimers";
+import "./fonts.css";
+import "./tokens.css";
 import "./styles.css";
-import { applyAppearance, loadAppearance } from "./appearance";
+import { startAppearance } from "./appearance";
 
-applyAppearance(loadAppearance());
+startAppearance();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

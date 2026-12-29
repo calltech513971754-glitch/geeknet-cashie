@@ -14,9 +14,11 @@ mod agy_usage;
 mod antigravity_local;
 mod claude_app_window;
 mod claude_usage;
+mod codex_account;
 mod demo;
 mod env_probe;
 mod providers;
+mod restore_cmds;
 mod session_cmds;
 mod sound;
 
@@ -479,7 +481,7 @@ fn show_mini(app: &AppHandle) -> tauri::Result<()> {
     }
     tauri::WebviewWindowBuilder::new(app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
         .title("GeekNet_Cashier — מכסות")
-        .inner_size(380.0, 560.0)
+        .inner_size(380.0, 520.0)
         .min_inner_size(320.0, 300.0)
         .always_on_top(true)
         .resizable(true)
@@ -1059,8 +1061,10 @@ fn grok_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value>
 }
 
 /// One `/usage` check (for one Claude Code folder) → state; the windows are stored under the account's e-mail.
-fn claude_usage_one(store: &Store, app: &AppHandle, exe: Option<&str>, cwd: &std::path::Path, dir: Option<&std::path::Path>) -> Result<Value, String> {
-    Ok(match claude_usage::check_in(exe, cwd, dir) {
+fn claude_usage_one(store: &Store, app: &AppHandle, exe: Option<&str>, cwd: &std::path::Path, dir: Option<&std::path::Path>, who: &mut Vec<Option<claude_usage::Auth>>) -> Result<Value, String> {
+    let (auth, outcome) = claude_usage::check_who(exe, cwd, dir);
+    who.push(auth);
+    Ok(match outcome {
         claude_usage::Outcome::Report { windows, email } => {
             let sid = geeknet_core::plan::usage_session_id(email.as_deref());
             if let Some(e) = &email {
@@ -1085,6 +1089,37 @@ fn claude_usage_one(store: &Store, app: &AppHandle, exe: Option<&str>, cwd: &std
     })
 }
 
+/// The Claude accounts signed in on this computer: what `auth status` answered per folder, else the account that
+/// folder's own state file names. Saved only when every folder was asked, so an account is never dropped by a failure.
+fn save_claude_sign_ins(store: &Store, who: &[Option<claude_usage::Auth>], dirs: &[Option<geeknet_collector::claude_dirs::ClaudeDir>]) -> CmdResult<()> {
+    let now = chrono::Utc::now();
+    let mut list: Vec<geeknet_core::signin::SignIn> = vec![];
+    let mut asked = false;
+    for (auth, dir) in who.iter().zip(dirs) {
+        let file = dir.as_ref().map(|d| d.account()).unwrap_or_default();
+        if auth.as_ref().is_some_and(|a| !a.logged_in) {
+            asked = true;
+            continue;
+        }
+        let a = auth.clone().unwrap_or_default();
+        let email = a.email.or(file.email.clone());
+        if email.is_none() && file.account_id.is_none() {
+            asked |= auth.is_some();
+            continue;
+        }
+        asked = true;
+        let same = email.is_some() && email.as_deref().map(str::to_lowercase) == file.email.as_deref().map(str::to_lowercase);
+        let account_id = file.account_id.filter(|_| same);
+        if !list.iter().any(|s| s.email == email && s.account_id == account_id) {
+            list.push(geeknet_core::signin::SignIn { provider: "anthropic".into(), account_id, email, plan: a.plan, seen_at: now, resets: None, month_tokens: None });
+        }
+    }
+    if asked {
+        store.set_sign_ins("anthropic", &list).map_err(err)?;
+    }
+    Ok(())
+}
+
 /// Run Claude Code's `/usage` once and store the plan windows (incl. per model). `manual` = the
 /// user asked: clears a previous "charged" stop. Returns the new state.
 fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
@@ -1099,14 +1134,17 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
         } else if store.get_setting(claude_usage::SETTING_BLOCKED).map_err(err)?.as_deref() == Some("1") {
             return Ok(json!({"state": "charged"}));
         }
-        let exe = store.get_setting(claude_usage::SETTING_EXE).map_err(err)?;
+        let exe: Option<String> = None;
         let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
-        let mut first = claude_usage_one(&store, app, exe.as_deref(), &cwd, None)?;
+        let mut who = vec![];
+        let mut dirs = vec![geeknet_collector::claude_dirs::config_dirs().into_iter().find(|d| d.is_default)];
+        let mut first = claude_usage_one(&store, app, exe.as_deref(), &cwd, None, &mut who)?;
         // Claude Code's other folders (a second account run with CLAUDE_CONFIG_DIR): each its own check
         if first["state"] != "charged" {
             let mut others = vec![];
             for d in geeknet_collector::claude_dirs::config_dirs().into_iter().filter(|d| !d.is_default) {
-                let r = claude_usage_one(&store, app, exe.as_deref(), &cwd, Some(&d.root))?;
+                let r = claude_usage_one(&store, app, exe.as_deref(), &cwd, Some(&d.root), &mut who)?;
+                dirs.push(Some(d.clone()));
                 let stop = r["state"] == "charged";
                 others.push(json!({"folder": d.root.to_string_lossy(), "state": r["state"]}));
                 if stop {
@@ -1116,6 +1154,7 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
             if !others.is_empty() {
                 first["others"] = json!(others);
             }
+            save_claude_sign_ins(&store, &who, &dirs)?;
         }
         Ok(first)
     })();
@@ -1140,6 +1179,7 @@ async fn antigravity_local_run(app: &AppHandle) -> Value {
                 let mut changed = false;
                 if let Some(e) = &email {
                     changed |= s.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
+                    s.note_sign_in(geeknet_collector::antigravity_sign_in(e, None))?;
                     s.set_session_email(&r.session_id, e)?;
                 }
                 changed |= s.record_status(&r, antigravity_cli::PROVIDER, antigravity_local::SOURCE)?;
@@ -1338,10 +1378,10 @@ fn collector_token() -> (String, bool) {
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "פתח את GeekNet_Cashier", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "פתיחת GeekNet_Cashier", true, None::<&str>)?;
     let mini = MenuItem::with_id(app, "mini", "חלון מכסות קטן", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", "ניטור: פעיל כל עוד האפליקציה רצה", false, None::<&str>)?;
-    let stop = MenuItem::with_id(app, "stop_all", "עצור את כל הפעילויות המנוהלות", true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop_all", "עצירת כל הפעילות המנוהלת", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "יציאה מלאה (עוצר את הניטור)", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&open, &mini, &status, &sep, &stop, &sep, &quit])?;
@@ -1426,7 +1466,7 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Cm
     }
     let active = state.runs.lock().map_err(err)?.len();
     if active > 0 {
-        return Err(format!("יש {active} ריצות מנוהלות פעילות. עצור אותן או המתן לסיומן לפני עדכון"));
+        return Err(format!("ריצות מנוהלות פעילות עכשיו: {active}. לפני העדכון צריך לעצור הכל במסך סוכנים, או להמתין לסיום"));
     }
     use tauri_plugin_updater::UpdaterExt;
     let u = app.updater().map_err(err)?;
@@ -1434,7 +1474,7 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Cm
     let v = up.version.clone();
     up.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("העדכון נכשל ולא הותקן (החתימה או ההורדה לא תקינות): {}", err(e)))?;
     state.store(|s| s.audit("user", "update_installed", &v, "ok", None))?;
-    Ok(format!("גרסה {v} הותקנה. סגור ופתח את האפליקציה מחדש כדי להשלים"))
+    Ok(format!("גרסה {v} הותקנה. כדי להשלים צריך לסגור את האפליקציה ולפתוח אותה מחדש"))
 }
 
 pub fn run() {
@@ -1459,6 +1499,8 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let live = data_dir.join("cashier.sqlite");
+            // a restore the user asked for: the files are swapped here, before anything opens them
+            restore_cmds::on_start(app.handle(), &data_dir)?;
             let store = Store::open(&live).map_err(|e| Box::<dyn std::error::Error>::from(err(e)))?;
             // Runs from a previous session are no longer owned: never restart them.
             store.recover_after_restart().ok();
@@ -1614,6 +1656,7 @@ pub fn run() {
             // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
             biz_cmds::spawn_background(handle.clone());
             offers_cmds::spawn(handle.clone());
+            codex_account::spawn(handle.clone());
             build_tray(app)?;
             set_main_title(app.handle(), None);
             autostart_first_run(app.handle());
@@ -1640,6 +1683,12 @@ pub fn run() {
             list_requests,
             export_csv,
             backup_now,
+            restore_cmds::list_backups,
+            restore_cmds::check_backup,
+            restore_cmds::restore_backup,
+            restore_cmds::restore_result,
+            restore_cmds::dismiss_restore_result,
+            restore_cmds::open_backups_folder,
             purge_older_than_days,
             audit_log,
             list_accounts,
@@ -1689,6 +1738,10 @@ pub fn run() {
             claude_usage_state,
             claude_usage_refresh,
             set_claude_usage_auto,
+            codex_account::codex_account_state,
+            codex_account::codex_account_refresh,
+            codex_account::set_codex_account_auto,
+            codex_account::codex_use_reset,
             probe_environment,
             provider_diagnostics,
             session_cmds::session_controls,
@@ -1714,6 +1767,10 @@ pub fn run() {
             biz_cmds::delete_subscription,
             biz_cmds::set_subscription_power,
             biz_cmds::list_conversations,
+            biz_cmds::conversation_sum,
+            biz_cmds::saved_sums,
+            biz_cmds::save_sum,
+            biz_cmds::delete_sum,
             biz_cmds::rename_conversation,
             biz_cmds::rename_session,
             biz_cmds::set_project_alias,
@@ -1761,12 +1818,15 @@ pub fn run() {
             biz_cmds::set_brand_logo,
             biz_cmds::preview_report,
             biz_cmds::issue_report,
+            biz_cmds::check_report_hours,
+            biz_cmds::reissue_report,
             biz_cmds::list_reports,
             biz_cmds::report_html,
             biz_cmds::export_report_pdf,
             biz_cmds::open_reports_folder,
             bug_report::bug_report_details,
             bug_report::send_bug_report,
+            bug_report::sent_bug_reports,
             bug_report::capture_app_window,
             offers_cmds::offers_state,
             offers_cmds::offers_refresh,
@@ -1780,6 +1840,57 @@ pub fn run() {
         ])
         .run(ctx)
         .expect("error while running GeekNet_Cashier");
+}
+
+/// The state of a running app over a data folder of a test.
+#[cfg(all(test, unix))] // its only user runs a stand-in program that is a shell script
+pub(crate) fn test_state(dir: &std::path::Path) -> AppState {
+    AppState {
+        inner: Mutex::new(Inner { data_dir: dir.to_path_buf(), demo: false, store: Store::open(&dir.join("cashier.sqlite")).unwrap() }),
+        collector: Mutex::new(CollectorInfo { running: false, addr: None, port: 0, token_persisted: false, error: None }),
+        collector_stats: Mutex::new(None),
+        collector_token: Mutex::new(String::new()),
+        gateway: Mutex::new(GatewayInfo::default()),
+        gateway_stats: Mutex::new(None),
+        run_runtimes: Mutex::new(HashMap::new()),
+        runs: Default::default(),
+        claude_usage: Mutex::new(Value::Null),
+        claude_usage_busy: Default::default(),
+    }
+}
+
+#[cfg(test)]
+mod sign_in_tests {
+    use super::{claude_usage::Auth, save_claude_sign_ins};
+    use geeknet_collector::claude_dirs::ClaudeDir;
+    use geeknet_core::store::Store;
+
+    #[test]
+    fn claude_accounts_follow_every_folder_and_a_failed_check_drops_none() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = |name: &str, id: &str, email: &str| {
+            let root = d.path().join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join(".claude.json"), format!(r#"{{"oauthAccount":{{"accountUuid":"{id}","emailAddress":"{email}"}}}}"#)).unwrap();
+            Some(ClaudeDir { root, is_default: false })
+        };
+        let dirs = [folder("one", "account-1", "one@example.com"), folder("two", "account-2", "two@example.com")];
+        let auth = |email: &str, plan: &str| Some(Auth { logged_in: true, email: Some(email.into()), plan: Some(plan.into()) });
+        let s = Store::open_in_memory().unwrap();
+        let now = || s.sign_ins("anthropic", chrono::Utc::now()).unwrap().map(|l| l.into_iter().map(|a| (a.account_id.unwrap_or_default(), a.email.unwrap_or_default(), a.plan)).collect::<Vec<_>>());
+        save_claude_sign_ins(&s, &[None, None], &[None, None]).unwrap();
+        assert_eq!(now(), None, "nothing was answered: nothing is claimed");
+        save_claude_sign_ins(&s, &[auth("ONE@example.com", "max"), auth("two@example.com", "pro")], &dirs).unwrap();
+        assert_eq!(now().unwrap(), [("account-1".to_string(), "ONE@example.com".to_string(), Some("max".to_string())), ("account-2".into(), "two@example.com".into(), Some("pro".into()))]);
+        // one check failed: the folder's own file still names its account
+        save_claude_sign_ins(&s, &[None, auth("two@example.com", "pro")], &dirs).unwrap();
+        assert_eq!(now().unwrap().into_iter().map(|a| a.0).collect::<Vec<_>>(), ["account-1", "account-2"]);
+        // signed in as somebody else than the file says: the file's account id is not put on that e-mail
+        save_claude_sign_ins(&s, &[auth("new@example.com", "max"), Some(Auth::default())], &dirs).unwrap();
+        assert_eq!(now().unwrap(), [(String::new(), "new@example.com".to_string(), Some("max".to_string()))]);
+        save_claude_sign_ins(&s, &[Some(Auth::default()), Some(Auth::default())], &dirs).unwrap();
+        assert_eq!(now(), Some(vec![]), "signed out everywhere");
+    }
 }
 
 #[cfg(test)]

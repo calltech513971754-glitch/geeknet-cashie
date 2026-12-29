@@ -103,6 +103,27 @@ pub fn list_conversations(state: State<AppState>, query: ConversationQuery) -> C
     })
 }
 
+/// How much chosen conversations add up to (API money and the subscription estimate apart).
+#[tauri::command]
+pub fn conversation_sum(state: State<AppState>, ids: Vec<String>) -> CmdResult<geeknet_core::convsum::SumResult> {
+    state.store(|s| s.conversation_sum(&ids))
+}
+
+#[tauri::command]
+pub fn saved_sums(state: State<AppState>) -> CmdResult<Vec<geeknet_core::convsum::SavedSum>> {
+    state.store(|s| s.saved_sums())
+}
+
+#[tauri::command]
+pub fn save_sum(state: State<AppState>, id: Option<String>, name: String, conversations: Vec<String>) -> CmdResult<geeknet_core::convsum::SavedSum> {
+    state.store(|s| s.save_sum(id.as_deref(), &name, &conversations))
+}
+
+#[tauri::command]
+pub fn delete_sum(state: State<AppState>, id: String) -> CmdResult<()> {
+    state.store(|s| s.delete_sum(&id))
+}
+
 #[tauri::command]
 pub fn rename_conversation(state: State<AppState>, id: String, title: Option<String>) -> CmdResult<()> {
     state.store(|s| s.rename_conversation(&id, title.as_deref(), ACTOR))
@@ -164,7 +185,7 @@ pub async fn open_conversation(state: State<'_, AppState>, provider: String, ses
             let mut note = None;
             if !exact && l == "claude://code/new" {
                 if let Some(sid) = session_id.filter(|s| resume_id_ok(s)) {
-                    let configured = state.store(|s| s.get_setting(crate::claude_usage::SETTING_EXE))?;
+                    let configured: Option<String> = None;
                     match tauri::async_runtime::spawn_blocking(move || resume_in_claude_desktop(&sid, configured.as_deref())).await {
                         Ok(Ok(())) => return Ok(Value::Bool(true)),
                         Ok(Err(why)) => note = Some(why),
@@ -737,6 +758,26 @@ pub fn issue_report(state: State<AppState>, request: ReportRequest, correct_numb
     })
 }
 
+/// Before a report goes out: the hours in it against the hours approved today. With `id`: a report
+/// that was issued; with `request`: one that would be issued now.
+#[tauri::command]
+pub fn check_report_hours(state: State<AppState>, id: Option<i64>, request: Option<ReportRequest>) -> CmdResult<geeknet_core::hourscheck::HoursCheck> {
+    match (id, request) {
+        (Some(id), _) => state.store(|s| s.check_issued_report(id)),
+        (None, Some(r)) => state.store(|s| s.check_new_report(&r)),
+        (None, None) => Err("לא נבחר דוח לבדיקה".into()),
+    }
+}
+
+/// The same report with today's hours, as a new version of its number.
+#[tauri::command]
+pub fn reissue_report(state: State<AppState>, id: i64) -> CmdResult<Value> {
+    state.store(|s| {
+        let (n, v) = s.reissue_report(id, ACTOR)?;
+        Ok(json!({ "number": n, "version": v }))
+    })
+}
+
 #[tauri::command]
 pub fn list_reports(state: State<AppState>, client_id: Option<i64>) -> CmdResult<Value> {
     state.store(|s| Ok(serde_json::to_value(s.list_reports(client_id)?)?))
@@ -926,6 +967,11 @@ pub fn spawn_background(app: AppHandle) {
                 // conversations list follows new sessions (titles from the source, every ~30 s)
                 if tick.is_multiple_of(15) {
                     let _ = st.store(|s| s.sync_conversations());
+                    // hour banks that are running out: once for a bank and level, kept in the alerts list
+                    for a in st.store(|s| s.scan_bank_alerts()).unwrap_or_default() {
+                        changed = true;
+                        let _ = super::notify_user(app.clone(), a.title, a.text);
+                    }
                 }
                 if changed {
                     let _ = app.emit("data-changed", ());

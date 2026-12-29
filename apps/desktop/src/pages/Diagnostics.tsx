@@ -17,9 +17,9 @@ const when = (a: Act) => (a?.last_at ? new Date(a.last_at).toLocaleString("he-IL
 type Step = { ok: boolean | null; text: string; fix?: string };
 function Steps({ steps }: { steps: Step[] }) {
   return (
-    <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 13, lineHeight: 1.55 }}>
+    <ul style={{ margin: 0, paddingInlineStart: 18, lineHeight: 1.55 }}>
       {steps.map((s, i) => (
-        <li key={i} title={s.ok === false ? s.fix : undefined}><span className={`badge nodot ${s.ok === true ? "ok" : s.ok === false ? "bad" : "muted"}`} style={{ fontSize: 11, padding: "0 6px" }}>{s.ok === true ? "תקין" : s.ok === false ? "חסר" : "מידע"}</span> {s.text}{s.ok === false && s.fix ? <span className="hint"> — {s.fix}</span> : null}</li>
+        <li key={i} title={s.ok === false ? s.fix : undefined}><span className={`badge nodot ${s.ok === true ? "ok" : s.ok === false ? "bad" : "muted"}`} style={{ padding: "0 6px" }}>{s.ok === true ? "תקין" : s.ok === false ? "חסר" : "מידע"}</span> {s.text}{s.ok === false && s.fix ? <span className="hint"> — {s.fix}</span> : null}</li>
       ))}
     </ul>
   );

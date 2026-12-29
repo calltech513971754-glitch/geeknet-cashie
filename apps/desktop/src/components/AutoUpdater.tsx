@@ -1,14 +1,18 @@
 // Automatic updates: check on start and every 30 minutes (owner's request 2026-12-12, every 30 min since 2026-12-18); when a signed update exists and no managed
 // agent is running, install it over the existing app (data, accounts and keys are kept).
-import { RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { RefreshCw, X } from "lucide-react";
+import { useContext, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api";
+import { LangCtx, localeOf, useT } from "../i18n";
 import type { AppInfo } from "../types";
 
 export const autoUpdateOn = () => localStorage.getItem("autoUpdate") !== "off";
 export const setAutoUpdate = (on: boolean) => localStorage.setItem("autoUpdate", on ? "on" : "off");
 
 export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 1800_000, onPending }: { info: AppInfo | null; firstDelayMs?: number; everyMs?: number; onPending?: (version: string | null) => void }) {
+  const t = useT();
+  const lang = useContext(LangCtx);
   const [msg, setMsg] = useState<string | null>(null);
   const [phase, setPhase] = useState<"idle" | "checking" | "installing">("idle");
   const [lastCheck, setLastCheck] = useState<{ at: number; ok: boolean; next: number } | null>(null);
@@ -32,7 +36,7 @@ export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 1800_000, o
         onPending?.(r.configured && r.available ? r.version ?? "" : null);
         if (r.configured && r.available) {
           setPhase("installing");
-          setMsg(`מתקין עדכון לגרסה ${r.version ?? ""}… הנתונים והחשבונות נשמרים`);
+          setMsg(t("up_installing", r.version ?? ""));
           setMsg(await api.installUpdate());
         }
       } catch (e) {
@@ -49,18 +53,18 @@ export function AutoUpdater({ info, firstDelayMs = 20_000, everyMs = 1800_000, o
     const iv = window.setInterval(run, everyMs);
     return () => { window.clearTimeout(first); window.clearInterval(iv); };
   }, [configured, firstDelayMs, everyMs]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hm = (t: number) => new Date(t).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
+  const hm = (at: number) => new Date(at).toLocaleTimeString(localeOf(lang), { hour: "2-digit", minute: "2-digit" });
   return (
     <>
       {configured && autoUpdateOn() && (
         <div className={`update-chip ${phase !== "idle" ? "busy" : ""}`} role="status" aria-live="polite" data-testid="update-chip"
-          title="האפליקציה בודקת עדכונים כל חצי שעה ומתקינה אותם לבד כשאין סוכן מנוהל פעיל">
-          <RefreshCw size={13} className={phase !== "idle" ? "spin" : ""} />
-          {phase === "checking" ? "בודק עדכונים…" : phase === "installing" ? "מתקין עדכון…"
-            : lastCheck ? `${lastCheck.ok ? "נבדק" : "הבדיקה נכשלה"} ב־${hm(lastCheck.at)} · הבאה ב־${hm(lastCheck.next)}` : "בדיקת עדכונים בעוד רגע"}
+          title={t("chip_title")}>
+          <RefreshCw size={14} aria-hidden className={phase !== "idle" ? "spin" : ""} />
+          {phase === "checking" ? t("chip_checking") : phase === "installing" ? t("chip_installing")
+            : lastCheck ? t(lastCheck.ok ? "chip_ok" : "chip_failed", hm(lastCheck.at), hm(lastCheck.next)) : t("chip_soon")}
         </div>
       )}
-      {msg && <div className="banner demo" role="status" onClick={() => setMsg(null)}>{msg}</div>}
+      {msg && createPortal(<div className="toast" role="status"><span>{msg}</span><button type="button" className="icon-btn sm" aria-label={t("close")} title={t("close")} onClick={() => setMsg(null)}><X size={16} aria-hidden /></button></div>, document.body)}
     </>
   );
 }

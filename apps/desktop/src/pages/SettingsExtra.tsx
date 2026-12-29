@@ -1,45 +1,11 @@
-// Settings tabs added in 0.2: appearance, loop guard (backend rules), report branding and exchange rates.
+// Settings tabs added in 0.2: loop guard (backend rules), report branding and exchange rates.
 import { useEffect, useState } from "react";
-import { applyAppearance, defaultAppearance, fonts, loadAppearance, saveAppearance, type Appearance } from "../appearance";
 import { biz, type Branding, type ClaudeAppProbe, type GuardConfig } from "../bizApi";
 import { Card, More } from "../components/common";
 import { fableSirenOn, setFableSiren, testFableAlarm } from "../components/FableAlarm";
 import { defaultLoopSettings, loadLoopSettings, playSiren, saveLoopSettings, type LoopSettings } from "../components/LoopGuard";
 
 const err = (e: unknown) => "שגיאה: " + String(e).replace(/^Error:\s*/, "");
-
-export function AppearanceTab({ say }: { say: (m: string) => void }) {
-  const [saved, setSaved] = useState<Appearance>(loadAppearance);
-  const [a, setA] = useState<Appearance>(saved);
-  const set = (p: Partial<Appearance>) => { const n = { ...a, ...p }; setA(n); applyAppearance(n); };
-  useEffect(() => () => applyAppearance(loadAppearance()), []); // leaving without saving restores the saved look
-  const dirty = JSON.stringify(a) !== JSON.stringify(saved);
-  return (
-    <div className="settings-pair">
-      <Card title="מראה וטקסט">
-        <div className="form">
-          <label>גופן<select value={a.font} onChange={(e) => set({ font: e.target.value })}>{fonts.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-          <label>גודל טקסט ({a.size}px)<input type="range" min={13} max={20} value={a.size} onChange={(e) => set({ size: Number(e.target.value) })} aria-valuetext={`${a.size} פיקסלים`} /></label>
-          <label>צפיפות<select value={a.density} onChange={(e) => set({ density: e.target.value as Appearance["density"] })}><option value="compact">דחוס</option><option value="normal">רגיל</option><option value="comfortable">מרווח</option></select></label>
-          <label>ערכת צבעים<select value={a.theme} onChange={(e) => set({ theme: e.target.value as Appearance["theme"] })}><option value="light">בהיר</option><option value="dark">כהה</option><option value="contrast">ניגודיות גבוהה</option></select></label>
-        </div>
-        <div className="row" style={{ marginTop: 10 }}>
-          <button className="btn primary" disabled={!dirty} onClick={() => { saveAppearance(a); setSaved(a); say("המראה נשמר"); }}>שמור</button>
-          <button className="btn" disabled={!dirty} onClick={() => { setA(saved); applyAppearance(saved); }}>בטל שינויים</button>
-          <button className="btn" onClick={() => { setA(defaultAppearance); applyAppearance(defaultAppearance); }}>ברירת מחדל</button>
-        </div>
-        <p className="hint">השינוי מוצג מייד כתצוגה מקדימה, ונשמר רק בלחיצה על "שמור". נשמר במחשב הזה.</p>
-      </Card>
-      <Card title="תצוגה מקדימה">
-        <div className="font-preview">
-          <p style={{ margin: "0 0 6px" }}>קופת המנויים: Claude Pro · 34% נוצל · מתאפס בעוד 2:05</p>
-          <p style={{ margin: "0 0 6px" }}>חשבון: <bdi className="ltr">name@example.com</bdi> · נתיב: <bdi className="ltr">C:\Users\USER\Documents\GeekNet</bdi></p>
-          <p style={{ margin: 0 }}>סכום: <bdi className="ltr">$12.40</bdi> = <bdi className="ltr">₪45.88</bdi> · 1,234,567 טוקנים · <span className="badge ok">פעיל</span> <span className="badge warn">חלקי</span> <span className="badge bad">נכשל</span></p>
-        </div>
-      </Card>
-    </div>
-  );
-}
 
 export function GuardTab({ say }: { say: (m: string) => void }) {
   const [cfg, setCfg] = useState<GuardConfig | null>(null);

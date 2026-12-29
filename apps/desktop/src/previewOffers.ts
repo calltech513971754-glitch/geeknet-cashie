@@ -9,6 +9,9 @@ const list: Omit<Offer, "answer" | "pending" | "ended">[] = [
     title: t("מכסה כפולה (הדגמה)", "Double quota (demo)", "حصة مضاعفة (تجريبي)"), what: t("כל שימוש נספר בחצי.", "Usage counts for half.", "يُحسب الاستخدام بالنصف."), who: t("מנויים בתשלום.", "Paid plans.", "الاشتراكات المدفوعة."), todo: t("אין צורך לעשות כלום.", "Nothing to do.", "لا حاجة لأي إجراء.") },
   { id: "demo-trial", maker: "Demo Code", provider: null, kind: "free", published_at: new Date(Date.now() - 2 * day).toISOString(), ends_at: null, ends_exact: true, confirmed: false, url: "https://example.org/trial", host: "example.org",
     title: t("חודש חינם (הדגמה)", "A free month (demo)", "شهر مجاني (تجريبي)"), what: t("חודש ניסיון.", "A trial month.", "شهر تجريبي."), who: t("משתמשים חדשים.", "New users.", "المستخدمون الجدد."), todo: t("להירשם באתר.", "Sign up on the site.", "التسجيل في الموقع.") },
+  { id: "demo-saved-reset", maker: "OpenAI", provider: "openai", kind: "reset", published_at: new Date(Date.now() - 3 * day).toISOString(), ends_at: new Date(Date.now() + 4 * day).toISOString(), ends_exact: true, confirmed: true, url: "https://example.com/reset", host: "example.com",
+    fit: "yes", fit_accounts: ["demo-c@example.com"], saved_reset: { account_id: "demo-account-c", credit_id: "demo-credit-soon" },
+    title: t("איפוס שמור בחשבון (הדגמה)", "A reset saved in the account (demo)", "إعادة ضبط محفوظة في الحساب (تجريبي)"), what: t("איפוס אחד מחכה בחשבון.", "One reset waits in the account.", "إعادة ضبط واحدة بانتظارك في الحساب."), who: t("החשבון שמחובר כאן.", "The account signed in here.", "الحساب المتصل هنا."), todo: t("להשתמש בו מכאן, לפני שהתוקף עובר.", "Use it from here before it expires.", "استخدامها من هنا قبل انتهاء الصلاحية.") },
 ];
 let answers: Record<string, OfferAnswer> | null = null;
 let popup = true;

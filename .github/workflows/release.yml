@@ -1,5 +1,5 @@
-# Automatic signed release on every push to main: build the Windows installer with updater
-# artifacts, sign the update, and PUBLISH a GitHub Release. Installed apps pick it up by themselves
+# Automatic signed release on every push to main: one job builds the Windows installer, a second job on a
+# clean machine signs the update and PUBLISHES a GitHub Release. Installed apps pick it up by themselves
 # (they check on start and every few hours, and install only signed updates over the existing app).
 # The owner's OK is the merge to main: nothing on feature branches is ever released.
 #
@@ -24,7 +24,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-main
@@ -32,11 +32,12 @@ concurrency:
 
 jobs:
   windows:
-    name: Signed Windows release (automatic)
+    name: Build the Windows installer
     runs-on: windows-latest
-    # Secrets are NOT set at job level: dependency install scripts (npm) and build scripts (cargo
-    # build.rs) in the earlier steps must never see the signing key or the Authenticode certificate.
-    # Each secret is passed only to the one step that needs it.
+    # This job only builds. It can write nothing to the repository; signing and publishing are the next job.
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      sha256: ${{ steps.exe.outputs.sha256 }}
     env:
       UPDATER_PUBKEY: ${{ vars.GEEKNET_UPDATER_PUBKEY }}
     steps:
@@ -92,7 +93,7 @@ jobs:
         run: |
           $repo = $env:GITHUB_REPOSITORY
           $cfg = @{
-            bundle = @{ createUpdaterArtifacts = $true }
+            bundle = @{ createUpdaterArtifacts = $false }
             plugins = @{ updater = @{
               pubkey = $env:UPDATER_PUBKEY
               endpoints = @("https://github.com/$repo/releases/latest/download/latest.json")
@@ -112,7 +113,58 @@ jobs:
             Write-Host "Authenticode: NOT configured - installer will be unsigned (SmartScreen will warn)."
           }
           $cfg | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 release.conf.json
-      - name: Build signed installer
+      - name: Build installer
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          npx tauri build --bundles nsis --config ../../release.conf.json
+          if ($LASTEXITCODE -ne 0) { throw "tauri build failed ($LASTEXITCODE)" }
+      - name: Fingerprint of the installer
+        id: exe
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe)
+          if ($exe.Count -ne 1) { throw "Expected one installer, found $($exe.Count)." }
+          "sha256=$((Get-FileHash $exe[0].FullName -Algorithm SHA256).Hash)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-to-sign
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    name: Sign and publish
+    needs: windows
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      UPDATER_PUBKEY: ${{ vars.GEEKNET_UPDATER_PUBKEY }}
+      VERSION: ${{ needs.windows.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - working-directory: apps/desktop
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: installer-to-sign
+          path: signed
+      - name: The installer is the one that was built
+        shell: pwsh
+        env:
+          BUILT_SHA: ${{ needs.windows.outputs.sha256 }}
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "Unexpected version." }
+          $all = @(Get-ChildItem signed -Recurse -File)
+          if ($all.Count -ne 1 -or $all[0].Name -ne "GeekNet_Cashier_$($env:VERSION)_x64-setup.exe") { throw "Unexpected files beside the installer." }
+          if ((Get-FileHash $all[0].FullName -Algorithm SHA256).Hash -ne $env:BUILT_SHA) { throw "The installer changed after the build." }
+      - name: Sign the update
         working-directory: apps/desktop
         shell: pwsh
         env:
@@ -124,24 +176,32 @@ jobs:
           $trim = [char[]]@([char]0xFEFF, ' ', "`r", "`n", "`t")
           $env:TAURI_SIGNING_PRIVATE_KEY = $env:TAURI_SIGNING_PRIVATE_KEY.Trim($trim)
           if ($env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD) { $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD.Trim($trim) }
-          npx tauri build --bundles nsis --config ../../release.conf.json
-          if ($LASTEXITCODE -ne 0) { throw "tauri build failed ($LASTEXITCODE)" }
+          $exe = (Get-ChildItem ../../signed -Filter *-setup.exe | Select-Object -First 1).FullName
+          npx tauri signer sign --app-version $env:VERSION "$exe" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "signing failed ($LASTEXITCODE)" }
+      - name: Installed apps will accept it (signature, key, version)
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem signed -Filter *-setup.exe | Select-Object -First 1).FullName
+          node .github/scripts/check-update.mjs "$exe" "$exe.sig" $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw "The signed update would be refused by installed apps." }
       - name: Write latest.json
         shell: pwsh
         run: |
-          $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          $exe = Get-ChildItem signed -Filter *-setup.exe | Select-Object -First 1
           $sig = Get-Content "$($exe.FullName).sig" -Raw
-          $v = "${{ steps.ver.outputs.version }}"
+          $v = $env:VERSION
           $name = $exe.Name -replace ' ', '.'
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v/$name"
-          @{ version = $v; notes = "See CHANGELOG.md"; pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
+          $notes = (Get-Content docs/WHATS_NEW.md -Raw -Encoding utf8).Trim()
+          @{ version = $v; notes = $notes; pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
              platforms = @{ "windows-x86_64" = @{ signature = $sig.Trim(); url = $url } } } |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 latest.json
       - name: Dry run - check the signed files exist (not on main)
         if: github.ref != 'refs/heads/main'
         shell: pwsh
         run: |
-          $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          $exe = Get-ChildItem signed -Filter *-setup.exe | Select-Object -First 1
           if (-not $exe) { throw "No installer was built." }
           if (-not (Test-Path "$($exe.FullName).sig") -or (Get-Item "$($exe.FullName).sig").Length -eq 0) { throw "Installer has no update signature." }
           Write-Host "DRY RUN OK: $($exe.Name) ($($exe.Length) bytes) with update signature. Not published."
@@ -151,8 +211,8 @@ jobs:
         with:
           name: GeekNet_Cashier-dry-run-${{ github.sha }}
           path: |
-            target/release/bundle/nsis/*-setup.exe
-            target/release/bundle/nsis/*-setup.exe.sig
+            signed/*-setup.exe
+            signed/*-setup.exe.sig
             latest.json
           if-no-files-found: error
           retention-days: 3
@@ -163,7 +223,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "test-" + $env:GITHUB_SHA.Substring(0, 7)
-          $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          $exe = Get-ChildItem signed -Filter *-setup.exe | Select-Object -First 1
           gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --latest=false --title "TEST $tag (not a release)" --notes "Temporary test build from a branch. Not an update; delete after the test." "$($exe.FullName)"
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed ($LASTEXITCODE)" }
       - name: Publish release (installed apps update from it)
@@ -172,7 +232,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $v = "${{ steps.ver.outputs.version }}"
-          $exe = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
+          $v = $env:VERSION
+          $exe = Get-ChildItem signed -Filter *-setup.exe | Select-Object -First 1
           gh release create "v$v" --target $env:GITHUB_SHA --latest --title "GeekNet_Cashier v$v" --notes "Automatic release from main ($env:GITHUB_SHA). See CHANGELOG.md." `
             "$($exe.FullName)" "$($exe.FullName).sig" latest.json

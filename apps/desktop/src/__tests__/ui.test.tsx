@@ -29,7 +29,7 @@ describe("app shell (browser preview backend)", () => {
     const rowsBefore = (await screen.findAllByRole("row")).length;
     fireEvent.click(screen.getByText("gpt-demo", { selector: "td.c-model *" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
-    fireEvent.click(screen.getByText("סגור"));
+    fireEvent.click(screen.getByText("סגירה"));
     expect((await screen.findAllByRole("row")).length).toBe(rowsBefore);
   });
   it("unmanaged rows have a disabled control with a reason", async () => {
@@ -94,7 +94,7 @@ describe("app shell (browser preview backend)", () => {
   });
   it("switching to English flips direction to LTR", async () => {
     render(<App />);
-    fireEvent.change(await screen.findByLabelText("Language"), { target: { value: "en" } });
+    fireEvent.change(await screen.findByLabelText("שפה"), { target: { value: "en" } });
     await waitFor(() => expect(document.documentElement.dir).toBe("ltr"));
     localStorage.clear();
   });

@@ -43,7 +43,7 @@ pub struct PreflightCtx {
     pub agent: Option<String>,
 }
 
-const MIGRATIONS: &[&str] = &[
+pub(crate) const MIGRATIONS: &[&str] = &[
     // v1
     r#"
     CREATE TABLE accounts (
@@ -758,7 +758,7 @@ impl Store {
         Self::init(Connection::open_in_memory()?)
     }
 
-    fn init(conn: Connection) -> Result<Self> {
+    pub(crate) fn init(conn: Connection) -> Result<Self> {
         conn.busy_timeout(Duration::from_secs(5))?;
         // Every connection must really be in WAL mode: a connection left in rollback mode (the switch can fail
         // with "busy" while another connection is creating the file) reads the main file only and misses
