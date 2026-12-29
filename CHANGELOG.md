@@ -26,6 +26,13 @@ All notable changes. Format: Keep a Changelog; versions: SemVer.
 - Grok gives no sign that an account was disconnected, and Antigravity none for a plain sign-out.
 - WhatsApp has no official way to attach a file from another program: the file is on the clipboard, Ctrl+V puts it in the chat.
 
+## [Unreleased] - 2026-12-29 — side bar without scrolling
+### Changed
+- The buttons of the side bar share its full height, so it never scrolls. In a low window the mark goes first, then the names
+  (they stay as tooltips and for screen readers). In a very narrow window the bar is a row at the top, as before.
+### Removed
+- The version number under Settings. It is still in the top bar, with the dot when an update waits.
+
 ## [Unreleased] - 2026-12-29 — the signed-in account, support, safer reports and backups, GeekNet look
 ### Added
 - Main screen: each subscription says whether it is signed in on this computer, its plan, when each quota resets (with the

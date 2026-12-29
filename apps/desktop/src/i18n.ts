@@ -134,8 +134,6 @@ export const words = {
   show: ["הצגה", "إظهار", "Show"],
   other_side: ["העברת הסרגל לצד השני", "نقل الشريط إلى الجهة الأخرى", "Move the bar to the other side"],
   arrange_bar: ["סידור הסרגל בהגדרות", "ترتيب الشريط في الإعدادات", "Arrange the bar in settings"],
-  more_above: ["מסכים נוספים למעלה", "شاشات أخرى في الأعلى", "More screens above"],
-  more_below: ["מסכים נוספים למטה", "شاشات أخرى في الأسفل", "More screens below"],
 
   // settings
   set_parts: ["חלקי ההגדרות", "أقسام الإعدادات", "Parts of the settings"],
