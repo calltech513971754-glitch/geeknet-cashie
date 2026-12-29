@@ -1,0 +1,46 @@
+/* The filter by project, tool, account and dates, and the project summary. Loaded after styles.css, whose general rules it refines. */
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.chips .hint { margin: 0; }
+.chip-x { min-height: 1.875rem; max-width: 100%; padding: 2px 10px; border-radius: 999px; font-weight: 400; }
+.chip-x > bdi, .chip-x > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pick > legend, .pick-title { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.pick > input { width: 100%; box-sizing: border-box; }
+.pick-list { max-height: 11rem; overflow-y: auto; border: 1px solid var(--line2); border-radius: var(--r-control); padding: 4px; }
+.pick-list label, .pick-row { display: flex; align-items: center; gap: 8px; min-height: 2.25rem; padding: 2px 8px; border-radius: var(--r-control); }
+.pick-list label:hover { background: var(--hover); }
+.pick-list label > span, .pick-row > span { min-width: 0; overflow-wrap: anywhere; }
+.pick-list .hint { margin: 0; }
+.pick-list .count { margin-inline-start: auto; flex: none; }
+.filter-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 16px; }
+.filter-dates { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.filter-dates label { display: flex; align-items: center; gap: 6px; }
+
+/* a row of the conversations list: the project, and the button that keeps only it */
+.proj-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.proj-cell > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.proj-cell .hint { display: block; margin: 0; font-size: var(--t-small); overflow: hidden; text-overflow: ellipsis; }
+.home-filter { display: flex; align-items: center; gap: 6px; min-width: 0; margin-inline-start: auto; }
+.home-filter .chip-x { max-width: 14rem; }
+
+.ps-dialog { width: min(1060px, calc(100vw - 32px)); max-width: none; display: flex; flex-direction: column; gap: 12px; }
+.ps-dialog > * { margin: 0; flex: none; }
+.ps-dialog h3, .ps-dialog h4 { margin: 0; }
+.ps-dialog h4 { font-size: var(--t-read); }
+.ps-dialog .hint { margin: 0; }
+.ps-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ps-bar .end { margin-inline-start: auto; }
+.ps-box { border: 1px solid var(--line2); border-radius: var(--r-control); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.ps-choices { display: flex; flex-wrap: wrap; gap: 6px 16px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.ps-choices > legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.ps-choices label { display: inline-flex; align-items: center; gap: 6px; min-height: 1.75rem; }
+.ps-totals strong + .hint { font-variant-numeric: tabular-nums; }
+.ps-part { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ps-scroll { overflow-x: auto; }
+.ps-scroll table { font-variant-numeric: tabular-nums; min-width: 100%; }
+.ps-scroll th, .ps-scroll td { white-space: nowrap; }
+.ps-scroll .ps-name { white-space: normal; min-width: 12rem; overflow-wrap: anywhere; }
+.ps-scroll tr.removed .ps-name strong { color: var(--muted); font-weight: 400; }
+.ps-scroll .ps-tick { width: 2.4rem; }
+.ps-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+.ps-bar .btn[aria-expanded="true"] { background: var(--selected); border-color: var(--accent); }

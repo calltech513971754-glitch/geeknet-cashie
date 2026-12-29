@@ -1,5 +1,5 @@
 import { Activity, Bell, ChevronDown, ChevronLeft, Coins, Layers, Pause, Pencil, PieChart, Square, Users } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type ToolStatus } from "../api";
 import { Card, Empty, Loading, Pager, ProviderGlyph, StateBadge, useDialog, useSize } from "../components/common";
 import { agentName, cleanName, money, modelLabel, niceModel, stamp, startOfTodayIso, tokens } from "../format";
@@ -7,6 +7,7 @@ import { providerName, useT } from "../i18n";
 import { biz } from "../bizApi";
 import type { Account, AlertRow, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "../types";
 import { PlanUsage } from "../components/PlanUsage";
+import { loadPicked, ProjectFilterButton, savePicked, type PickedProject } from "../components/ProjectFilterButton";
 import { SplitPane } from "../components/SplitPane";
 import { useSingleClick } from "../clickDelay";
 import { useConvMenu } from "../components/ConvMenu";
@@ -63,6 +64,9 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [plans, setPlans] = useState<PlanAccountUsage[]>([]);
   const [convs, setConvs] = useState<ConvInfo[]>([]);
   const [page, setPage] = useState(0);
+  /** the activity table shows only these projects; everything else on the screen stays complete */
+  const [picked, setPicked] = useState<PickedProject[]>(loadPicked);
+  const project_ids = useMemo(() => picked.map((p) => p.id), [picked]);
   const [tools, setTools] = useState<ToolStatus[]>([]);
   const [box, size] = useSize<HTMLDivElement>();
   const [selected, setSelected] = useState<RequestRow | null>(null);
@@ -76,28 +80,32 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
   const [telemetry, setTelemetry] = useState<{ needed: boolean; onlyHook: boolean; conflict: boolean; tokenOk: boolean } | null>(null);
   const [telemetryErr, setTelemetryErr] = useState<string | null>(null);
 
+  const asked = useRef("");
   const load = useCallback(async () => {
+    const mine = `${provider}|${project_ids}`;
+    asked.current = mine;
     const since = startOfTodayIso();
     const [s, r, ru, b, a, ac, pl] = await Promise.all([
       api.summary(since),
-      api.listRequests({ provider: provider ?? undefined, limit: RECENT, per_session: PER_CONV }),
+      api.listRequests({ provider: provider ?? undefined, limit: RECENT, per_session: PER_CONV, project_ids }),
       api.listRuns(),
       api.budgetStatus(),
       api.listAlerts(false),
       api.listAccounts(),
       api.planUsage().catch(() => [] as PlanAccountUsage[]),
     ]);
+    if (mine !== asked.current) return; // another provider or project was chosen while this was on its way
     setSum(s); setRows(r); setRuns(ru); setBudgets(b); setAlerts(a); setAccounts(ac); setPlans(pl);
     // full totals per conversation; not waited for, the list is useful without them
-    if (!allLoaded(r)) biz.conversations({ provider, limit: 500 }).then((c) => setConvs(c.items)).catch(() => setConvs([]));
-  }, [provider]);
+    if (!allLoaded(r)) biz.conversations({ provider, project_ids, limit: 500 }).then((c) => setConvs(c.items)).catch(() => setConvs([]));
+  }, [provider, project_ids]);
 
   useEffect(() => { load().catch((e) => setMsg(String(e))); }, [load, refreshKey]);
   const loadCtl = useCallback(() => {
     api.sessionControls().then((c) => setCtl(Object.fromEntries(c.sessions.map((s) => [s.session_id, s.state])))).catch(() => setCtl({}));
   }, []);
   useEffect(loadCtl, [loadCtl, refreshKey]);
-  useEffect(() => setPage(0), [provider]);
+  useEffect(() => setPage(0), [provider, project_ids]);
   useEffect(() => { api.toolStatus().then(setTools).catch(() => setTools([])); }, [refreshKey]);
   useEffect(() => {
     api.claudeTelemetryPlan()
@@ -191,7 +199,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
         second={<Card
           className="fit-card activity"
           title={<><Activity size={18} aria-hidden /> {t("live_activity")}</>}
-          extra={activeRuns.length > 0 ? <button className="btn danger" onClick={stopAll}><Square size={15} /> {t("stop_managed")}</button> : undefined}
+          extra={<><ProjectFilterButton value={picked} onChange={(v) => { savePicked(v); setPicked(v); }} />{activeRuns.length > 0 && <button className="btn danger" onClick={stopAll}><Square size={15} /> {t("stop_managed")}</button>}</>}
         >
           <div className="fit" ref={box} aria-label={t("live_activity")}>
             <table>
@@ -202,7 +210,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
               </thead>
               <tbody>
                 {rows.length === 0 && (
-                  <tr><td colSpan={7}>{ready ? <Empty>{t("empty_activity")}</Empty> : <Loading />}</td></tr>
+                  <tr><td colSpan={7}>{ready ? <Empty>{picked.length ? "אין פעילות בפרויקטים שנבחרו" : t("empty_activity")}</Empty> : <Loading />}</td></tr>
                 )}
                 {shown.map(({ g, r: child }) => {
                   const single = g.rows.length === 1;

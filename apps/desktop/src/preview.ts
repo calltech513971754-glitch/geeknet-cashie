@@ -1,5 +1,5 @@
 // Browser-preview backend. Everything here is DEMO data and the UI labels it as such.
-import { previewBiz } from "./previewBiz";
+import { demoFolders, previewBiz } from "./previewBiz";
 import { previewOffers } from "./previewOffers";
 import type { Account, AppInfo, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "./types";
 
@@ -122,8 +122,9 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "get_session_names_enabled": return sessionNames;
       case "set_session_names_enabled": sessionNames = Boolean(args.on); return null;
       case "list_requests": {
-        const f = (args.filter ?? {}) as { provider?: string };
-        return requests.filter((r) => !f.provider || r.provider === f.provider)
+        const f = (args.filter ?? {}) as { provider?: string; project_ids?: number[] };
+        const folders = f.project_ids?.length ? demoFolders(f.project_ids) : null;
+        return requests.filter((r) => (!f.provider || r.provider === f.provider) && (!folders || folders.includes(r.project ?? "")))
           .map((r) => { const k = r.session_id ?? `req:${r.id}`; return { ...r, session_name: sessionTitles[k] ?? r.session_name, project_label: (r.project && projectAliases[r.project]) ?? null, group_key: links[k] ?? k }; });
       }
       case "link_conversation": {

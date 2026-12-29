@@ -1,6 +1,6 @@
 // Clients → projects → work items, time and hour bank, per-project daily timeline and client reports.
 // Every screen fits the window: lists are paged, long text opens in a dialog.
-import { FileDown, FolderOpen, Pause, Play, Square } from "lucide-react";
+import { Calculator, FileDown, FolderOpen, Pause, Play, Square } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   approvedText, biz, daysAgo, decisionHe, hm, kindHe, notCovered, statusHe, todayLocal, undecidedOf,
@@ -10,6 +10,7 @@ import { Card, Empty, More, Pager, SubTabs, usePaged, useDialog } from "../compo
 import { stamp } from "../format";
 import { ConversationTimers } from "../components/ConversationTimers";
 import { BankNotice } from "../components/BankNotice";
+import { ProjectSummary } from "../components/ProjectSummary";
 import { checkHours, HoursDialog, HoursNote, type HoursQuestion } from "../components/ReportHours";
 
 type Tab = "clients" | "items" | "time" | "timeline" | "reports";
@@ -62,12 +63,14 @@ function ClientsTab({ ov, say, pick }: { ov: BizOverview; say: (m: string) => vo
   const [c, setC] = useState({ name: "", kind: "client", contact: "" });
   const [p, setP] = useState({ client: "", name: "", kind: "retainer" });
   const [map, setMap] = useState<Record<string, string>>({});
+  const [summary, setSummary] = useState<number | null>(null);
   const rows = ov.clients;
   const paged = usePaged(rows, 64, 0);
   const folders = usePaged(ov.unmapped_folders, 44, 0);
   const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); say(ok); } catch (e) { say(err(e)); } };
   return (
     <>
+      {summary != null && <ProjectSummary projects={[summary]} onClose={() => { setSummary(null); say(""); }} />}
       <div className="split">
         <Card title="לקוח חדש">
           <div className="mini-form">
@@ -102,7 +105,8 @@ function ClientsTab({ ov, say, pick }: { ov: BizOverview; say: (m: string) => vo
                     <span className="hint" style={{ margin: 0 }}>{cs.map((k) => { const b = ov.balances[k.id]; return b ? `${k.name}: יתרה ${hm(b.balance_minutes)}` : k.name; }).join(" · ") || "אין בנק שעות"}</span></div>
                   <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                     {ps.length === 0 ? <span className="hint" style={{ margin: 0 }}>אין פרויקטים</span> : ps.map((x) => (
-                      <button key={x.id} className="btn" style={{ padding: "2px 10px" }} onClick={() => pick(cl.id, x.id)}>{x.name} · {ov.progress[x.id]?.percent ?? "—"}{ov.progress[x.id]?.percent ? "%" : ""}</button>
+                      <span key={x.id} className="sum-chip"><button className="btn" style={{ padding: "2px 10px" }} onClick={() => pick(cl.id, x.id)}>{x.name} · {ov.progress[x.id]?.percent ?? "—"}{ov.progress[x.id]?.percent ? "%" : ""}</button>
+                        <button className="btn icon-only" aria-label={`סיכום פרויקט: ${x.name}`} title="סיכום פרויקט: כמה עלתה עבודת ה־AI" onClick={() => setSummary(x.id)}><Calculator size={14} aria-hidden /></button></span>
                     ))}
                     {cs.map((k) => <BankNotice key={k.id} client={cl} bank={k} balance={ov.balances[k.id]} />)}
                   </div>
