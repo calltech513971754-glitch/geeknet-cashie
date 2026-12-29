@@ -289,3 +289,63 @@ fn the_choices_for_the_customer_are_remembered() {
     s.set_customer_options(&everything()).unwrap();
     assert_eq!(s.customer_options().unwrap(), everything());
 }
+
+/// A PNG of this size with invented data in it.
+fn png(w: u32, h: u32, fill: &[u8]) -> String {
+    use base64::Engine;
+    let chunk = |kind: &[u8], body: &[u8]| [&(body.len() as u32).to_be_bytes()[..], kind, body, b"crc."].concat();
+    let head = [&w.to_be_bytes()[..], &h.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
+    let bytes = [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &head), &chunk(b"tEXt", b"zz-camera"), &chunk(b"IDAT", fill), &chunk(b"IEND", b"")].concat();
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+fn pixels(data_url: &str) -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(data_url.split_once(',').unwrap().1).unwrap()
+}
+fn holds(data_url: &str, what: &[u8]) -> bool {
+    pixels(data_url).windows(what.len()).any(|w| w == what)
+}
+
+#[test]
+fn a_cut_logo_goes_out_without_its_hidden_parts() {
+    use geeknet_core::logoplace::{Crop, LogoCuts};
+    let (s, c, p, _) = setup();
+    s.set_client_logo(c, Some(&png(400, 200, b"zz-whole-picture"))).unwrap();
+    let place = LogoPlacement { crop: Crop { x: 0.0, y: 0.0, w: 0.5, h: 1.0 }, width: 20.0, x: 20.0, ..LogoPlacement::auto((400, 200)) };
+    s.save_logo_places(c, &LogoPair { business: None, client: Some(place) }, "owner").unwrap();
+    // without the cut picture there is no report, but the hours can be checked
+    assert!(s.build_snapshot(&req(c, p)).is_err() && s.preview_report(&req(c, p), "summary").is_err() && s.issue_report(&req(c, p), "owner", None).is_err());
+    assert_eq!(s.check_new_report(&req(c, p)).unwrap().state, "match");
+    assert!(s.build_snapshot(&ReportRequest { include_client_logo: false, ..req(c, p) }).is_ok());
+    let r = ReportRequest { logo_cuts: LogoCuts { business: None, client: Some(png(200, 200, b"zz-seen")) }, ..req(c, p) };
+    s.issue_report(&r, "owner", None).unwrap();
+    // a corrected version uses the same pictures, also after the logo was replaced
+    s.set_client_logo(c, Some(&png(300, 300, b"zz-another"))).unwrap();
+    let id = s.list_reports(Some(c)).unwrap()[0].id;
+    s.reissue_report(id, "owner").unwrap();
+    let rows = s.list_reports(Some(c)).unwrap();
+    assert_eq!(rows.len(), 4);
+    let pictures = regex::Regex::new("data:image/png;base64,[A-Za-z0-9+/=]+").unwrap();
+    for row in rows {
+        let snap = s.report_snapshot(row.id).unwrap();
+        let logo = snap.client_logo.as_deref().unwrap();
+        assert!(holds(logo, b"zz-seen") && !holds(logo, b"zz-camera"));
+        assert_eq!(snap.logo_places.client.unwrap().crop, Crop::default());
+        let all = serde_json::to_string(&snap).unwrap() + &s.report_html(row.id).unwrap().0;
+        let found: Vec<_> = pictures.find_iter(&all).map(|m| m.as_str()).collect();
+        assert_eq!(found.len(), 4, "two logos, in the snapshot and in the html");
+        assert!(found.iter().all(|d| !holds(d, b"zz-whole") && !holds(d, b"zz-camera") && !holds(d, b"zz-another")));
+    }
+    assert!(holds(&s.report_logos(c).unwrap().client.unwrap().data_url, b"zz-another"), "the picture he uploaded stays for the editor");
+}
+
+#[test]
+fn one_preview_gives_the_document_and_everything_to_look_at() {
+    let (s, c, p, _) = setup();
+    let full = s.preview_report(&req(c, p), "full").unwrap();
+    assert!(full.html.contains("טיוטה") && full.html.contains("1,012.50 $") && full.html.contains("@font-face"));
+    assert_eq!((full.hours.unwrap().state.as_str(), full.customer.total.as_deref()), ("match", Some("2500")));
+    let customer = s.preview_report(&req(c, p), "summary").unwrap();
+    assert_eq!(customer.html, with_fonts(&render_html(&Snapshot { number: "טיוטה".into(), ..s.build_snapshot(&req(c, p)).unwrap() }, "summary")));
+    assert_eq!(customer.customer, full.customer);
+}

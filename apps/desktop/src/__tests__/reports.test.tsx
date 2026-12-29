@@ -1,7 +1,7 @@
 // Reports: the internal one is the default, the customer's version is a choice, and only an approved file can be shared.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { biz, versionHe, type CustomerCheck, type HoursCheck, type ReportFile, type ReportRow, type ShareDraft } from "../bizApi";
+import { biz, versionHe, type CustomerCheck, type HoursCheck, type ReportFile, type ReportPreview, type ReportRow, type ShareDraft } from "../bizApi";
 import { ReportFileDialog } from "../components/ReportShare";
 import { Clients } from "../pages/Clients";
 import { amountOk, customerNotes } from "../pages/ReportsTab";
@@ -41,7 +41,7 @@ describe("the reports screen", () => {
   };
 
   it("shows the internal report unless he asks for the customer's version", async () => {
-    const preview = vi.spyOn(biz, "previewReport").mockResolvedValue("<p>x</p>");
+    const preview = vi.spyOn(biz, "previewReport").mockResolvedValue({ html: "<p>x</p>", customer: good, hours: match });
     await open();
     fireEvent.click(screen.getByText("תצוגה מקדימה"));
     expect(await screen.findByText("תצוגה: דוח פנימי, לא לשליחה ללקוח")).toBeTruthy();
@@ -50,6 +50,30 @@ describe("the reports screen", () => {
     fireEvent.click(screen.getByRole("tab", { name: "ללקוח" }));
     expect(await screen.findByText("תצוגה: מה הלקוח רואה")).toBeTruthy();
     expect(preview.mock.calls[1][1]).toBe("summary");
+  });
+
+  it("one reading gives the document, the hours check and the notes, and the newest preview wins", async () => {
+    const answers: ((x: ReportPreview) => void)[] = [];
+    const preview = vi.spyOn(biz, "previewReport").mockImplementation(() => new Promise((r) => { answers.push(r); }));
+    await open();
+    fireEvent.click(screen.getByText("תצוגה מקדימה"));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(screen.getByText("מכין תצוגה…")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "ללקוח" }));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]({ html: "<p>new</p>", customer: { ...good, ai_words: ["חיבור GPT4"] }, hours: match });
+    expect(await screen.findByText("תצוגה: מה הלקוח רואה")).toBeTruthy();
+    answers[0]({ html: "<p>old</p>", customer: good, hours: null });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(screen.getByTitle("תצוגת דוח").getAttribute("srcdoc")).toBe("<p>new</p>");
+    expect(screen.getByText(/חיבור GPT4/)).toBeTruthy();
+    expect(screen.getByText(/השעות בדוח תואמות/)).toBeTruthy();
+    expect([preview.mock.calls.length, vi.mocked(biz.checkReportHours).mock.calls.length]).toEqual([2, 0]);
+    // the hours check that did not work is said, and is no reason to hide the document
+    fireEvent.click(screen.getByText("תצוגה מקדימה"));
+    await waitFor(() => expect(answers).toHaveLength(3));
+    answers[2]({ html: "<p>x</p>", customer: good, hours: null });
+    expect(await screen.findByText(/לא ידוע אם השעות בדוח תואמות/)).toBeTruthy();
   });
 
   it("the choices for the customer are kept, and the typed total goes with this report only", async () => {

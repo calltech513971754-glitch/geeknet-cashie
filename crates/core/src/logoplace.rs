@@ -1,13 +1,15 @@
 //! Where a logo stands in the head of a report, and how much of it is seen: crop, size, place, turn and zoom.
 //!
-//! The picture itself is never changed. The placement is kept next to it (settings `logo_place:*`, and in the snapshot of
-//! an issued report) and becomes plain CSS, so the preview and the printed file look the same. The head is a strip of
+//! The picture he uploaded is never changed. The placement is kept next to it (settings `logo_place:*`) and becomes plain
+//! CSS, so the preview and the printed file look the same. A report holds only the pixels that are seen: a picture that
+//! was cut comes from the screen as a new picture ([`LogoCuts`]), checked here by [`LogoPlacement::for_report`], and
+//! what a camera or a program wrote into the file is left out (`brand::plain_picture`). The head is a strip of
 //! `HEAD_W` x `HEAD_H` mm. The business logo is measured from the right edge and the customer's from the left one, so the
 //! same numbers fit a wider (landscape) page. `src/logoMath.ts` holds the same arithmetic for the editor; both are
 //! tested against `tests/fixtures/logo_cases.json`.
 
 use crate::report::esc;
-use crate::store::{Result, Store};
+use crate::store::{Result, Store, StoreError};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 
@@ -68,6 +70,15 @@ pub struct LogoPair {
     pub client: Option<LogoPlacement>,
 }
 
+/// The logos with only the part that is seen, made by the screen for one report. None = nothing was cut.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LogoCuts {
+    #[serde(default)]
+    pub business: Option<String>,
+    #[serde(default)]
+    pub client: Option<String>,
+}
+
 fn within(v: f64, lo: f64, hi: f64, other: f64) -> f64 {
     if v.is_finite() {
         v.max(lo).min(hi.max(lo))
@@ -115,11 +126,43 @@ impl LogoPlacement {
         };
         p.width = within(p.width, MIN_W, HEAD_W, AUTO_W);
         let (bw, bh) = p.bounds(img);
-        p.width = round(p.width * (HEAD_W / bw).min(HEAD_H / bh).min(1.0), 1e2);
+        let scale = (HEAD_W / bw).min(HEAD_H / bh);
+        // made smaller: rounded down and finely, because a very tall picture turns 0.01 mm of width into a whole mm
+        p.width = if scale < 1.0 { ((p.width * scale * 1e4 + 1e-6).floor() / 1e4).max(1e-4) } else { round(p.width, 1e4) };
         let (bw, bh) = p.bounds(img);
-        p.x = round(within(p.x, bw / 2.0, HEAD_W - bw / 2.0, bw / 2.0), 1e2);
-        p.y = round(within(p.y, bh / 2.0, HEAD_H - bh / 2.0, HEAD_H / 2.0), 1e2);
+        p.x = round(within(p.x, bw / 2.0, HEAD_W - bw / 2.0, bw / 2.0), 1e4);
+        p.y = round(within(p.y, bh / 2.0, HEAD_H - bh / 2.0, HEAD_H / 2.0), 1e4);
         p
+    }
+
+    /// The whole pixels of the picture that are seen: x, y, width, height. A pixel that is seen in part is left out.
+    pub fn seen(&self, img: (u32, u32)) -> (u32, u32, u32, u32) {
+        let zoom = self.zoom.max(1.0);
+        let side = |from: f64, size: f64, px: u32| {
+            let (s, all) = (size / zoom, f64::from(px));
+            let a = ((from + (size - s) / 2.0) * all - 1e-6).ceil().min(all - 1.0).max(0.0);
+            let b = ((from + (size + s) / 2.0) * all + 1e-6).floor().min(all);
+            (a as u32, (b - a).max(1.0) as u32)
+        };
+        let ((x, w), (y, h)) = (side(self.crop.x, self.crop.w, img.0), side(self.crop.y, self.crop.h, img.1));
+        (x, y, w, h)
+    }
+
+    /// The picture and its place as a report keeps them. `cut` = the part that is seen, needed only when there is more
+    /// in the picture than that. Without it there is no report: hidden parts never go out quietly.
+    pub fn for_report(self, data_url: &str, img: (u32, u32), cut: Option<&str>) -> Result<(String, LogoPlacement)> {
+        let (x, y, w, h) = self.seen(img);
+        if (x, y, w, h) == (0, 0, img.0, img.1) {
+            return Ok((crate::brand::plain_picture(data_url)?, self));
+        }
+        let missing = || StoreError::Invalid("הלוגו החתוך לא הוכן, ולכן הדוח לא נוצר. פותחים את עריכת הלוגואים, שומרים ומנסים שוב.".into());
+        let cut = crate::brand::plain_picture(cut.ok_or_else(missing)?)?;
+        let (_, cw, ch) = crate::brand::validate_logo_data_url(&cut)?;
+        // the same shape, and made smaller at most: a cut of another place or another picture is refused
+        if cw > w || ch > h || (f64::from(h) * f64::from(cw) / f64::from(w) - f64::from(ch)).abs() > 1.0 {
+            return Err(missing());
+        }
+        Ok((cut, LogoPlacement { crop: Crop::default(), zoom: self.zoom.min(1.0), ..self }.fit((cw, ch))))
     }
 
     /// The logo in the strip. `side`: the edge that `x` is measured from ("right" or "left").
@@ -231,6 +274,7 @@ mod tests {
         place: Option<LogoPlacement>,
         fit: LogoPlacement,
         bounds: (f64, f64),
+        seen: (u32, u32, u32, u32),
     }
 
     fn near(a: f64, b: f64) -> bool {
@@ -250,9 +294,52 @@ mod tests {
             }
             let b = p.bounds(c.img);
             assert!(near(b.0, c.bounds.0) && near(b.1, c.bounds.1), "{}: {b:?}", c.name);
-            assert!(b.0 <= HEAD_W + 0.05 && b.1 <= HEAD_H + 0.05, "{}: outside the strip", c.name);
-            assert!(p.x - b.0 / 2.0 >= -0.05 && p.x + b.0 / 2.0 <= HEAD_W + 0.05 && p.y - b.1 / 2.0 >= -0.05 && p.y + b.1 / 2.0 <= HEAD_H + 0.05, "{}", c.name);
+            assert_eq!(p.seen(c.img), c.seen, "{}", c.name);
+            assert!(inside(&p, c.img), "{}: outside the strip", c.name);
         }
+    }
+
+    /// Inside the strip, to a thousandth of a mm.
+    fn inside(p: &LogoPlacement, img: (u32, u32)) -> bool {
+        let (w, h) = p.bounds(img);
+        let near = 1e-3;
+        w <= HEAD_W + near && h <= HEAD_H + near && p.x - w / 2.0 >= -near && p.x + w / 2.0 <= HEAD_W + near && p.y - h / 2.0 >= -near && p.y + h / 2.0 <= HEAD_H + near
+    }
+
+    #[test]
+    fn extreme_shapes_stay_in_the_strip_and_a_second_fit_changes_nothing() {
+        for img in [(1, 4000), (4000, 1), (3, 2000), (10, 1777), (100, 4000), (560, 132), (37, 41)] {
+            for crop in [(1.0, 1.0), (0.05, 1.0), (1.0, 0.05), (0.3333, 0.7777)] {
+                for rotation in [0.0, 0.1, 33.3, 45.0, 89.9, 90.0, 180.0] {
+                    for width in [0.0, 5.0, 23.4567, 178.0] {
+                        let p = LogoPlacement { crop: Crop { x: 0.0, y: 0.0, w: crop.0, h: crop.1 }, width, x: 500.0, y: -5.0, rotation, zoom: 1.0 }.fit(img);
+                        let again = p.fit(img);
+                        assert!(p.width > 0.0 && inside(&p, img) && inside(&again, img), "{img:?} {p:?}");
+                        assert_eq!(again, p, "{img:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_report_takes_only_a_picture_of_what_is_seen() {
+        let pic = |w: u32, h: u32, c: u8| crate::brand::tests::data("image/png", &crate::brand::tests::whole_png(w, h, c));
+        let (img, all) = ((400, 200), pic(400, 200, 1));
+        let p = LogoPlacement { crop: Crop { x: 0.25, y: 0.1, w: 0.5, h: 0.8 }, width: 28.0, x: 20.0, y: 13.0, rotation: 5.0, zoom: 2.0 };
+        assert_eq!(p.fit(img), p);
+        assert_eq!(p.seen(img), (150, 60, 100, 80));
+        assert!(p.for_report(&all, img, None).is_err(), "hidden parts never go out quietly");
+        for wrong in [pic(400, 200, 1), pic(100, 50, 1), pic(200, 160, 1)] {
+            assert!(p.for_report(&all, img, Some(&wrong)).is_err());
+        }
+        let cut = pic(100, 80, 2);
+        let (data, q) = p.for_report(&all, img, Some(&cut)).unwrap();
+        assert_eq!((data, q.crop, q.zoom, q.width, q.rotation), (cut, Crop::default(), 1.0, 28.0, 5.0));
+        assert!(near(q.frame((100, 80)).1, p.frame(img).1), "the same frame on the page");
+        // nothing hidden: the picture itself, at any size and turn
+        let whole = LogoPlacement { zoom: 0.5, rotation: 90.0, ..LogoPlacement::auto(img) };
+        assert_eq!(whole.for_report(&all, img, None).unwrap(), (all, whole));
     }
 
     #[test]

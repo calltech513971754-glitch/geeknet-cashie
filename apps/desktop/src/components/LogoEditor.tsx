@@ -1,42 +1,36 @@
 // The head of a report at its real proportions, with the two logos on it: drag, resize, crop, turn, zoom. Everything
-// can also be done with the keyboard and in number fields. The pictures are not changed: only their place is saved.
+// can also be done with the keyboard and in number fields. The pictures are not changed: only their place is saved, and a
+// report gets a new picture of the part that is seen (logoCut.ts).
 import { Crop as CropIcon, ImagePlus, RotateCcw, RotateCw, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { biz, type LogoInfo, type ReportLogos } from "../bizApi";
 import { auto, bounds, collisions, fit, frameStyle, HEAD_H, HEAD_W, NAME_W, pictureStyle, recrop, type Collision, type Crop, type LogoPair, type LogoPlacement, type Which } from "../logoMath";
+import { MAX_BYTES, openPicture, redraw } from "../logoCut";
 import { BizDialog } from "./BizDialog";
 import { nudge } from "./PictureMask";
 import { Empty, Loading, SubTabs } from "./common";
 
-const MAX_BYTES = 512 * 1024, MAX_SIDE = 4000;
+const MAX_SIDE = 4000;
 const names: Record<Which, string> = { business: "לוגו העסק", client: "לוגו הלקוח" };
 const say: Record<Collision, string> = { business_name: "לוגו העסק מכסה את שם העסק.", client_name: "לוגו הלקוח מכסה את שם העסק.", logos: "הלוגואים מכסים זה את זה." };
 const err = (e: unknown) => String(e).replace(/^Error:\s*/, "").replace(/^invalid:\s*/, "");
 
 const read = (f: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => no(new Error("הקובץ לא נקרא")); r.readAsDataURL(f); });
 
+/** A photo can say "show me turned" and carry a place and a camera (EXIF): it is drawn again as it is seen. */
+const hasExif = (src: string) => { try { return atob(src.slice(src.indexOf(",") + 1, src.indexOf(",") + 1 + 4 * 40_000)).includes("Exif\0"); } catch { return false; } };
+
 /** A picture that fits the limits goes as it is. A larger one is made smaller here, and never cut. */
 export async function smallPicture(f: File): Promise<string> {
   if (f.type !== "image/png" && f.type !== "image/jpeg") throw new Error("אפשר להעלות רק תמונת PNG או JPEG.");
   if (f.size > 40 * 1024 * 1024) throw new Error("התמונה גדולה מ־40MB.");
   const src = await read(f);
-  const img = new Image();
-  img.src = src;
-  await img.decode().catch(() => { throw new Error("הקובץ לא נפתח כתמונה."); });
-  const side = Math.max(img.naturalWidth, img.naturalHeight);
-  if (f.size <= MAX_BYTES && side <= MAX_SIDE) return src;
-  const c = document.createElement("canvas"), g = c.getContext("2d");
-  if (!g) throw new Error("התמונה גדולה מ־512KB ולא הצלחנו להקטין אותה.");
-  for (const max of [1600, 1100, 750, 500]) {
-    const k = Math.min(1, max / side);
-    c.width = Math.max(1, Math.round(img.naturalWidth * k));
-    c.height = Math.max(1, Math.round(img.naturalHeight * k));
-    g.drawImage(img, 0, 0, c.width, c.height);
-    // the kind stays: PNG keeps a see-through ground, and a photo stays small
-    const out = c.toDataURL(f.type, 0.9);
-    if (out.length * 0.75 <= MAX_BYTES) return out;
-  }
-  throw new Error("התמונה גדולה מ־512KB גם אחרי הקטנה.");
+  const img = await openPicture(src), w = img.naturalWidth, h = img.naturalHeight, side = Math.max(w, h);
+  if (f.size <= MAX_BYTES && side <= MAX_SIDE && !(f.type === "image/jpeg" && hasExif(src))) return src;
+  const sizes = [1600, 1100, 750, 500].map((max) => Math.min(1, max / side)).map((k) => ({ w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }));
+  const out = redraw(img, { x: 0, y: 0, w, h }, sizes, f.type);
+  if (!out) throw new Error("לא הצלחנו להכין את התמונה. אפשר לנסות תמונה קטנה יותר, עד 512KB.");
+  return out;
 }
 
 function Num({ label, value, set, min, max, step = 1 }: { label: string; value: number; set: (v: number) => void; min: number; max: number; step?: number }) {

@@ -108,6 +108,61 @@ pub fn validate_logo_data_url(d: &str) -> Result<(&'static str, u32, u32)> {
     Ok(r)
 }
 
+/// The same picture without anything that is not the picture: no place, camera, author, comment, thumbnail or bytes after
+/// its end. The pixels are not touched. Unknown parts of the file are left out, not passed on.
+pub fn plain_picture(d: &str) -> Result<String> {
+    let (mime, ..) = validate_logo_data_url(d)?;
+    let b64 = &base64::engine::general_purpose::STANDARD;
+    let bytes = b64.decode(d.split_once(',').map_or("", |x| x.1).trim()).map_err(|_| StoreError::Invalid("bad logo data".into()))?;
+    let plain = if mime == "image/png" { plain_png(&bytes) } else { plain_jpeg(&bytes) };
+    Ok(format!("data:{mime};base64,{}", b64.encode(plain)))
+}
+
+fn plain_png(b: &[u8]) -> Vec<u8> {
+    let mut out = b[..8].to_vec();
+    let mut i = 8;
+    while let Some(head) = b.get(i..i + 8) {
+        let end = i + 12 + u32::from_be_bytes(head[..4].try_into().unwrap()) as usize;
+        let Some(chunk) = b.get(i..end) else { break };
+        if matches!(&head[4..], b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND" | b"gAMA" | b"cHRM" | b"sRGB" | b"sBIT") {
+            out.extend_from_slice(chunk);
+        }
+        if &head[4..] == b"IEND" {
+            break;
+        }
+        i = end;
+    }
+    out
+}
+
+fn plain_jpeg(b: &[u8]) -> Vec<u8> {
+    let mut out = vec![0xFF, 0xD8];
+    let mut i = 2;
+    while let Some(&[0xFF, marker]) = b.get(i..i + 2) {
+        match marker {
+            0xFF => i += 1, // filling
+            0xD9 => break,
+            0x01 | 0xD0..=0xD7 => i += 2,
+            _ => {
+                let Some(len) = b.get(i + 2..i + 4).map(|l| usize::from(u16::from_be_bytes([l[0], l[1]]))) else { break };
+                let Some(part) = b.get(i..i + 2 + len).filter(|_| len >= 2) else { break };
+                // APP14 says how the colours are stored; the other APPn and the comment are not the picture
+                if !matches!(marker, 0xE0..=0xED | 0xEF | 0xFE) {
+                    out.extend_from_slice(part);
+                }
+                i += 2 + len;
+                if marker == 0xDA {
+                    let data = b[i..].windows(2).position(|w| w[0] == 0xFF && !matches!(w[1], 0x00 | 0xD0..=0xD7)).unwrap_or(b.len() - i);
+                    out.extend_from_slice(&b[i..i + data]);
+                    i += data;
+                }
+            }
+        }
+    }
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
 impl Store {
     pub fn branding(&self) -> Result<Branding> {
         Ok(self.get_setting("branding")?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
@@ -157,7 +212,7 @@ impl Store {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn png(w: u32, h: u32) -> Vec<u8> {
@@ -168,7 +223,49 @@ mod tests {
         v
     }
 
-    fn data(mime: &str, b: &[u8]) -> String {
+    fn chunk(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        [&(body.len() as u32).to_be_bytes()[..], kind, body, b"crc."].concat()
+    }
+
+    /// A PNG with every needed part. Its data is `fill`, not real pixels.
+    pub(crate) fn whole_png(w: u32, h: u32, fill: u8) -> Vec<u8> {
+        let head = [&w.to_be_bytes()[..], &h.to_be_bytes(), &[8, 6, 0, 0, 0]].concat();
+        [&b"\x89PNG\r\n\x1a\n"[..], &chunk(b"IHDR", &head), &chunk(b"IDAT", &[fill; 20]), &chunk(b"IEND", b"")].concat()
+    }
+
+    #[test]
+    fn a_picture_leaves_without_what_the_camera_and_the_program_wrote_into_it() {
+        let clean = |m: &str, b: &[u8]| {
+            let d = plain_picture(&data(m, b)).unwrap();
+            base64::engine::general_purpose::STANDARD.decode(d.split_once(',').unwrap().1).unwrap()
+        };
+        let png = whole_png(20, 10, 7);
+        assert_eq!(clean("image/png", &png), png);
+        let mut noisy = png[..33].to_vec();
+        for k in [b"eXIf", b"tEXt", b"iTXt", b"zTXt", b"tIME", b"iCCP", b"prVt"] {
+            noisy.extend(chunk(k, b"SECRET place"));
+        }
+        noisy.extend_from_slice(&png[33..]);
+        noisy.extend_from_slice(b"SECRET after the end");
+        assert_eq!(clean("image/png", &noisy), png);
+
+        let part = |m: u8, body: &[u8]| [&[0xFF, m][..], &((body.len() + 2) as u16).to_be_bytes(), body].concat();
+        let (sof, scan) = (part(0xC0, &[8, 0, 50, 0, 100, 3, 0, 0, 0]), [&part(0xDA, &[1, 2, 3])[..], &[9, 0xFF, 0x00, 8, 0xFF, 0xD3, 7]].concat());
+        let (dqt, adobe) = (part(0xDB, &[5; 9]), part(0xEE, b"Adobe12345"));
+        let jpeg = [&[0xFF, 0xD8][..], &adobe, &dqt, &sof, &scan, &dqt, &scan, &[0xFF, 0xD9]].concat();
+        assert_eq!(clean("image/jpeg", &jpeg), jpeg);
+        let noisy = [&[0xFF, 0xD8][..], &part(0xE0, b"JFIF SECRET thumbnail"), &part(0xE1, b"Exif\0\0SECRET place"), &part(0xE2, b"SECRET"), &adobe, &part(0xFE, b"SECRET"), &dqt, &sof, &scan, &part(0xFE, b"SECRET"), &dqt, &scan, &[0xFF, 0xD9], b"SECRET second picture"].concat();
+        assert_eq!(clean("image/jpeg", &noisy), jpeg);
+        assert!(plain_picture("data:image/svg+xml;base64,AA==").is_err());
+        // a file that is cut off in the middle gives what is there, and never more
+        assert!(!clean("image/png", &noisy_cut(&png)).windows(6).any(|w| w == b"SECRET"));
+    }
+
+    fn noisy_cut(png: &[u8]) -> Vec<u8> {
+        [&png[..33], &[0, 0, 200, 0][..], b"tEXtSECRET"].concat()
+    }
+
+    pub(crate) fn data(mime: &str, b: &[u8]) -> String {
         format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(b))
     }
 

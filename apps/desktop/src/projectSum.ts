@@ -84,7 +84,7 @@ export function cellText(r: CostRow, c: ProjectColumn, plain = false): string {
   const missing = s.requests_without_cost > 0 ? UNKNOWN : NONE;
   const about = c === "api_usd" || c === "api_ils" || (c === "value_usd" && s.estimate_usd == null) ? "" : "≈";
   const usdOf = c === "api_usd" || c === "api_ils" ? s.api_usd : c === "value_usd" ? valueUsd(r) : s.estimate_usd;
-  if (usdOf == null) return c === "api_usd" || c === "api_ils" ? NONE : missing;
+  if (usdOf == null) return missing;
   // a cost without shekels: a day without an exchange rate
   const v = c === "api_ils" ? r.api_ils : c === "estimate_ils" ? r.estimate_ils : usdOf;
   if (v == null) return UNKNOWN;

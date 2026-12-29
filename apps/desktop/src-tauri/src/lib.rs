@@ -1892,7 +1892,6 @@ pub fn run() {
             report_cmds::save_logo_places,
             report_cmds::get_customer_options,
             report_cmds::set_customer_options,
-            report_cmds::check_customer_report,
             report_cmds::report_file_state,
             report_cmds::open_report_pdf,
             report_cmds::approve_report_pdf,

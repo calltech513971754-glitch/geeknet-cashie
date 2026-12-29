@@ -2,9 +2,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import cases from "../../../../crates/core/tests/fixtures/logo_cases.json";
-import { biz, type ReportLogos } from "../bizApi";
+import { biz, type ReportLogos, type ReportRequest } from "../bizApi";
 import { LogoEditor, smallPicture } from "../components/LogoEditor";
-import { auto, bounds, collisions, fit, frameStyle, pictureStyle, recrop, type LogoPair } from "../logoMath";
+import { withCuts } from "../logoCut";
+import { auto, bounds, collisions, fit, frameStyle, HEAD_H, HEAD_W, pictureStyle, recrop, seen, type LogoPair } from "../logoMath";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -18,6 +19,10 @@ describe("places of the logos", () => {
     for (const k of ["x", "y", "w", "h"] as const) expect(Math.abs(p.crop[k] - c.fit.crop[k]), k).toBeLessThan(0.0002);
     const b = bounds(p, img);
     expect(Math.abs(b.w - c.bounds[0]) + Math.abs(b.h - c.bounds[1])).toBeLessThan(0.02);
+    const s = seen(p, img);
+    expect([s.x, s.y, s.w, s.h]).toEqual(c.seen);
+    expect([b.w - HEAD_W, b.h - HEAD_H, b.w / 2 - p.x, p.x + b.w / 2 - HEAD_W, b.h / 2 - p.y, p.y + b.h / 2 - HEAD_H].every((over) => over < 0.001)).toBe(true);
+    expect(fit(p, img)).toEqual(p);
   });
 
   it("the business logo is measured from the right and the customer's from the left", () => {
@@ -184,7 +189,46 @@ describe("a picture that is too large", () => {
     expect(out.length).toBeLessThan(2000);
     expect(sizes).toEqual([[1600, 800], [1100, 550]]);
   });
+  it("a photo with a place and a camera in it is drawn again, a plain one goes as it is", async () => {
+    vi.stubGlobal("Image", class { src = ""; naturalWidth = 300; naturalHeight = 200; decode() { return Promise.resolve(); } });
+    const jpeg = (...x: string[]) => new File(x, "a.jpg", { type: "image/jpeg" });
+    expect(await smallPicture(jpeg("plain"))).toMatch(/^data:image\/jpeg;base64,cGxhaW4=/);
+    expect(sizes).toEqual([]);
+    expect(await smallPicture(jpeg("xxExif\0\0place"))).toMatch(/^data:image\/png;base64,A+$/);
+    expect(sizes).toEqual([[300, 200]]);
+  });
   it("another kind of file is refused with a reason", async () => {
     await expect(smallPicture(new File(["<svg/>"], "a.svg", { type: "image/svg+xml" }))).rejects.toThrow("PNG או JPEG");
+  });
+});
+
+describe("the logos of a report", () => {
+  const request: ReportRequest = { client_id: 1, project_id: null, period_start: "2026-12-01", period_end: "2026-12-31", ai_exposure: "detailed", show_internal_cost: true, include_client_logo: true, note: null };
+  const crop = { x: 0.25, y: 0, w: 0.5, h: 1 };
+  const drawn: unknown[][] = [];
+  beforeEach(() => {
+    drawn.length = 0;
+    vi.stubGlobal("Image", class { src = ""; naturalWidth = 300; naturalHeight = 300; decode() { return Promise.resolve(); } });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: (_i: unknown, ...a: number[]) => drawn.push(a) } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockImplementation(function (this: HTMLCanvasElement, type?: string) { return `data:${type};base64,${this.width}x${this.height}`; });
+    vi.spyOn(biz, "reportLogos").mockResolvedValue({
+      business_name: "GeekNet", business: { data_url: "data:image/png;base64,AA", ...wide, placement: auto(wide), saved: false, own: false },
+      client: { data_url: "data:image/jpeg;base64,BB", ...square, placement: fit({ ...auto(square), crop }, square), saved: true, own: true },
+    });
+  });
+  it("hold only the pixels that are seen", async () => {
+    const q = await withCuts(request);
+    expect(q.logo_cuts).toEqual({ business: null, client: "data:image/jpeg;base64,150x300" });
+    expect(drawn).toEqual([[75, 0, 150, 300, 0, 0, 150, 300]]);
+  });
+  it("a place for this report only decides, and zoom hides too", async () => {
+    const q = await withCuts({ ...request, logos: { business: null, client: { ...auto(square), zoom: 2 } } });
+    expect(q.logo_cuts!.client).toBe("data:image/jpeg;base64,150x150");
+    expect(await withCuts({ ...request, logos: { business: null, client: auto(square) } })).not.toHaveProperty("logo_cuts");
+    expect(await withCuts({ ...request, include_client_logo: false })).not.toHaveProperty("logo_cuts");
+  });
+  it("a cut that can't be made is said, and nothing goes on without it", async () => {
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+    await expect(withCuts(request)).rejects.toThrow("לא הצלחנו לחתוך");
   });
 });

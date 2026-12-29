@@ -34,6 +34,8 @@ describe("the numbers and words of the summary", () => {
       expect(cellText(row({ requests_without_cost: 1 }), "estimate_usd", plain)).toBe("לא ידוע");
       expect(cellText(row({}), "estimate_usd", plain)).toBe("אין");
       expect(cellText(row({}), "api_usd", plain)).toBe("אין");
+      expect(cellText(row({ requests_without_cost: 1 }), "api_usd", plain)).toBe("לא ידוע"); // as in the printed report
+      expect(cellText(row({ requests_without_cost: 1, estimate_usd: "3" }), "api_ils", plain)).toBe("לא ידוע");
       expect(cellText(row({}), "tokens", plain)).toBe("לא ידוע");
       expect(cellText(row({ requests: 0 }), "tokens", plain)).toBe("אין"); // chosen by hand, nothing in the period
       expect(cellText(row({ api_usd: "2" }), "api_ils", plain)).toBe("לא ידוע"); // a day without a rate
@@ -103,6 +105,20 @@ describe("the filter of the conversations list", () => {
     fireEvent.change(screen.getByLabelText("חיפוש שיחה"), { target: { value: "אין כזה" } });
     fireEvent.click(await screen.findByText("הצגת כל השיחות"));
     await waitFor(() => expect(names()).toHaveLength(5));
+  });
+  it("lists what the summary counts: added by hand is there, taken out by hand is not, and the row says so", async () => {
+    await biz.saveProjectRules(1, { include: ["conv-5"], exclude: ["conv-2"] });
+    render(<Conversations />);
+    await screen.findByLabelText("סימון לסכום: מסך תשלום חדש");
+    expect(screen.getByLabelText("סימון לסכום: מסך תשלום חדש").closest("tr")!.textContent).toContain("הוצאה ביד מהסיכום");
+    const added = screen.getByLabelText("סימון לסכום: עדכון מסמך אפיון").closest("tr")!;
+    expect(added.textContent).toContain("נוספה ביד לסיכום");
+    fireEvent.click(within(added).getByLabelText(/^רק הפרויקט הזה: .*אתר תדמית/));
+    await waitFor(() => expect(names()).toHaveLength(3));
+    expect(names()).toContain("עדכון מסמך אפיון");
+    expect(names()).not.toContain("מסך תשלום חדש");
+    const c = await biz.projectCosts({ project_ids: [1], from: null, to: null });
+    expect(c.by_conversation.filter((x) => x.choice !== "removed").map((x) => x.label).sort()).toEqual([...names()].sort());
   });
   it("marked conversations go to a project together", async () => {
     const assign = vi.spyOn(biz, "assignConversations").mockResolvedValue(2);

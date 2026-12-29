@@ -6,6 +6,8 @@ export type Crop = { x: number; y: number; w: number; h: number };
 /** Lengths in mm. x: from the logo's own side of the page to its centre. y: from the top of the strip to its centre. */
 export type LogoPlacement = { crop: Crop; width: number; x: number; y: number; rotation: number; zoom: number };
 export type LogoPair = { business: LogoPlacement | null; client: LogoPlacement | null };
+/** The logos with only the part that is seen, for one report. null = nothing was cut. */
+export type LogoCuts = { business: string | null; client: string | null };
 export type Which = keyof LogoPair;
 /** Pixels of the picture; only the ratio matters. */
 export type Img = { width: number; height: number };
@@ -43,11 +45,24 @@ export function fit(p: LogoPlacement, img: Img): LogoPlacement {
     x: 0, y: 0,
   };
   let b = bounds(out, img);
-  out.width = round(out.width * Math.min(HEAD_W / b.w, HEAD_H / b.h, 1), 1e2);
+  const scale = Math.min(HEAD_W / b.w, HEAD_H / b.h);
+  // made smaller: rounded down and finely, because a very tall picture turns 0.01 mm of width into a whole mm
+  out.width = scale < 1 ? Math.max(Math.floor(out.width * scale * 1e4 + 1e-6) / 1e4, 1e-4) : round(out.width, 1e4);
   b = bounds(out, img);
-  out.x = round(within(p.x, b.w / 2, HEAD_W - b.w / 2, b.w / 2), 1e2);
-  out.y = round(within(p.y, b.h / 2, HEAD_H - b.h / 2, HEAD_H / 2), 1e2);
+  out.x = round(within(p.x, b.w / 2, HEAD_W - b.w / 2, b.w / 2), 1e4);
+  out.y = round(within(p.y, b.h / 2, HEAD_H - b.h / 2, HEAD_H / 2), 1e4);
   return out;
+}
+
+/** The whole pixels of the picture that are seen. A pixel that is seen in part is left out. */
+export function seen(p: LogoPlacement, img: Img) {
+  const zoom = Math.max(p.zoom, 1);
+  const side = (from: number, size: number, all: number) => {
+    const s = size / zoom, a = Math.max(Math.min(Math.ceil((from + (size - s) / 2) * all - 1e-6), all - 1), 0);
+    return [a, Math.max(Math.min(Math.floor((from + (size + s) / 2) * all + 1e-6), all) - a, 1)];
+  };
+  const [x, w] = side(p.crop.x, p.crop.w, img.width), [y, h] = side(p.crop.y, p.crop.h, img.height);
+  return { x, y, w, h };
 }
 
 /** Another crop: what is still seen keeps its size on the page. */
