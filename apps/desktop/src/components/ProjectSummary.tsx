@@ -10,7 +10,7 @@ import {
   accountOf, cellText, choiceHe, columnHe, columnOrder, NONE, partHe, partOrder, partRows, periodDays, periodHe, periodText, projectLabel, rowName, shownColumns, sortHe, sortRows, summaryTable, summaryText,
   toolLabel, UNKNOWN, type Period,
 } from "../projectSum";
-import { Loading, Pager, ProviderGlyph, useDialog } from "./common";
+import { Loading, Pager, Parts, ProviderGlyph, useDialog } from "./common";
 import { ProjectPicker } from "./ProjectPicker";
 
 const PER_PAGE = 20;
@@ -104,7 +104,7 @@ export function ProjectSummary({ projects: first = [], onClose }: { projects?: n
         </div>
         <div className="ps-bar">
           {ids.length > 0 && <div className="chips" role="group" aria-label="הפרויקטים בסיכום">
-            {ids.map((id, i) => <button key={id} className="btn chip-x" aria-label={`הסרה מהסיכום: ${names[i]}`} title="הסרה מהסיכום" onClick={() => setIds(ids.filter((x) => x !== id))}><bdi>{names[i]}</bdi><X size={14} aria-hidden /></button>)}
+            {ids.map((id, i) => <button key={id} className="btn chip-x" aria-label={`הסרה מהסיכום: ${names[i]}`} title="הסרה מהסיכום" onClick={() => setIds(ids.filter((x) => x !== id))}><span><Parts text={names[i]} /></span><X size={14} aria-hidden /></button>)}
           </div>}
           <button type="button" {...pressed("projects")}>{ids.length ? "שינוי הפרויקטים" : "בחירת פרויקטים"}</button>
           <label className="row" style={{ gap: 6 }}>תקופה <select value={period.kind} onChange={(e) => setPeriod({ ...period, kind: e.target.value as Period["kind"] })}>
@@ -153,13 +153,13 @@ export function ProjectSummary({ projects: first = [], onClose }: { projects?: n
 
 function Totals({ t }: { t: CostRow }) {
   const s = t.sum;
-  const ils = (k: "api_ils" | "estimate_ils", cost: string | null) => cost != null && <span className="hint">{t[k] == null ? "בשקלים: לא ידוע, חסר שער" : <bdi>{cellText(t, k)}</bdi>}</span>;
+  const ils = (k: "api_ils" | "estimate_ils", cost: string | null) => cost != null && <span className="hint">{t[k] == null ? "בשקלים: לא ידוע, חסר שער" : <bdi className="ltr">{cellText(t, k)}</bdi>}</span>;
   return (
     <>
       <div className="sum-totals ps-totals" data-testid="ps-totals">
         <div><span className="hint">עלות API אמיתית</span><strong><Words v={cellText(t, "api_usd")} /></strong>{ils("api_ils", s.api_usd)}</div>
         <div><span className="hint">אומדן לשימוש במנוי</span><strong><Words v={cellText(t, "estimate_usd")} /></strong>{ils("estimate_ils", s.estimate_usd)}</div>
-        {s.api_usd != null && s.estimate_usd != null && <div><span className="hint">שווי לפי מחירי API</span><strong><Words v={cellText(t, "value_usd")} /></strong><span className="hint"><bdi>{cellText(t, "api_usd")}</bdi> אמיתי, <bdi>{cellText(t, "estimate_usd")}</bdi> אומדן</span></div>}
+        {s.api_usd != null && s.estimate_usd != null && <div><span className="hint">שווי לפי מחירי API</span><strong><Words v={cellText(t, "value_usd")} /></strong><span className="hint"><bdi className="ltr">{cellText(t, "api_usd")}</bdi> אמיתי, <bdi className="ltr">{cellText(t, "estimate_usd")}</bdi> אומדן</span></div>}
         <div><span className="hint">טוקנים</span><strong><Words v={cellText(t, "tokens")} /></strong></div>
         <div><span className="hint">בקשות</span><strong>{cellText(t, "requests")}</strong></div>
       </div>
@@ -199,7 +199,7 @@ function Folders({ projects, unmapped, to, target, busy, map, unmap }: { project
     <div className="ps-box" data-testid="ps-folders">
       <div className="pick"><span className="pick-title">תיקיות הפרויקט</span>
         {mine.length === 0 ? <p className="hint">עוד אין תיקיות. שיחות נכנסות לבד רק מתיקייה משויכת, או אחרי שיוך השיחה עצמה.</p> : <div className="pick-list">{mine.map(({ f, p }) => (
-          <div key={f} className="pick-row"><span><bdi>{f}</bdi>{projects.length > 1 && <span className="hint"> · {projectLabel(p)}</span>}</span><button className="btn count" disabled={busy} aria-label={`ביטול השיוך של ${f}`} onClick={() => unmap(f)}>ביטול השיוך</button></div>
+          <div key={f} className="pick-row"><span><bdi>{f}</bdi>{projects.length > 1 && <span className="hint"> · <Parts text={projectLabel(p)} /></span>}</span><button className="btn count" disabled={busy} aria-label={`ביטול השיוך של ${f}`} onClick={() => unmap(f)}>ביטול השיוך</button></div>
         ))}</div>}
       </div>
       <div className="pick"><span className="pick-title">הצעות: תיקיות מהפעילות שעוד לא שויכו</span>

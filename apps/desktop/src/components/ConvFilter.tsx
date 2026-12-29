@@ -5,6 +5,7 @@ import { biz, type BizProject, type ConvFilterOptions, type ConvQuery } from "..
 import { providerName } from "../i18n";
 import { projectLabel, toolLabel } from "../projectSum";
 import { BizDialog } from "./BizDialog";
+import { Parts } from "./common";
 import { PickList, ProjectPicker } from "./ProjectPicker";
 
 export type ConvFilter = { projects: number[]; tools: string[]; accounts: string[]; from: string; to: string };
@@ -38,7 +39,7 @@ export function FilterChips({ value, projects, onChange }: { value: ConvFilter; 
   return (
     <div className="chips" role="group" aria-label="הסינון הפעיל">
       <span className="hint">מוצג רק:</span>
-      {chips.map((c) => <button key={c.id} className="btn chip-x" aria-label={`הסרה מהסינון: ${c.text}`} title="הסרה מהסינון" onClick={() => onChange(c.without)}><bdi>{c.text}</bdi><X size={14} aria-hidden /></button>)}
+      {chips.map((c) => <button key={c.id} className="btn chip-x" aria-label={`הסרה מהסינון: ${c.text}`} title="הסרה מהסינון" onClick={() => onChange(c.without)}><span><Parts text={c.text} /></span><X size={14} aria-hidden /></button>)}
       <button className="btn quiet" onClick={() => onChange(noFilter)}>ניקוי הסינון</button>
     </div>
   );

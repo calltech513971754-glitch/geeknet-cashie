@@ -287,6 +287,9 @@ function CodexAuto() {
   );
 }
 
+/** The words that a narrow card leaves out (the icon and the title say them there), so that the number stays whole. */
+const roomyWords = (text: string, words: string) => { const at = text.indexOf(words); return at < 0 ? text : <>{text.slice(0, at)}<span className="roomy-words">{words}</span>{text.slice(at + words.length)}</>; };
+
 /** Read time + live state, and this month's count / money. */
 function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSaved: () => void }) {
   const r = readText(a, now);
@@ -297,8 +300,8 @@ function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSav
   const month = seen != null || cost ? `החודש: ${seen != null ? tokens(seen) : "לא ידוע"}${cost ? ` · ${cost}` : ""}` : "החודש: לא ידוע";
   return (
     <div className="hint plan-foot" data-testid="plan-foot">
-      {r && <span className={r.live ? "plan-live" : "plan-stale"} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{r.text}</span>}
-      <MonthMore a={a} label={month} />
+      {r && <span className={r.live ? "plan-live" : "plan-stale"} title={r.text} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{roomyWords(r.text, r.live ? "נקרא בשעה " : "נקרא לאחרונה ")}</span>}
+      <MonthMore a={a} label={<><span className="roomy-words">{month}</span><span className="tight-words" aria-hidden>{seen != null || !cost ? month.replace("החודש: ", "").split(" · ")[0] : cost}</span></>} />
       {inTauri ? <PlanMoney a={a} onSaved={onSaved} /> : (() => { const c = monthCost(a.extra, new Date(now)); return c ? <span>{money(c.total, c.cur)} החודש</span> : null; })()}
     </div>
   );

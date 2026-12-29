@@ -70,6 +70,18 @@ test("every Claude account is listed with its own state, and removing one asks f
   await waitFor(() => expect(remove).toHaveBeenCalledWith("/d/account-1"));
 });
 
+test("before the first check no account is called missing, and the list comes by itself", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.spyOn(api, "claudeUsageState").mockResolvedValueOnce({ state: "never", auto: true }).mockResolvedValue({ state: "ok", accounts: [{ place: "claude", folder: null, usual: true, added: false, email: "a@example.com", state: "ok" }] });
+  render(<ClaudeAccounts />);
+  await screen.findByText(/בודק אילו חשבונות/);
+  expect(screen.queryByText(/לא נמצא חשבון/)).toBeNull();
+  await vi.advanceTimersByTimeAsync(2100);
+  await screen.findByText("a@example.com");
+  expect(screen.queryByText(/בודק אילו חשבונות/)).toBeNull();
+  vi.useRealTimers();
+});
+
 test("the copied command can't break out of its quotes", () => {
   expect(openWith("C:\\O'Neil\\x")).toBe("$env:CLAUDE_CONFIG_DIR='C:\\O''Neil\\x'; claude");
   expect(openWith("a\u2019b")).toBe("$env:CLAUDE_CONFIG_DIR='a\u2019\u2019b'; claude");

@@ -348,4 +348,9 @@ fn one_preview_gives_the_document_and_everything_to_look_at() {
     let customer = s.preview_report(&req(c, p), "summary").unwrap();
     assert_eq!(customer.html, with_fonts(&render_html(&Snapshot { number: "טיוטה".into(), ..s.build_snapshot(&req(c, p)).unwrap() }, "summary")));
     assert_eq!(customer.customer, full.customer);
+    // a draft has no version, and a sum that waits for a decision says so
+    assert!(!full.html.contains("גרסה 0") && !customer.html.contains("גרסה 0") && !full.html.contains("ממתינות להחלטת חיוב"));
+    let mut snap = s.build_snapshot(&req(c, p)).unwrap();
+    snap.totals.overage_undecided_minutes = 90;
+    assert!(render_html(&snap, "full").contains("לא כולל <bdi dir=\"ltr\">1:30</bdi> שעות שממתינות להחלטת חיוב"));
 }

@@ -151,7 +151,7 @@ describe("logo editor", () => {
 
   it("leaving with changes asks first", async () => {
     await open();
-    press("הגדלה");
+    press("זום פנימה");
     fireEvent.keyDown(window, { key: "Escape" });
     const d = within(await screen.findByRole("alertdialog"));
     expect(close).not.toHaveBeenCalled();

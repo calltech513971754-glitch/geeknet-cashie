@@ -254,7 +254,7 @@ fn open(p: &Page) -> String {
     let mark = if p.internal { format!("@top-center {{ content: \"{INTERNAL_MARK}\"; font: 700 10pt Heebo, 'Segoe UI', Arial, sans-serif; color: #a3182f; direction: rtl; }}") } else { String::new() };
     format!(
         "<!DOCTYPE html><html lang=\"he\" dir=\"rtl\"><head><meta charset=\"utf-8\">{CSP}<title>{title} {num}</title><style>{FONT_MARK}\n\
-         @page {{ size: {size}; margin: 16mm {side}mm 18mm;\n  @bottom-right {{ content: \"{title}\\a0 \\b7 \\a0 \\2066 {number}\\2069 \\a0 \\b7 \\a0 גרסה {ver}\"; {foot} }}\n  \
+         @page {{ size: {size}; margin: 16mm {side}mm 18mm;\n  @bottom-right {{ content: \"{title}\\a0 \\b7 \\a0 \\2066 {number}\\2069 {ver}\"; {foot} }}\n  \
          @bottom-left {{ content: \"עמוד \" counter(page) \" מתוך \" counter(pages); {foot} }}\n  {mark} }}\n\
          {CSS}.line, .total {{ border-color: {color}; }}\n.total {{ border-top-color: #cdd0da; border-bottom-color: #cdd0da; border-left-color: #cdd0da; }}\n\
          .strip {{ height: {HEAD_H}mm; }}\n.name {{ width: {NAME_W}mm; }}\n@media screen {{ body {{ padding: 8mm; }} .mark {{ position: sticky; top: 0; z-index: 1; }} }}\n</style></head><body>",
@@ -262,7 +262,8 @@ fn open(p: &Page) -> String {
         num = esc(p.number),
         size = if p.internal { "A4 landscape" } else { "A4" },
         side = if p.internal { 14 } else { 16 },
-        ver = p.version,
+        // a draft has no version yet
+        ver = if p.version > 0 { format!("\\a0 \\b7 \\a0 גרסה {}", p.version) } else { String::new() },
         color = if crate::brand::valid_color(p.color) { p.color } else { "#2a2356" },
     )
 }
@@ -567,9 +568,9 @@ fn tool_name(r: &CostRow) -> String {
     });
     // an account never belongs here, whatever a source wrote in the name of its tool
     match (r.label.as_deref().filter(|l| !l.contains('@')), maker) {
-        (Some(l), Some(m)) => format!("{} <span class=\"muted\">{}</span>", bdi(l), bdi(m)),
+        (Some(l), Some(m)) => format!("<div>{}</div><div class=\"muted\">{}</div>", bdi(l), bdi(m)),
         (Some(l), None) => bdi(l),
-        (None, Some(m)) => format!("כלי לא ידוע <span class=\"muted\">{}</span>", bdi(m)),
+        (None, Some(m)) => format!("<div>כלי לא ידוע</div><div class=\"muted\">{}</div>", bdi(m)),
         (None, None) => "כלי לא ידוע".into(),
     }
 }
@@ -709,7 +710,7 @@ fn internal_html(s: &Snapshot) -> String {
     let _ = write!(h, "<h1>{title}: עבודה, חיוב ועלויות AI</h1>");
     h += &meta(&[
         ("לקוח", bdi(&s.client_name)),
-        ("מספר דוח", format!("{} גרסה {}", bdi(&s.number), num(&s.version.to_string()))),
+        ("מספר דוח", if s.version > 0 { format!("{} גרסה {}", bdi(&s.number), num(&s.version.to_string())) } else { bdi(&s.number) }),
         ("פרויקט", names(&s.project_names)),
         ("תאריך הפקה", day(Some(&s.generated_at), tz)),
         ("תקופה", period(s, tz)),
@@ -722,9 +723,11 @@ fn internal_html(s: &Snapshot) -> String {
             both(usd, ils, true)
         }),
     };
+    // the sum alone would look final while some of the hours have no decision
+    let waiting = if t.overage_undecided_minutes > 0 { format!("<span class=\"muted\">לא כולל {} שעות שממתינות להחלטת חיוב</span>", hours(t.overage_undecided_minutes)) } else { String::new() };
     let _ = write!(
         h,
-        "<div class=\"figures keep\"><div>שעות שאושרו<b>{}</b></div><div>סכום לחיוב<b>{}</b></div><div>סך הכול על סוכני AI, שווי לפי מחירי API<b>{ai_total}</b></div></div>",
+        "<div class=\"figures keep\"><div>שעות שאושרו<b>{}</b></div><div>סכום לחיוב<b>{}</b>{waiting}</div><div>סך הכול על סוכני AI, שווי לפי מחירי API<b>{ai_total}</b></div></div>",
         hours(t.worked_minutes),
         t.final_amount.as_deref().map_or_else(|| UNKNOWN.into(), |a| money(Some(a), cur)),
     );

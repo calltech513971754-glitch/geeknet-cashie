@@ -83,7 +83,7 @@ describe("clients", () => {
     expect(screen.getByText(/חריגה 3:00/)).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: "שעות ובנק שעות" }));
     expect(await screen.findByText("ממתין לאישור")).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "דוחות ללקוח" }));
+    fireEvent.click(screen.getByRole("tab", { name: "דוחות" }));
     expect(await screen.findByText(/GN-2026-0001/)).toBeTruthy();
   });
 

@@ -248,7 +248,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
                             {many ? (expanded ? <ChevronDown size={15} className="chev" aria-hidden /> : <ChevronLeft size={15} className="chev rtl-way" aria-hidden />) : null}
                             <ProviderGlyph p={r.provider ?? ""} />
                             <div>
-                              <div className="conv-name" dir="auto" data-testid="conv-name" title={name ?? (r.session_id ? fallbackTitle(r, sum.start) : undefined)}>
+                              <div className="conv-name" data-testid="conv-name" title={name ?? (r.session_id ? fallbackTitle(r, sum.start) : undefined)}>
                                 {held && <span className="badge nodot count narrow-only">{held}</span>}
                                 <bdi>{name ?? (r.session_id ? fallbackTitle(r, sum.start) : providerName[r.provider ?? ""] ?? t("unknown"))}</bdi>
                                 {many && new Set(g.rows.map(convKey)).size > 1 && <span className="hint" title="שיחות שמיזגת"> · מוזג</span>}

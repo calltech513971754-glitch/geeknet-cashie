@@ -23,7 +23,7 @@ describe("hours check before a report goes out", () => {
     render(<Clients />);
     await screen.findAllByText("לקוח הדגמה בע״מ");
     fireEvent.change(screen.getByLabelText("לקוח"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("tab", { name: "דוחות ללקוח" }));
+    fireEvent.click(screen.getByRole("tab", { name: "דוחות" }));
     await screen.findByText(/GN-2026-0001/);
   };
 

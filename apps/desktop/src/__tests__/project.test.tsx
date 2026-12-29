@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { biz, type ConversationCost, type CostRow, type ProjectCosts, type ProjectView } from "../bizApi";
+import { Parts } from "../components/common";
 import { ProjectSummary } from "../components/ProjectSummary";
 import { Clients } from "../pages/Clients";
 import { Conversations } from "../pages/Conversations";
@@ -25,6 +26,11 @@ describe("the numbers and words of the summary", () => {
     expect(valueUsd(row({}))).toBeNull();
     expect(shownColumns({ ...first, columns: ["value_usd", "tokens"] })).toEqual(["tokens", "api_usd", "estimate_usd", "value_usd"]);
     for (const f of ["components/ProjectSummary.tsx", "projectSum.ts"]) expect(sources[f], f).not.toMatch(/סך הכול עלות|עלות כוללת/);
+  });
+  it("a client and a project are two names, each in its own direction", () => {
+    const { container } = render(<Parts text="Example Ltd · מערכת תורים" />);
+    expect([...container.querySelectorAll("bdi")].map((x) => x.textContent)).toEqual(["Example Ltd", "מערכת תורים"]);
+    expect(container.textContent).toBe("Example Ltd · מערכת תורים");
   });
   it("project.css takes every colour and text size by name, and knows no left and right", () => {
     expect(sources["project.css"]).not.toMatch(/#[0-9a-f]{3}|rgba?\(|gradient|(?:left|right)\s*:|font-size:\s*(?!var|\s)/i);

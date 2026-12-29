@@ -40,6 +40,8 @@
 .ps-scroll table { font-variant-numeric: tabular-nums; min-width: 100%; }
 .ps-scroll th, .ps-scroll td { white-space: nowrap; }
 .ps-scroll .ps-name { white-space: normal; min-width: 12rem; overflow-wrap: anywhere; }
+/* a name in Latin letters stays beside its icon */
+[dir="rtl"] .ps-name [dir="auto"] { text-align: right; }
 .ps-scroll tr.removed .ps-name strong { color: var(--muted); font-weight: 400; }
 .ps-scroll .ps-tick { width: 2.4rem; }
 .ps-foot { display: flex; flex-wrap: wrap; gap: 8px; }
