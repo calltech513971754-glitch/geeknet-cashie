@@ -157,10 +157,13 @@ jobs:
           path: signed
       - name: The installer is the one that was built
         shell: pwsh
+        env:
+          BUILT_SHA: ${{ needs.windows.outputs.sha256 }}
         run: |
-          $exe = @(Get-ChildItem signed -Filter *-setup.exe)
-          if ($exe.Count -ne 1) { throw "Expected one installer, found $($exe.Count)." }
-          if ((Get-FileHash $exe[0].FullName -Algorithm SHA256).Hash -ne "${{ needs.windows.outputs.sha256 }}") { throw "The installer changed after the build." }
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw "Unexpected version." }
+          $all = @(Get-ChildItem signed -Recurse -File)
+          if ($all.Count -ne 1 -or $all[0].Name -ne "GeekNet_Cashier_$($env:VERSION)_x64-setup.exe") { throw "Unexpected files beside the installer." }
+          if ((Get-FileHash $all[0].FullName -Algorithm SHA256).Hash -ne $env:BUILT_SHA) { throw "The installer changed after the build." }
       - name: Sign the update
         working-directory: apps/desktop
         shell: pwsh

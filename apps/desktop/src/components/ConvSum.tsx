@@ -1,7 +1,7 @@
 // The sum of several conversations together (owner's request 2026-12-29). Real API cost and the estimate for work that a
 // monthly plan already covers are two different things: always apart, never added to one number.
 import { Calculator, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { biz, type ConvSum as Sum, type SavedSum, type SumResult } from "../bizApi";
 import { tokens } from "../format";
@@ -22,22 +22,27 @@ export function ConvSumDialog({ ids: first, onClose, onIds }: { ids: string[]; o
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ask, setAsk] = useState<string | null>(null);
+  const saving = useRef(false);
   const box = useDialog(onClose);
   const loadSaved = useCallback(() => biz.savedSums().then(setSaved).catch((e) => setErr(String(e))), []);
   useEffect(() => { void loadSaved(); }, [loadSaved]);
   useEffect(() => {
     let live = true;
-    if (!ids.length) { setRes(null); return; }
+    setRes(null); // numbers never stand under the name of another calculation
+    if (!ids.length) return;
     biz.conversationSum(ids).then((r) => { if (live) { setRes(r); setErr(null); } }).catch((e) => { if (live) setErr(String(e)); });
     return () => { live = false; };
   }, [ids]);
   const change = (next: string[]) => { setIds(next); if (!open) onIds(next); setMsg(null); };
   const save = async (asNew: boolean) => {
+    if (saving.current) return;
+    saving.current = true;
     setErr(null);
     try {
       const s = await biz.saveSum(asNew ? null : open?.id ?? null, name.trim(), ids);
       setOpen(s); setMsg(`"${s.name}" נשמר`); await loadSaved();
     } catch (e) { setErr(String(e)); }
+    saving.current = false;
   };
   const remove = async (id: string) => {
     try { await biz.deleteSum(id); if (open?.id === id) { setOpen(null); setName(""); } setAsk(null); await loadSaved(); } catch (e) { setErr(String(e)); }

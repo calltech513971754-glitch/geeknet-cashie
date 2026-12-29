@@ -5,12 +5,12 @@ import { biz } from "../bizApi";
 import { PlanUsage } from "../components/PlanUsage";
 import { ResetDialog } from "../components/ResetDialog";
 import { resetPreviewOffers } from "../previewOffers";
-import { CLAUDE_USAGE_URL, nextReset, resetsApi, resetWords, type ResetOutcome } from "../resets";
+import { CLAUDE_USAGE_URL, usableReset, resetsApi, resetWords, type ResetOutcome } from "../resets";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(() => { cleanup(); localStorage.clear(); resetPreviewOffers(); vi.restoreAllMocks(); });
 const acc = (p: Partial<PlanAccountUsage>): PlanAccountUsage => ({ provider: "openai", account_id: "acc-1", account_label: "a@example.com", organization_id: null, sessions: 0, last_session_name: null, source: "codex", windows: [], ...p });
-const saved = { available: 2, items: [{ id: "late", expires_at: "2027-01-20T10:00:00Z" }, { id: "soon", expires_at: "2027-01-02T10:00:00Z" }] };
+const saved = { available: 2, items: [{ id: "late", expires_at: "2099-01-20T10:00:00Z" }, { id: "soon", expires_at: "2099-01-02T10:00:00Z" }] };
 
 describe("quotas of the account signed in on this computer", () => {
   it("hides accounts that are not signed in here until asked", () => {
@@ -83,9 +83,12 @@ describe("the reset dialog", () => {
   });
   it("has every word in the three languages, and picks the reset that expires first", () => {
     for (const l of ["en", "ar"] as const) expect(Object.entries(resetWords[l]).filter(([, v]) => !v.trim() || /[\u0590-\u05FF]/.test(v))).toEqual([]);
-    expect(nextReset(saved)?.id).toBe("soon");
-    expect(nextReset({ available: 0, items: saved.items })).toBeNull();
-    expect(nextReset({ available: 1, items: [] })).toBeNull();
+    const now = Date.parse("2026-12-29T00:00:00Z");
+    expect(usableReset(saved, now)?.id).toBe("soon");
+    expect(usableReset(saved, Date.parse("2099-01-03T00:00:00Z"))?.id).toBe("late");
+    expect(usableReset(saved, Date.parse("2099-02-03T00:00:00Z"))).toBeUndefined();
+    expect(usableReset({ available: 0, items: saved.items }, now)).toBeUndefined();
+    expect(usableReset({ available: 1, items: [] }, now)).toBeNull();
   });
   it("can be opened from the pop-up of an offer that is saved in the account", async () => {
     localStorage.setItem("preview_offers", "new"); localStorage.setItem("lang", "he"); resetPreviewOffers();

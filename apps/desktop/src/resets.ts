@@ -17,10 +17,13 @@ export const resetsApi = {
   setAuto: (on: boolean) => call<void>("set_codex_account_auto", { on }),
 };
 
-/** The one that expires first is used first. A reset without a date comes last. */
-export function nextReset(r: SavedResets | null | undefined): SavedReset | null {
-  if (!r || r.available <= 0) return null;
-  return [...r.items].sort((a, b) => (a.expires_at ?? "9999").localeCompare(b.expires_at ?? "9999"))[0] ?? null;
+/** The one that expires first is used first; one without a date comes last, an expired one never.
+ *  null = the account has one but gave no details; undefined = there is none to use. */
+export function usableReset(r: SavedResets | null | undefined, now = Date.now()): SavedReset | null | undefined {
+  if (!r || r.available <= 0) return undefined;
+  if (!r.items.length) return null;
+  const end = (x: SavedReset) => (x.expires_at ? Date.parse(x.expires_at) : Infinity);
+  return r.items.filter((x) => end(x) > now).sort((a, b) => end(a) - end(b))[0];
 }
 
 const he = {

@@ -197,7 +197,7 @@ pub fn live_contents(data_dir: &Path) -> Res<Contents> {
 /// Every table of the schema this file says it has is there, and nothing that runs by itself.
 fn is_our_database(c: &Connection, version: i64) -> Res<bool> {
     let names = |c: &Connection, kind: &str| -> Res<std::collections::BTreeSet<String>> {
-        let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type=?1 AND name NOT LIKE 'sqlite_%'")?;
+        let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type=?1 AND NOT (type='table' AND substr(name,1,7)='sqlite_')")?;
         let r = st.query_map([kind], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
         Ok(r)
     };
@@ -661,7 +661,7 @@ mod tests {
         }
         // ours, with something added that would run by itself
         a.backup("trigger.sqlite");
-        Connection::open(a.dir.join("backups/trigger.sqlite")).unwrap().execute_batch("CREATE TRIGGER t AFTER INSERT ON settings BEGIN DELETE FROM clients; END;").unwrap();
+        Connection::open(a.dir.join("backups/trigger.sqlite")).unwrap().execute_batch("CREATE TRIGGER sqliteX AFTER INSERT ON settings BEGIN DELETE FROM clients; END;").unwrap();
         for f in ["text.sqlite", "other.sqlite", "blank.sqlite", "other-high.sqlite", "trigger.sqlite"] {
             assert!(matches!(a.refused(f), RestoreError::NotOurs), "{f}");
         }

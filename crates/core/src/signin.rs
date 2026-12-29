@@ -100,7 +100,9 @@ impl Store {
         if list.iter().any(|s| s.provider != provider) {
             return Err(StoreError::Invalid("sign-in of another provider".into()));
         }
-        self.set_setting(&key(provider), &serde_json::to_string(list)?)
+        self.set_setting(&key(provider), &serde_json::to_string(list)?)?;
+        // an empty answer carries no time of its own
+        self.set_setting(&format!("sign_in_at:{provider}"), &Utc::now().to_rfc3339())
     }
 
     /// A tool that names one signed-in account: it replaces the last one. A plan learned earlier for the same
@@ -117,7 +119,8 @@ impl Store {
     pub fn sign_ins(&self, provider: &str, now: DateTime<Utc>) -> Result<Option<Vec<SignIn>>> {
         let Some(list) = self.get_setting(&key(provider))?.and_then(|s| serde_json::from_str::<Vec<SignIn>>(&s).ok()) else { return Ok(None) };
         if list.is_empty() {
-            return Ok(Some(list));
+            let checked = self.get_setting(&format!("sign_in_at:{provider}"))?.and_then(|s| s.parse::<DateTime<Utc>>().ok());
+            return Ok(checked.filter(|c| now - *c < Duration::days(FRESH_DAYS)).map(|_| list));
         }
         let fresh: Vec<SignIn> = list.into_iter().filter(|s| now - s.seen_at < Duration::days(FRESH_DAYS)).collect();
         Ok((!fresh.is_empty()).then_some(fresh))
@@ -138,6 +141,8 @@ impl Store {
         let Some(p) = provider else { return Ok((Fit::Other, vec![])) };
         let list = match self.sign_ins(p, now)? {
             Some(l) if !l.is_empty() => l,
+            // Claude Code is signed out, but the Claude desktop app has a sign-in of its own that nothing reports
+            Some(_) if p == "anthropic" && self.provider_used(p, now)? => return Ok((Fit::Unknown, vec![])),
             Some(_) => return Ok((Fit::NotHere, vec![])),
             None => return Ok((if self.provider_used(p, now)? { Fit::Unknown } else { Fit::NotHere }, vec![])),
         };
@@ -182,6 +187,17 @@ mod tests {
         ] {
             assert_eq!(plan_tier(p, raw), want, "{p} {raw}");
         }
+    }
+
+    #[test]
+    fn signed_out_claude_code_says_nothing_about_the_desktop_app() {
+        let mut s = Store::open_in_memory().unwrap();
+        let now = Utc::now();
+        s.set_sign_ins("anthropic", &[]).unwrap();
+        assert_eq!(s.offer_fit(Some("anthropic"), &["max".into()], now).unwrap().0, Fit::NotHere);
+        s.ingest(&crate::model::Observation { source: "t".into(), source_event_id: "1".into(), provider: Some("anthropic".into()), session_id: Some("s".into()), account_id: Some("a".into()), ..Default::default() }).unwrap();
+        assert_eq!(s.offer_fit(Some("anthropic"), &["max".into()], now).unwrap().0, Fit::Unknown);
+        assert_eq!(s.sign_ins("anthropic", now + Duration::days(4)).unwrap(), None, "an old empty answer proves nothing");
     }
 
     #[test]

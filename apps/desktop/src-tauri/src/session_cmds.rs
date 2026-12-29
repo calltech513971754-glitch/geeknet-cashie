@@ -108,7 +108,7 @@ pub fn session_handoff(state: State<AppState>, session_id: String, launch: bool,
         let (exe, extra, missing): (Option<std::path::PathBuf>, &[&str], &str) = match target.as_str() {
             "codex" => (find_on_path(&["codex.exe", "codex.cmd", "codex"]), &[], "Codex CLI (codex) לא נמצא במחשב"),
             t => {
-                let configured = state.store(|s| s.get_setting(crate::claude_usage::SETTING_EXE))?;
+                let configured: Option<String> = None;
                 let extra: &[&str] = match t {
                     "sonnet" => &["--model", "sonnet"],
                     "opus" => &["--model", "opus"],

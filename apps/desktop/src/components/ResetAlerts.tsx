@@ -36,7 +36,8 @@ export function dueAlerts(plans: PlanAccountUsage[], now: number, seen: Seen): R
       const newer = old != null && at > Date.parse(old.at);
       if (newer && old.used >= MIN_USED && used < old.used) {
         const planned = old.resets_at != null && Date.parse(old.resets_at) <= at;
-        const early = !planned && old.used - used >= EARLY_DROP;
+        const moved = w.resets_at != null && old.resets_at != null && Math.abs(Date.parse(w.resets_at) - Date.parse(old.resets_at)) > 10 * 60_000;
+        const early = !planned && moved && old.used - used >= EARLY_DROP;
         const key = `${id}:${old.at}:done`;
         if ((planned || early) && now - at < 6 * 3600_000 && !seen.shown[key]) {
           out.push({ key, title: early ? "המכסה התאפסה לפני הזמן" : "המכסה התאפסה", body: `${who}: הניצול ירד מ־${Math.round(old.used)}% ל־${Math.round(used)}%. אפשר להמשיך לעבוד.` });

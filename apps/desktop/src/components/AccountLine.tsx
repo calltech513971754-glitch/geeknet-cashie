@@ -3,7 +3,7 @@ import { CalendarDays, ExternalLink, RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { biz } from "../bizApi";
 import { tokens } from "../format";
-import { CLAUDE_USAGE_URL, nextReset, resetsApi, useResetWords } from "../resets";
+import { CLAUDE_USAGE_URL, resetsApi, usableReset, useResetWords } from "../resets";
 import type { PlanAccountUsage } from "../types";
 import { More } from "./common";
 import { windowLabel } from "./PlanUsage";
@@ -20,13 +20,13 @@ export function MonthMore({ a, label }: { a: PlanAccountUsage; label: string }) 
   return (
     <More title={`שימוש החודש · ${a.account_label ?? a.owner_email ?? "המנוי"}`} label={<><CalendarDays size={12} aria-hidden /> {label}</>} className="plan-money plan-month">
       <dl className="kv" data-testid="month-facts">
-        <dt>נספר במחשב הזה</dt><dd>{a.tokens_month == null ? "לא ידוע" : <><bdi>{tokens(a.tokens_month)}</bdi> טוקנים ב־{(a.requests_month ?? 0).toLocaleString("en-US")} בקשות</>}</dd>
+        <dt>נספר במחשב הזה</dt><dd>{a.tokens_month == null || (m && m.tokens == null && m.requests > 0) ? "לא ידוע" : <><bdi>{tokens(a.tokens_month)}</bdi> טוקנים ב־{(a.requests_month ?? 0).toLocaleString("en-US")} בקשות</>}</dd>
         <dt>בכל המחשבים, לפי היצרן</dt><dd>{a.month_tokens_maker == null ? "היצרן לא מוסר את זה כאן" : <><bdi>{tokens(a.month_tokens_maker)}</bdi> טוקנים</>}</dd>
         <dt>עלות API אמיתית</dt><dd>{usd(m?.api_usd) ? <bdi className="ltr">{usd(m?.api_usd)}</bdi> : "אין"}</dd>
         <dt>אומדן לפי מחירי API</dt><dd>{usd(m?.estimate_usd) ? <><bdi className="ltr">≈{usd(m?.estimate_usd)}</bdi> (כלול במנוי, לא חיוב נוסף)</> : "לא ידוע"}</dd>
       </dl>
       {m && m.requests_without_cost > 0 && <p className="hint">בקשות בלי מחיר ידוע, שלא נכללו בסכום: {m.requests_without_cost.toLocaleString("en-US")}.</p>}
-      <p className="hint">החודש נספר מה־1 בחודש. במנוי חודשי אין מחיר לכל בקשה, ולכן האומדן רק מראה כמה אותו שימוש היה עולה ב־API.</p>
+      <p className="hint">"API אמיתי" הוא מה שעבר דרך החיבור של האפליקציה ל־API או שהספק חייב עליו. החודש נספר מה־1 בחודש. במנוי חודשי אין מחיר לכל בקשה, ולכן האומדן רק מראה כמה אותו שימוש היה עולה ב־API.</p>
     </More>
   );
 }
@@ -37,8 +37,8 @@ function ResetPart({ a, onChanged }: { a: PlanAccountUsage; onChanged: () => voi
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const saved = a.provider === "openai" ? a.resets : null;
-  const next = nextReset(saved);
-  const can = a.provider === "openai" && a.connected === true && (saved?.available ?? 0) > 0;
+  const next = usableReset(saved);
+  const can = a.provider === "openai" && a.connected === true && a.account_id != null && next !== undefined;
   const check = async () => {
     setBusy(true); setMsg(null);
     try { const s = await resetsApi.refresh(); if (s.state !== "ok") setMsg("הבדיקה לא הצליחה. צריך ש־Codex יהיה מותקן ומחובר במחשב הזה."); onChanged(); } catch (e) { setMsg(String(e)); }

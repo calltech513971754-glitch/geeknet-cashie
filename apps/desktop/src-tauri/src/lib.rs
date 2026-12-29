@@ -1134,7 +1134,7 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
         } else if store.get_setting(claude_usage::SETTING_BLOCKED).map_err(err)?.as_deref() == Some("1") {
             return Ok(json!({"state": "charged"}));
         }
-        let exe = store.get_setting(claude_usage::SETTING_EXE).map_err(err)?;
+        let exe: Option<String> = None;
         let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
         let mut who = vec![];
         let mut dirs = vec![geeknet_collector::claude_dirs::config_dirs().into_iter().find(|d| d.is_default)];
