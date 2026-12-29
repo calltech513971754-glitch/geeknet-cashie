@@ -7,6 +7,7 @@ pub mod convtimer;
 pub mod export;
 pub mod fx;
 pub mod guard;
+pub mod hourscheck;
 pub mod model;
 pub mod offers;
 pub mod plan;
