@@ -29,7 +29,7 @@ pub fn scrub(input: &str) -> String {
     let res = RES.get_or_init(|| {
         vec![
             (regex::Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap(), "[email]"),
-            (regex::Regex::new(r"(?i)(users[\\/]+)[^\\/\s]+").unwrap(), "${1}[user]"),
+            (regex::Regex::new(r"(?i)(users[\\/]+)[^\\/\r\n:*?<>|]+").unwrap(), "${1}[user]"),
             (regex::Regex::new(r"(?:\+?\d[\d\- ]{7,}\d)").unwrap(), "[number]"),
         ]
     });

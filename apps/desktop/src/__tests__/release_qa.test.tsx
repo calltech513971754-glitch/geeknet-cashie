@@ -1,6 +1,5 @@
 // QA of the release (Chloe, 2026-12-29): every screen in every language with broken data, and the steps that cannot be
-// taken back or that touch private pictures. `it.fails` = a known fault with its proof: it turns red when the fault is
-// fixed, and then `.fails` is deleted.
+// taken back or that touch private pictures.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const host = vi.hoisted(() => ({ answers: {} as Record<string, (a: Record<string, unknown>) => unknown>, calls: [] as { cmd: string; args: Record<string, unknown> }[] }));
@@ -105,7 +104,7 @@ describe("a fault report", () => {
     expect(b).toMatchObject({ what: "הכפתור לא עובד", includeDetails: false, errors: [], contact: null, image: null });
     expect(String(b.reference)).toMatch(/^[0-9a-f-]{36}$/);
   });
-  it.fails("KNOWN: 'what is sent' shows the technical details as attached also when they are switched off", async () => {
+  it("fixed: 'what is sent' shows the technical details as attached also when they are switched off", async () => {
     render(<BugReportDialog onClose={() => {}} />);
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByText("מה נשלח?"));
@@ -115,16 +114,16 @@ describe("a fault report", () => {
 
 describe("the sum of several conversations", () => {
   const sum = (n: number) => { const s = { requests: n, tokens: n, requests_without_tokens: 0, api_usd: null, estimate_usd: String(n), requests_without_cost: 0 }; return { rows: [{ id: "a", title: "A", provider: null, sum: s }], total: s }; };
-  it.fails("KNOWN: the numbers of one calculation stay on screen under the name of another when it fails to load", async () => {
+  it("fixed: the numbers of one calculation stay on screen under the name of another when it fails to load", async () => {
     host.answers.saved_sums = () => [{ id: "s", name: "other site", conversations: ["b"] }];
     host.answers.conversation_sum = (a) => { if ((a.ids as string[])[0] === "a") return sum(777); throw new Error("busy"); };
     render(<ConvSumDialog ids={["a"]} onIds={() => {}} onClose={() => {}} />);
     await screen.findAllByText("777");
-    fireEvent.click(screen.getByRole("button", { name: /other site/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^other site/ }));
     await screen.findByRole("alert");
     expect(screen.queryAllByText("777")).toHaveLength(0);
   });
-  it.fails("KNOWN: two quick clicks on save make two saved calculations", async () => {
+  it("fixed: two quick clicks on save make two saved calculations", async () => {
     host.answers.conversation_sum = () => sum(1);
     host.answers.save_sum = () => new Promise(() => {});
     render(<ConvSumDialog ids={["a"]} onIds={() => {}} onClose={() => {}} />);
@@ -150,7 +149,7 @@ describe("a saved Codex reset from the pop-up", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.getByTestId("reset-dialog")).toBeTruthy(); // stays while the answer is on its way
   });
-  it.fails("KNOWN: the result of the reset disappears, because the used offer leaves the list before it can be read", async () => {
+  it("fixed: the result of the reset disappears, because the used offer leaves the list before it can be read", async () => {
     const { rerender } = render(<OfferPopup offers={hook([offer])} />);
     // the app tells the page "offers changed" before it answers the click
     host.answers.codex_use_reset = async () => { rerender(<OfferPopup offers={hook([])} />); return "reset"; };
@@ -162,7 +161,7 @@ describe("a saved Codex reset from the pop-up", () => {
 });
 
 describe("windows of the business screens", () => {
-  it.fails("KNOWN: BizDialog does not take the focus, does not keep Tab inside and does not give the focus back", async () => {
+  it("fixed: BizDialog does not take the focus, does not keep Tab inside and does not give the focus back", async () => {
     render(<BizDialog title="q" onClose={() => {}}><button>one</button><button>two</button></BizDialog>);
     const box = screen.getByRole("dialog");
     await waitFor(() => expect(box.contains(document.activeElement)).toBe(true), { timeout: 200 });

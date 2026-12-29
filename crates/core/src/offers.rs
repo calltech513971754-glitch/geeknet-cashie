@@ -196,13 +196,13 @@ fn pops_up(o: &Offer, now: DateTime<Utc>) -> bool {
 }
 
 /// Does it concern this computer enough to interrupt the owner?
-fn concerns(o: &Offer, fit: Fit) -> bool {
+fn concerns(o: &Offer, fit: Fit, codex_tells: bool) -> bool {
     match o.kind {
         Kind::News => false,
         // Codex tells the app itself which resets the account holds; for others the plan must match and the
         // maker must have confirmed it. A forecast never announces itself as a reset.
         Kind::Reset => o.confirmed && match o.provider.as_deref() {
-            Some("openai") => false,
+            Some("openai") if codex_tells => false,
             Some(_) => fit == Fit::Yes,
             None => true,
         },
@@ -309,13 +309,14 @@ impl Store {
             let answer = answers.get(&o.id).copied();
             offers.push(OfferView { host: link_host(&o.url).unwrap_or_default(), ended: false, pending: answer.is_none(), answer, offer: o, fit: Fit::Yes, fit_accounts, saved_reset: Some(saved_reset) });
         }
+        let codex_tells = self.sign_ins("openai", now)?.unwrap_or_default().iter().any(|s| s.resets.is_some());
         for o in feed.offers {
             let answer = answers.get(&o.id).copied();
             let (fit, fit_accounts) = self.offer_fit(o.provider.as_deref(), &o.plans, now)?;
             offers.push(OfferView {
                 host: link_host(&o.url).unwrap_or_default(),
                 ended: o.ends_at.is_some_and(|e| e <= now),
-                pending: answer.is_none() && pops_up(&o, now) && concerns(&o, fit),
+                pending: answer.is_none() && pops_up(&o, now) && concerns(&o, fit, codex_tells),
                 answer,
                 offer: o,
                 fit,

@@ -449,6 +449,11 @@ impl Store {
         Ok(before.map(|(e, o)| (email.is_some() && e.as_deref() != email) || (organization_id.is_some() && o.as_deref() != organization_id)).unwrap_or(true))
     }
 
+    /// The e-mail known for an account id. None = not known.
+    pub fn account_email(&self, id: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT email FROM account_labels WHERE account_id=?1", [id], |r| r.get(0)).optional()?.flatten())
+    }
+
     /// Tie a quota report that is not a conversation (Claude Code `/usage`) to an account by sign-in e-mail.
     pub fn set_session_email(&self, session_id: &str, email: &str) -> Result<()> {
         let e = email.trim();
@@ -492,6 +497,8 @@ impl Store {
         let mut st = self.conn.prepare(
             "SELECT s.provider, s.session_id, s.window, s.used_percentage, s.resets_at, s.used_usd, s.limit_usd, s.observed_at, s.source,
                     COALESCE(
+                      -- the Codex account reading names its account itself: two accounts can share one e-mail
+                      CASE WHEN s.session_id LIKE 'codex-account:%' THEN substr(s.session_id, 15) END,
                       (SELECT account_id FROM requests q WHERE q.session_id = s.session_id AND q.account_id IS NOT NULL ORDER BY q.last_seen_at DESC LIMIT 1),
                       (SELECT l.account_id FROM plan_session_account h JOIN account_labels l ON lower(l.email) = lower(h.email)
                         WHERE h.session_id = s.session_id ORDER BY l.last_seen_at DESC LIMIT 1))
@@ -725,11 +732,13 @@ impl Store {
     fn mark_signed_in(&self, out: &mut Vec<PlanAccountUsage>, at: DateTime<Utc>) -> Result<()> {
         for provider in ["anthropic", "openai", "google"] {
             let Some(list) = self.sign_ins(provider, at)? else { continue };
+            // a tool that named an e-mail but no id: a card known only by its id may be the same account
+            let unnamed = list.iter().any(|s| s.account_id.is_none());
             for a in out.iter_mut().filter(|a| a.provider == provider && a.account_id.is_some()) {
                 // the Claude desktop app has a sign-in of its own that no file here names: recent use there is
                 // "not known", never "not signed in"
-                let recent = provider == "anthropic" && self.tokens_since(a.account_id.as_deref(), &[], &(at - Duration::hours(24)).to_rfc3339())?.1 > 0;
-                a.connected = if recent { None } else { Some(false) };
+                let recent = provider == "anthropic" && self.tokens_since(a.account_id.as_deref(), &[], &(at - Duration::days(7)).to_rfc3339())?.1 > 0;
+                a.connected = if recent || (unnamed && a.account_label.is_none()) { None } else { Some(false) };
             }
             for s in &list {
                 let email_is = |x: Option<&String>| matches!((x, &s.email), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b));
@@ -1090,7 +1099,7 @@ mod tests {
     fn a_claude_account_used_today_elsewhere_is_unknown_and_not_signed_out() {
         use crate::signin::SignIn;
         let mut s = Store::open_in_memory().unwrap();
-        for (acc, hours) in [("cli", 1), ("desktop-app", 2), ("long-ago", 50)] {
+        for (acc, hours) in [("cli", 1), ("desktop-app", 2), ("long-ago", 200)] {
             s.ingest(&crate::model::Observation {
                 source: "t".into(), source_event_id: acc.into(), provider: Some("anthropic".into()), session_id: Some(format!("s-{acc}")), account_id: Some(acc.into()),
                 event_time: Some((Utc::now() - Duration::hours(hours)).to_rfc3339()), usage: crate::usage::NormalizedUsage { input_total: Some(1), output_total: Some(1), ..Default::default() }, ..Default::default()

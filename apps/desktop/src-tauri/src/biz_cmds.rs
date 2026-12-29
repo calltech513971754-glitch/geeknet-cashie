@@ -185,7 +185,7 @@ pub async fn open_conversation(state: State<'_, AppState>, provider: String, ses
             let mut note = None;
             if !exact && l == "claude://code/new" {
                 if let Some(sid) = session_id.filter(|s| resume_id_ok(s)) {
-                    let configured = state.store(|s| s.get_setting(crate::claude_usage::SETTING_EXE))?;
+                    let configured: Option<String> = None;
                     match tauri::async_runtime::spawn_blocking(move || resume_in_claude_desktop(&sid, configured.as_deref())).await {
                         Ok(Ok(())) => return Ok(Value::Bool(true)),
                         Ok(Err(why)) => note = Some(why),

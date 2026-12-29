@@ -7,7 +7,7 @@ import { dirOf, LangCtx } from "../i18n";
 import { ilDate, ilTime, leftText, offersApi, useOfferWords, type Offer, type OffersHook } from "../offers";
 import { useResetWords } from "../resets";
 import { ProviderGlyph, useDialog } from "./common";
-import { ResetDialog } from "./ResetDialog";
+import { ResetDialog, type ResetTarget } from "./ResetDialog";
 
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, "");
 
@@ -26,11 +26,10 @@ export function OfferHead({ o }: { o: Offer }) {
 }
 
 /** What / for whom / until / what to do, and whether the maker confirms it. */
-export function OfferBody({ o, onError }: { o: Offer; onError: (m: string) => void }) {
+export function OfferBody({ o, onError, onReset }: { o: Offer; onError: (m: string) => void; onReset: (t: ResetTarget) => void }) {
   const w = useOfferWords();
   const lang = useContext(LangCtx);
   const rw = useResetWords();
-  const [ask, setAsk] = useState(false);
   const left = leftText(o, w);
   const fit = o.fit && o.fit !== "other" ? o.fit : null;
   return (
@@ -47,12 +46,11 @@ export function OfferBody({ o, onError }: { o: Offer; onError: (m: string) => vo
       </dl>
       <div className="offer-source">
         <span className={`badge nodot ${o.confirmed ? "ok" : "warn"}`}>{o.confirmed ? <BadgeCheck size={14} aria-hidden /> : <CircleHelp size={14} aria-hidden />}{o.confirmed ? w.confirmed : w.unconfirmed}</span>
-        {o.saved_reset && !o.ended && <button className="btn primary" onClick={() => setAsk(true)} data-testid="offer-reset"><RotateCcw size={15} aria-hidden /> {rw.use}</button>}
+        {o.saved_reset?.account_id && !o.ended && <button className="btn primary" onClick={() => onReset({ accountId: o.saved_reset!.account_id, creditId: o.saved_reset!.credit_id, who: o.fit_accounts?.[0] ?? null, expiresAt: o.ends_at })} data-testid="offer-reset"><RotateCcw size={15} aria-hidden /> {rw.use}</button>}
         <button className="btn" onClick={() => offersApi.open(o.id).catch((e) => onError(errText(e)))}>
           <ExternalLink size={15} aria-hidden /> {o.confirmed ? w.openMaker : w.openNews} <bdi className="ltr hint">{o.host}</bdi>
         </button>
       </div>
-      {ask && o.saved_reset && <ResetDialog target={{ accountId: o.saved_reset.account_id, creditId: o.saved_reset.credit_id, who: o.fit_accounts?.[0] ?? null, expiresAt: o.ends_at }} onClose={() => setAsk(false)} />}
     </>
   );
 }
@@ -61,6 +59,8 @@ export function OfferPopup({ offers }: { offers: OffersHook }) {
   const w = useOfferWords();
   const lang = useContext(LangCtx);
   const [at, setAt] = useState(0);
+  /** what he pressed on, kept as it was: the list changes while the reset runs, and this window stays to say what came out */
+  const [ask, setAsk] = useState<ResetTarget | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   // it waits for an answer: Esc does nothing, and the window itself takes the focus, not a button
@@ -68,7 +68,9 @@ export function OfferPopup({ offers }: { offers: OffersHook }) {
   const waiting = offers.state?.popup_on ? offers.state.offers.filter((o) => o.pending) : [];
   const i = Math.min(at, waiting.length - 1);
   const o = waiting[i];
-  if (!o) return null;
+  const asking = ask && <ResetDialog target={ask} onClose={() => setAsk(null)} />;
+  // the same shape in both cases, so the reset window keeps what it shows
+  if (!o) return <>{null}{asking}</>;
 
   const reply = async (ids: string[], a: "seen" | "dismissed") => {
     if (busy) return;
@@ -79,7 +81,7 @@ export function OfferPopup({ offers }: { offers: OffersHook }) {
   const rtl = dirOf(lang) === "rtl";
   const Prev = rtl ? ChevronRight : ChevronLeft;
   const Next = rtl ? ChevronLeft : ChevronRight;
-  return createPortal(
+  return <>{createPortal(
     <div className="drawer-bg offer-bg">
       <div ref={box} className="card drawer more-dialog offer-popup" role="dialog" aria-modal="true" aria-label={`${w.newOffer}: ${o.title[lang]}`} tabIndex={-1} dir={dirOf(lang)} data-testid="offer-popup">
         <div className="offer-top">
@@ -93,7 +95,7 @@ export function OfferPopup({ offers }: { offers: OffersHook }) {
           )}
         </div>
         <OfferHead o={o} />
-        <OfferBody o={o} onError={setMsg} />
+        <OfferBody o={o} onError={setMsg} onReset={setAsk} />
         {msg && <div className="err" role="alert">{msg}</div>}
         <div className="offer-actions">
           <button className="btn primary" disabled={busy} onClick={() => reply([o.id], "seen")}>{w.seen}</button>
@@ -104,5 +106,5 @@ export function OfferPopup({ offers }: { offers: OffersHook }) {
       </div>
     </div>,
     document.body,
-  );
+  )}{asking}</>;
 }

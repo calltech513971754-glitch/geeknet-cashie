@@ -22,7 +22,6 @@ use std::time::{Duration, Instant};
 
 pub const SETTING_POLL: &str = "claude_usage_poll";
 pub const SETTING_BLOCKED: &str = "claude_usage_blocked";
-pub const SETTING_EXE: &str = "claude_exe_path";
 pub const SOURCE: &str = "claude_usage_command";
 
 /// File with `{"disableAllHooks":true}` passed to `--settings`, so a check never runs the user's

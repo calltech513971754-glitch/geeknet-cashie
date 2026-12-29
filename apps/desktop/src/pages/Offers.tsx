@@ -3,12 +3,14 @@ import { RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Empty, Loading } from "../components/common";
 import { OfferBody, OfferHead } from "../components/OfferPopup";
+import { ResetDialog, type ResetTarget } from "../components/ResetDialog";
 import { ilDate, ilTime, offersApi, useOfferWords, type Offer, type OffersHook } from "../offers";
 
 export function Offers({ offers }: { offers: OffersHook }) {
   const w = useOfferWords();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const [ask, setAsk] = useState<ResetTarget | null>(null);
   const st = offers.state;
   const check = async () => {
     setBusy(true); setMsg(null);
@@ -26,7 +28,7 @@ export function Offers({ offers }: { offers: OffersHook }) {
       {items.map((o) => (
         <article key={o.id} className={`card offer-card ${o.ended ? "ended" : ""}`} data-testid={`offer-${o.id}`}>
           <div className="offer-card-top"><OfferHead o={o} />{badge(o)}</div>
-          <OfferBody o={o} onError={setMsg} />
+          <OfferBody o={o} onError={setMsg} onReset={setAsk} />
         </article>
       ))}
     </div>
@@ -35,6 +37,7 @@ export function Offers({ offers }: { offers: OffersHook }) {
   const ended = st?.offers.filter((o) => o.ended) ?? [];
   return (
     <>
+      {ask && <ResetDialog target={ask} onClose={() => setAsk(null)} />}
       <div className="page-head">
         <h2>{w.title}</h2>
         <div className="row">

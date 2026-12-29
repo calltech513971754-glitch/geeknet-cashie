@@ -30,6 +30,8 @@ export function BugReportDialog({ onClose, onSent }: { onClose: () => void; onSe
   const [shooting, setShooting] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [showSent, setShowSent] = useState<string | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const version = useRef("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [sent, setSent] = useState<SentReport | null>(null);
@@ -41,7 +43,7 @@ export function BugReportDialog({ onClose, onSent }: { onClose: () => void; onSe
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [shooting]);
-  const box = useDialog(onClose);
+  const box = useDialog(() => outside());
   const sentBox = useDialog(() => setShowSent(null));
   // a click beside the window must not throw away what was written
   const outside = () => { if (sent || (!what.trim() && !image)) onClose(); };
@@ -52,7 +54,12 @@ export function BugReportDialog({ onClose, onSent }: { onClose: () => void; onSe
     const f = item?.getAsFile();
     if (f) { e.preventDefault(); picture(await readFile(f)); }
   };
-  const pick = async (f?: File | null) => { if (f) picture(await readFile(f)); };
+  const pick = async (f?: File | null) => {
+    if (!f) return;
+    if (!["image/png", "image/jpeg"].includes(f.type)) { setMsg(t("bug_bad_file")); return; }
+    setMsg(null);
+    picture(await readFile(f));
+  };
   const shoot = async () => {
     // nothing of ours on screen while the window is copied
     setShooting(false); setCapturing(true);
@@ -61,7 +68,12 @@ export function BugReportDialog({ onClose, onSent }: { onClose: () => void; onSe
     setCapturing(false);
   };
   const whatSent = async () => {
-    try { setShowSent(await call<string>("bug_report_details", { errors: recentErrors() })); } catch (e) { setShowSent(String(e)); }
+    try {
+      version.current ||= (await call<{ version: string }>("app_info")).version;
+      const tech = details ? await call<string>("bug_report_details", { errors: recentErrors() }) : "";
+      setPreview(image ? await flatten(image, boxes).catch(() => null) : null);
+      setShowSent(tech);
+    } catch (e) { setMsg(String(e)); }
   };
   const send = async () => {
     if (!what.trim()) { setMsg(t("bug_need_what")); document.getElementById("bug-what")?.focus(); return; }
@@ -136,7 +148,13 @@ export function BugReportDialog({ onClose, onSent }: { onClose: () => void; onSe
         {showSent !== null && (
           <div ref={sentBox} className="bug-sent-box" role="dialog" aria-label={t("bug_what_sent_title")}>
             <b>{t("bug_will_attach")}</b>
-            <pre className="ltr-pre">{showSent}</pre>
+            <dl className="kv">
+              <dt>{t("bug_what")}</dt><dd dir="auto" style={{ whiteSpace: "pre-wrap" }}>{what.trim() || "—"}</dd>
+              <dt>{t("bug_contact")}</dt><dd dir="auto">{contact.trim() || "—"}</dd>
+              <dt>{t("up_version")}</dt><dd className="ltr">{version.current}</dd>
+              <dt>{t("bug_details")}</dt><dd>{showSent ? <pre className="ltr-pre">{showSent}</pre> : "—"}</dd>
+              <dt>{t("bug_picture")}</dt><dd>{preview ? <img src={preview} alt={t("bug_picture")} style={{ maxWidth: "100%" }} /> : "—"}</dd>
+            </dl>
             <button className="btn" onClick={() => setShowSent(null)}>{t("close")}</button>
           </div>
         )}

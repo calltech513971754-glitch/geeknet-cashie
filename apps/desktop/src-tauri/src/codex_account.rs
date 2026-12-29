@@ -200,6 +200,20 @@ fn read(s: &mut Session, now: DateTime<Utc>) -> Result<Option<Reading>, String> 
     Ok(Some(Reading { who: SignIn { provider: "openai".into(), account_id, email, plan, seen_at: now, resets, month_tokens }, windows }))
 }
 
+/// Some Codex versions leave the account's id out. The newest session file names the account that was used last;
+/// it is taken only when nothing here says that this id belongs to another e-mail.
+fn fill_id(store: &geeknet_core::store::Store, r: &mut Reading) -> CmdResult<()> {
+    if r.who.account_id.is_none() {
+        if let Some((id, ..)) = geeknet_collector::codex_logs::last_account() {
+            let known = store.account_email(&id).map_err(err)?;
+            if known.is_none_or(|k: String| r.who.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(&k))) {
+                r.who.account_id = Some(id);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn save(state: &AppState, r: Option<&Reading>) -> CmdResult<()> {
     let store = state.live_store()?;
     let Some(r) = r else { return store.set_sign_ins("openai", &[]).map_err(err) };
@@ -227,7 +241,10 @@ fn check(state: &AppState) -> Value {
             state.live_store()?.set_sign_ins("openai", &[SignIn { provider: "openai".into(), account_id: Some(account_id), email: None, plan, seen_at, resets: None, month_tokens: None }]).map_err(err)?;
             return Ok("files_only");
         };
-        let r = read(&mut Session::open(&exe, &data_dir(state)?)?, now)?;
+        let mut r = read(&mut Session::open(&exe, &data_dir(state)?)?, now)?;
+        if let Some(r) = r.as_mut() {
+            fill_id(&state.live_store()?, r)?;
+        }
         save(state, r.as_ref())?;
         Ok(if r.is_some() { "ok" } else { "login_needed" })
     })();
@@ -315,15 +332,20 @@ fn chosen(have: &Reading, account: Option<&str>, credit: Option<&str>) -> Result
 }
 
 /// The key of an attempt whose end is not known is used again for the same reset, so it counts once.
-fn attempt_key(old: Option<&str>, account: &str, credit: Option<&str>) -> String {
-    let same = old.and_then(|s| serde_json::from_str::<Value>(s).ok()).filter(|v| v["account"].as_str() == Some(account) && v["credit"].as_str() == credit);
+/// Without the reset's own id it is remembered for a day only: later on it would be another reset.
+fn attempt_key(old: Option<&str>, account: &str, credit: Option<&str>, now: DateTime<Utc>) -> String {
+    let same = old
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .filter(|v| v["account"].as_str() == Some(account) && v["credit"].as_str() == credit)
+        .filter(|v| credit.is_some() || v["at"].as_i64().is_some_and(|t| now.timestamp() - t < 86_400));
     same.and_then(|v| v["key"].as_str().map(Into::into)).unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
 }
 
 fn use_reset(state: &AppState, exe: &Path, account: Option<&str>, credit: Option<&str>) -> Result<ResetOutcome, String> {
     let _one = BUSY.lock();
     let mut s = Session::open(exe, &data_dir(state)?)?;
-    let Some(have) = read(&mut s, Utc::now())? else { return Ok(ResetOutcome::OtherAccount) };
+    let Some(mut have) = read(&mut s, Utc::now())? else { return Ok(ResetOutcome::OtherAccount) };
+    fill_id(&state.live_store()?, &mut have)?;
     let credit = match chosen(&have, account, credit) {
         Ok(c) => c,
         Err(o) => {
@@ -333,8 +355,8 @@ fn use_reset(state: &AppState, exe: &Path, account: Option<&str>, credit: Option
     };
     let store = state.live_store()?;
     let acc = account.unwrap_or_default();
-    let key = attempt_key(store.get_setting(SETTING_ATTEMPT).map_err(err)?.as_deref(), acc, credit.as_deref());
-    store.set_setting(SETTING_ATTEMPT, &json!({"account": acc, "credit": credit, "key": key}).to_string()).map_err(err)?;
+    let key = attempt_key(store.get_setting(SETTING_ATTEMPT).map_err(err)?.as_deref(), acc, credit.as_deref(), Utc::now());
+    store.set_setting(SETTING_ATTEMPT, &json!({"account": acc, "credit": credit, "key": key, "at": Utc::now().timestamp()}).to_string()).map_err(err)?;
     let mut params = json!({"idempotencyKey": key});
     if let Some(c) = &credit {
         params["creditId"] = json!(c);
@@ -356,7 +378,10 @@ fn use_reset(state: &AppState, exe: &Path, account: Option<&str>, credit: Option
         store.set_setting(SETTING_ATTEMPT, "").map_err(err)?;
     }
     store.audit("user", "codex_reset", "openai", &serde_json::to_string(&out).unwrap_or_default().replace('"', ""), None).map_err(err)?;
-    if let Ok(r) = read(&mut s, Utc::now()) {
+    if let Ok(mut r) = read(&mut s, Utc::now()) {
+        if let Some(r) = r.as_mut() {
+            fill_id(&store, r)?;
+        }
         save(state, r.as_ref())?;
     }
     Ok(out)
@@ -424,11 +449,11 @@ mod tests {
         assert_eq!(chosen(&r, Some("acct-1"), Some("c9")), Err(ResetOutcome::NoCredit));
         assert_eq!(chosen(&r, Some("acct-2"), Some("c1")), Err(ResetOutcome::OtherAccount));
         assert_eq!(chosen(&r, None, Some("c1")), Err(ResetOutcome::OtherAccount));
-        let k = attempt_key(None, "acct-1", Some("c1"));
+        let k = attempt_key(None, "acct-1", Some("c1"), Utc::now());
         let old = json!({"account": "acct-1", "credit": "c1", "key": k}).to_string();
-        assert_eq!(attempt_key(Some(&old), "acct-1", Some("c1")), k, "an attempt without an answer is repeated, not doubled");
-        assert_ne!(attempt_key(Some(&old), "acct-1", Some("c2")), k);
-        assert_ne!(attempt_key(Some(""), "acct-1", Some("c1")), k);
+        assert_eq!(attempt_key(Some(&old), "acct-1", Some("c1"), Utc::now()), k, "an attempt without an answer is repeated, not doubled");
+        assert_ne!(attempt_key(Some(&old), "acct-1", Some("c2"), Utc::now()), k);
+        assert_ne!(attempt_key(Some(""), "acct-1", Some("c1"), Utc::now()), k);
     }
 
     /// A stand-in for `codex app-server`: the talk itself, line by line, and that the program ends with us.
