@@ -11,6 +11,7 @@
 use crate::store::{now, Result, Store, StoreError};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Subscription {
@@ -537,11 +538,19 @@ pub struct Conversation {
     pub source_title: Option<String>,
     pub subscription_id: Option<String>,
     pub account_label: Option<String>,
+    /// The project it was assigned to by hand.
     pub project_id: Option<i64>,
     pub project_name: Option<String>,
     pub client_name: Option<String>,
     pub work_item_id: Option<i64>,
     pub folder: Option<String>,
+    /// Not assigned by hand, but it worked in a folder that is mapped to this project.
+    #[serde(default)]
+    pub folder_project_id: Option<i64>,
+    #[serde(default)]
+    pub folder_project_name: Option<String>,
+    #[serde(default)]
+    pub folder_client_name: Option<String>,
     pub requests: i64,
     pub tokens_known: Option<i64>,
     pub open_url: Option<String>,
@@ -725,13 +734,82 @@ pub struct ConversationQuery {
     pub client_id: Option<i64>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
+    /// Any of these projects, by hand or by a mapped folder; [`NO_PROJECT`] = belongs to none. Added to `project_id`.
+    #[serde(default)]
+    pub project_ids: Vec<i64>,
+    /// Any of these tools, each as `provider|tool` (an unknown side is empty).
+    #[serde(default)]
+    pub tools: Vec<String>,
+    /// Any of these accounts, by the name the list shows; empty = the account is not known.
+    #[serde(default)]
+    pub accounts: Vec<String>,
+    /// Local dates, inclusive: conversations with activity on these days.
+    #[serde(default)]
+    pub from: Option<String>,
+    #[serde(default)]
+    pub to: Option<String>,
+}
+
+/// In [`ConversationQuery::project_ids`]: conversations that belong to no project.
+pub const NO_PROJECT: i64 = 0;
+const MAX_FILTER: usize = 200;
+
+/// What the filter of the conversations list can offer.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct ConversationFilters {
+    pub tools: Vec<ToolOption>,
+    pub accounts: Vec<AccountOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ToolOption {
+    /// `provider|tool`, as [`ConversationQuery::tools`] takes it
+    pub key: String,
+    pub provider: Option<String>,
+    pub tool: Option<String>,
+    pub conversations: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AccountOption {
+    /// None = the account is not known
+    pub label: Option<String>,
+    pub providers: Vec<String>,
+    pub conversations: i64,
+}
+
+/// (subscription, name to show) by (provider, account id).
+#[derive(Default)]
+pub(crate) struct AccountNames(HashMap<(Option<String>, Option<String>), (Option<String>, Option<String>)>);
+
+// What the requests of a conversation say about it. Used inside a query over `conversations c`.
+const OF_CONV: &str = "r.session_id=c.source_session_id AND r.provider IS c.provider";
+
+fn account_sql() -> String {
+    format!("(SELECT r.account_id FROM requests r WHERE {OF_CONV} AND r.account_id IS NOT NULL LIMIT 1)")
+}
+fn folder_sql() -> String {
+    format!("(SELECT r.project FROM requests r WHERE {OF_CONV} AND r.project IS NOT NULL LIMIT 1)")
+}
+/// Projects whose mapped folders it worked in, as `1,2`; a conversation assigned by hand has none.
+fn folder_projects_sql() -> String {
+    format!(
+        "CASE WHEN c.project_id IS NULL THEN (SELECT group_concat(DISTINCT m.project_id) FROM requests r CROSS JOIN project_mappings m ON m.match_kind='folder' AND m.match_value=r.project WHERE {OF_CONV}) END"
+    )
+}
+fn ids_of(list: Option<String>) -> Vec<i64> {
+    list.map(|l| l.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_default()
 }
 
 impl Store {
     /// Make sure every session seen in activity has a conversation row; refresh source titles.
     /// A manual title is never touched here. Idempotent: running it twice changes nothing.
     pub fn sync_conversations(&self) -> Result<usize> {
-        let ts = now();
+        // nothing was written since the last time, by this connection or by another one
+        let seen = || -> Result<(i64, i64)> { Ok(self.conn.query_row("SELECT (SELECT data_version FROM pragma_data_version), total_changes()", [], |r| Ok((r.get(0)?, r.get(1)?)))?) };
+        if self.synced.get() == Some(seen()?) {
+            return Ok(0);
+        }
         let n = self.conn.execute(
             "INSERT OR IGNORE INTO conversations(id,provider,source_session_id,tool,channel,created_at,updated_at)
              SELECT 'conv-' || lower(hex(randomblob(8))), provider, session_id, MIN(agent), MIN(channel), MIN(first_seen_at), MAX(last_seen_at)
@@ -739,12 +817,13 @@ impl Store {
             [],
         )?;
         self.conn.execute(
-            "UPDATE conversations SET source_title = (SELECT session_name FROM session_meta m WHERE m.session_id = conversations.source_session_id)
-              WHERE EXISTS (SELECT 1 FROM session_meta m WHERE m.session_id = conversations.source_session_id AND m.session_name IS NOT NULL AND m.session_name <> '')",
+            "UPDATE conversations SET source_title = m.session_name FROM session_meta m
+              WHERE m.session_id = conversations.source_session_id AND m.session_name IS NOT NULL AND m.session_name <> '' AND m.session_name IS NOT conversations.source_title",
             [],
         )?;
         self.conn.execute(
-            "UPDATE conversations SET updated_at = COALESCE((SELECT MAX(last_seen_at) FROM requests r WHERE r.session_id = conversations.source_session_id), updated_at)",
+            "UPDATE conversations SET updated_at = r.last FROM (SELECT provider, session_id, MAX(last_seen_at) AS last FROM requests WHERE session_id IS NOT NULL GROUP BY session_id, provider) r
+              WHERE r.session_id = conversations.source_session_id AND r.provider IS conversations.provider AND r.last IS NOT conversations.updated_at",
             [],
         )?;
         // repairs of rows written by earlier versions: one tool name, no machine envelope or
@@ -759,7 +838,7 @@ impl Store {
         )?;
         self.conn.execute("UPDATE session_meta SET session_name=NULL WHERE session_name LIKE 'Local session (%' OR session_name LIKE '%<%=%' OR session_name LIKE '<%'", [])?;
         self.conn.execute("UPDATE conversations SET source_title=NULL WHERE source_title LIKE 'Local session (%' OR source_title LIKE '%<%=%' OR source_title LIKE '<%'", [])?;
-        let _ = ts;
+        self.synced.set(Some(seen()?));
         Ok(n)
     }
 
@@ -909,103 +988,250 @@ impl Store {
         })
     }
 
+    /// The subscription an account belongs to and the name to show for it: the e-mail its tool reported, else the
+    /// subscription's e-mail or name, else the name of the API connection. None = not known.
+    pub(crate) fn account_name(&self, names: &mut AccountNames, provider: Option<&str>, account: Option<&str>) -> Result<(Option<String>, Option<String>)> {
+        let key = (provider.map(str::to_string), account.map(str::to_string));
+        if let Some(v) = names.0.get(&key) {
+            return Ok(v.clone());
+        }
+        let filled = |s: Option<String>| s.map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+        let sub = self.subscription_for(provider, account)?;
+        let mut label = match account {
+            Some(a) => filled(self.conn.query_row("SELECT email FROM account_labels WHERE account_id=?1", [a], |r| r.get(0)).optional()?.flatten()),
+            None => None,
+        };
+        if let (None, Some(id)) = (&label, &sub) {
+            label = self.get_subscription(id)?.and_then(|s| filled(s.account_email).or(filled(Some(s.label))));
+        }
+        if let (None, Some(a)) = (&label, account) {
+            label = filled(self.conn.query_row("SELECT display_name FROM accounts WHERE id=?1", [a], |r| r.get(0)).optional()?);
+        }
+        names.0.insert(key, (sub.clone(), label.clone()));
+        Ok((sub, label))
+    }
+
+    /// Newest activity first. Two steps, because there may be tens of thousands: first which conversations fit, reading
+    /// from their requests only what the filter asks about, and then the details of the page that is shown.
     pub fn list_conversations(&self, q: &ConversationQuery) -> Result<(Vec<Conversation>, i64)> {
+        let day = |s: &Option<String>| match s.as_deref().filter(|s| !s.is_empty()) {
+            None => Ok(None),
+            Some(d) => chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").map(Some).map_err(|_| StoreError::Invalid("bad date".into())),
+        };
+        let (from, to) = (day(&q.from)?, day(&q.to)?);
+        if q.project_ids.len() > MAX_FILTER || q.tools.len() > MAX_FILTER || q.accounts.len() > MAX_FILTER {
+            return Err(StoreError::Invalid(format!("up to {MAX_FILTER} choices in one filter")));
+        }
         self.sync_conversations()?;
-        let mut st = self.conn.prepare(
-            "SELECT c.id,c.provider,c.source_session_id,c.tool,c.channel,c.manual_title,c.source_title,c.first_message_title,c.project_id,
-                    p.name, cl.name, c.work_item_id, c.open_url, c.created_at, c.updated_at,
-                    (SELECT COUNT(*) FROM requests r WHERE r.session_id=c.source_session_id),
-                    (SELECT SUM(input_total+output_total) FROM requests r WHERE r.session_id=c.source_session_id AND input_total IS NOT NULL AND output_total IS NOT NULL),
-                    (SELECT account_id FROM requests r WHERE r.session_id=c.source_session_id AND account_id IS NOT NULL LIMIT 1),
-                    (SELECT project FROM requests r WHERE r.session_id=c.source_session_id AND project IS NOT NULL LIMIT 1),
-                    p.client_id
-               FROM conversations c LEFT JOIN biz_projects p ON p.id=c.project_id LEFT JOIN clients cl ON cl.id=p.client_id
-              ORDER BY c.updated_at DESC",
-        )?;
-        #[allow(clippy::type_complexity)]
-        let raw: Vec<(Conversation, Option<String>, Option<i64>)> = st
-            .query_map([], |r| {
-                let created: String = r.get(13)?;
+        let tz = self.report_tz()?;
+        let mut projects: HashMap<i64, (String, i64, String)> = HashMap::new();
+        let mut st = self.conn.prepare("SELECT p.id, p.name, p.client_id, cl.name FROM biz_projects p JOIN clients cl ON cl.id=p.client_id")?;
+        for r in st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))? {
+            let (id, p) = r?;
+            projects.insert(id, p);
+        }
+        let want: HashSet<i64> = q.project_ids.iter().copied().chain(q.project_id).collect();
+        let needle = q.q.as_deref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+        let by_project = !want.is_empty() || q.client_id.is_some();
+        let by_account = !q.accounts.is_empty() || q.subscription_id.is_some();
+        let only = |on: bool, sql: String| if on { sql } else { "NULL".into() };
+        let mut sql = format!(
+            "SELECT c.id, c.provider, c.source_session_id, c.tool, c.manual_title, c.source_title, c.first_message_title, c.project_id, c.created_at, c.updated_at, {}, {}, {} FROM conversations c WHERE 1=1",
+            only(by_account || needle.is_some(), account_sql()),
+            only(needle.is_some(), folder_sql()),
+            only(by_project || needle.is_some(), folder_projects_sql()),
+        );
+        let mut args: Vec<String> = vec![];
+        if let Some(p) = &q.provider {
+            args.push(p.clone());
+            sql.push_str(" AND c.provider=?");
+        }
+        if !q.tools.is_empty() {
+            args.extend(q.tools.iter().cloned());
+            sql.push_str(&format!(" AND COALESCE(c.provider,'')||'|'||COALESCE(c.tool,'') IN ({})", vec!["?"; q.tools.len()].join(",")));
+        }
+        sql.push_str(" ORDER BY c.updated_at DESC, c.id");
+        let mut in_days = self.conn.prepare(&format!(
+            "SELECT COALESCE(r.started_at, r.first_seen_at) FROM requests r, conversations c WHERE c.id=?1 AND {OF_CONV}"
+        ))?;
+        let mut names = AccountNames::default();
+        let mut st = self.conn.prepare(&sql)?;
+        let mut rows = st.query(rusqlite::params_from_iter(args.iter()))?;
+        let mut ids: Vec<String> = vec![];
+        while let Some(r) = rows.next()? {
+            let id: String = r.get(0)?;
+            let created: String = r.get(8)?;
+            if from.is_some() || to.is_some() {
+                let updated: String = r.get(9)?;
+                let (a, b) = (crate::biz::local_date(&created, tz), crate::biz::local_date(&updated, tz));
+                let inside = |d: Option<chrono::NaiveDate>| d.is_some_and(|d| from.is_none_or(|f| d >= f) && to.is_none_or(|t| d <= t));
+                if a.zip(to).is_some_and(|(a, t)| a > t) || b.zip(from).is_some_and(|(b, f)| b < f) {
+                    continue;
+                }
+                // it started before these days and went on after them: was there anything in between?
+                if !inside(a) && !inside(b) {
+                    let mut any = false;
+                    for at in in_days.query_map([&id], |r| r.get::<_, String>(0))? {
+                        any |= inside(crate::biz::local_date(&at?, tz));
+                    }
+                    if !any {
+                        continue;
+                    }
+                }
+            }
+            let provider: Option<String> = r.get(1)?;
+            let own: Option<i64> = r.get(7)?;
+            let account: Option<String> = r.get(10)?;
+            let by_folder = ids_of(r.get(12)?);
+            let mine = own.map(|p| vec![p]).unwrap_or(by_folder);
+            if !want.is_empty() && !mine.iter().any(|p| want.contains(p)) && !(mine.is_empty() && want.contains(&NO_PROJECT)) {
+                continue;
+            }
+            if q.client_id.is_some_and(|c| !mine.iter().any(|p| projects.get(p).is_some_and(|x| x.1 == c))) {
+                continue;
+            }
+            let mut label = None;
+            if by_account || needle.is_some() {
+                let (sub, name) = self.account_name(&mut names, provider.as_deref(), account.as_deref())?;
+                if q.subscription_id.is_some() && q.subscription_id != sub {
+                    continue;
+                }
+                if !q.accounts.is_empty() && !q.accounts.iter().any(|a| a.eq_ignore_ascii_case(name.as_deref().unwrap_or(""))) {
+                    continue;
+                }
+                label = name;
+            }
+            if let Some(n) = &needle {
                 let session: String = r.get(2)?;
-                let provider: Option<String> = r.get(1)?;
-                let manual: Option<String> = r.get(5)?;
-                let source: Option<String> = r.get(6)?;
-                let first: Option<String> = r.get(7)?;
-                let folder: Option<String> = r.get(18)?;
-                let proj_name: Option<String> = r.get(9)?;
-                let (title, src) = resolve_title(manual.as_deref(), source.as_deref(), first.as_deref(), provider.as_deref(), proj_name.as_deref().or(folder.as_deref()), &created, &session);
+                let (manual, source, first): (Option<String>, Option<String>, Option<String>) = (r.get(4)?, r.get(5)?, r.get(6)?);
+                let folder: Option<String> = r.get(11)?;
+                let own_name = own.and_then(|p| projects.get(&p)).map(|p| p.0.as_str());
+                let (title, _) = resolve_title(manual.as_deref(), source.as_deref(), first.as_deref(), provider.as_deref(), own_name.or(folder.as_deref()), &created, &session);
+                let named = mine.iter().filter_map(|p| projects.get(p)).flat_map(|p| [p.0.as_str(), p.2.as_str()]);
+                let hay = [Some(title.as_str()), Some(session.as_str()), Some(id.as_str()), label.as_deref(), folder.as_deref()];
+                if !hay.into_iter().flatten().chain(named).any(|h| h.to_lowercase().contains(n)) {
+                    continue;
+                }
+            }
+            ids.push(id);
+        }
+        let total = ids.len() as i64;
+        let mut details = self.conn.prepare(&format!(
+            "SELECT c.provider, c.source_session_id, c.tool, c.channel, c.manual_title, c.source_title, c.first_message_title, c.project_id, c.work_item_id, c.open_url, c.created_at, c.updated_at,
+                    (SELECT COUNT(*) FROM requests r WHERE {OF_CONV}),
+                    (SELECT SUM(input_total+output_total) FROM requests r WHERE {OF_CONV} AND input_total IS NOT NULL AND output_total IS NOT NULL),
+                    {}, {}, {}
+               FROM conversations c WHERE c.id=?1",
+            account_sql(),
+            folder_sql(),
+            folder_projects_sql(),
+        ))?;
+        let mut out = vec![];
+        for id in ids.into_iter().skip(q.offset.unwrap_or(0) as usize).take(q.limit.unwrap_or(50).min(500) as usize) {
+            let (mut c, account, by_folder) = details.query_row([&id], |r| {
+                let (provider, session): (Option<String>, String) = (r.get(0)?, r.get(1)?);
+                let (manual, source, first): (Option<String>, Option<String>, Option<String>) = (r.get(4)?, r.get(5)?, r.get(6)?);
+                let own: Option<i64> = r.get(7)?;
+                let created: String = r.get(10)?;
+                let folder: Option<String> = r.get(15)?;
+                let project = own.and_then(|p| projects.get(&p));
+                let (title, src) = resolve_title(manual.as_deref(), source.as_deref(), first.as_deref(), provider.as_deref(), project.map(|p| p.0.as_str()).or(folder.as_deref()), &created, &session);
                 Ok((
                     Conversation {
-                        id: r.get(0)?,
+                        id: id.clone(),
                         provider,
                         source_session_id: session,
-                        tool: r.get(3)?,
-                        channel: r.get(4)?,
+                        tool: r.get(2)?,
+                        channel: r.get(3)?,
                         title,
                         title_source: src.into(),
                         manual_title: manual,
                         source_title: source,
                         subscription_id: None,
                         account_label: None,
-                        project_id: r.get(8)?,
-                        project_name: proj_name,
-                        client_name: r.get(10)?,
-                        work_item_id: r.get(11)?,
+                        project_id: own,
+                        project_name: project.map(|p| p.0.clone()),
+                        client_name: project.map(|p| p.2.clone()),
+                        work_item_id: r.get(8)?,
                         folder,
-                        requests: r.get(15)?,
-                        tokens_known: r.get(16)?,
-                        open_url: r.get(12)?,
+                        folder_project_id: None,
+                        folder_project_name: None,
+                        folder_client_name: None,
+                        requests: r.get(12)?,
+                        tokens_known: r.get(13)?,
+                        open_url: r.get(9)?,
                         created_at: created,
-                        updated_at: r.get(14)?,
+                        updated_at: r.get(11)?,
                     },
-                    r.get(17)?,
-                    r.get(19)?,
+                    r.get::<_, Option<String>>(14)?,
+                    ids_of(r.get(16)?),
                 ))
-            })?
-            .collect::<std::result::Result<_, _>>()?;
-        let needle = q.q.as_deref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
-        let mut out = vec![];
-        for (mut c, acc, client_id) in raw {
-            c.subscription_id = self.subscription_for(c.provider.as_deref(), acc.as_deref())?;
-            c.account_label = match acc.as_deref() {
-                Some(a) => self.conn.query_row("SELECT email FROM account_labels WHERE account_id=?1", [a], |r| r.get(0)).optional()?.flatten(),
-                None => None,
-            };
-            if q.provider.as_ref().is_some_and(|p| c.provider.as_ref() != Some(p)) {
-                continue;
-            }
-            if q.subscription_id.is_some() && q.subscription_id != c.subscription_id {
-                continue;
-            }
-            if q.project_id.is_some() && q.project_id != c.project_id {
-                continue;
-            }
-            if q.client_id.is_some() && q.client_id != client_id {
-                continue;
-            }
-            if let Some(n) = &needle {
-                let hay = [
-                    Some(c.title.as_str()),
-                    Some(c.source_session_id.as_str()),
-                    Some(c.id.as_str()),
-                    c.account_label.as_deref(),
-                    c.client_name.as_deref(),
-                    c.project_name.as_deref(),
-                    c.folder.as_deref(),
-                ]
-                .iter()
-                .flatten()
-                .any(|h| h.to_lowercase().contains(n));
-                if !hay {
-                    continue;
-                }
+            })?;
+            (c.subscription_id, c.account_label) = self.account_name(&mut names, c.provider.as_deref(), account.as_deref())?;
+            // folders of two projects: the one that was asked for
+            if let Some(p) = by_folder.iter().find(|p| want.contains(p)).or(by_folder.first()) {
+                c.folder_project_id = Some(*p);
+                (c.folder_project_name, c.folder_client_name) = projects.get(p).map(|x| (x.0.clone(), x.2.clone())).unzip();
             }
             out.push(c);
         }
-        let total = out.len() as i64;
-        let off = q.offset.unwrap_or(0) as usize;
-        let lim = q.limit.unwrap_or(50).min(500) as usize;
-        Ok((out.into_iter().skip(off).take(lim).collect(), total))
+        Ok((out, total))
+    }
+
+    /// Tools and accounts that the filter of the list can offer, the busiest first.
+    pub fn conversation_filters(&self) -> Result<ConversationFilters> {
+        self.sync_conversations()?;
+        let mut out = ConversationFilters::default();
+        let mut st = self.conn.prepare("SELECT provider, tool, COUNT(*) FROM conversations GROUP BY provider, tool ORDER BY COUNT(*) DESC")?;
+        for r in st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
+            let (provider, tool, conversations): (Option<String>, Option<String>, i64) = r?;
+            out.tools.push(ToolOption { key: format!("{}|{}", provider.as_deref().unwrap_or(""), tool.as_deref().unwrap_or("")), provider, tool, conversations });
+        }
+        let mut names = AccountNames::default();
+        let mut st = self.conn.prepare(&format!("SELECT provider, account, COUNT(*) FROM (SELECT c.provider, {} AS account FROM conversations c) GROUP BY provider, account", account_sql()))?;
+        for r in st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
+            let (provider, account, n): (Option<String>, Option<String>, i64) = r?;
+            let (_, label) = self.account_name(&mut names, provider.as_deref(), account.as_deref())?;
+            let same = |a: &AccountOption| a.label.as_deref().map(str::to_lowercase) == label.as_deref().map(str::to_lowercase);
+            let at = out.accounts.iter().position(same).unwrap_or_else(|| {
+                out.accounts.push(AccountOption { label: label.clone(), providers: vec![], conversations: 0 });
+                out.accounts.len() - 1
+            });
+            let option = &mut out.accounts[at];
+            option.conversations += n;
+            if let Some(p) = provider.filter(|p| !option.providers.contains(p)) {
+                option.providers.push(p);
+            }
+        }
+        out.accounts.sort_by_key(|a| (a.label.is_none(), std::cmp::Reverse(a.conversations)));
+        Ok(out)
+    }
+
+    /// Several conversations to one project at once (None = to no project), all or nothing. A task of that project stays.
+    pub fn assign_conversations(&self, ids: &[String], project_id: Option<i64>, actor: &str) -> Result<usize> {
+        if ids.is_empty() || ids.len() > 500 {
+            return Err(StoreError::Invalid("choose 1-500 conversations".into()));
+        }
+        if let Some(p) = project_id {
+            if !self.conn.query_row("SELECT EXISTS(SELECT 1 FROM biz_projects WHERE id=?1)", [p], |r| r.get::<_, bool>(0))? {
+                return Err(StoreError::Invalid("no such project".into()));
+            }
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let mut done = 0;
+        for id in ids.iter().collect::<HashSet<_>>() {
+            let n = tx.execute(
+                "UPDATE conversations SET project_id=?2, work_item_id=(SELECT w.id FROM work_items w WHERE w.id=conversations.work_item_id AND w.project_id=?2) WHERE id=?1",
+                params![id, project_id],
+            )?;
+            if n == 0 {
+                return Err(StoreError::Invalid("no such conversation".into()));
+            }
+            done += n;
+        }
+        self.audit(actor, "conversation_assign", &format!("{done} conversations"), "ok", Some(&format!("project={project_id:?}")))?;
+        tx.commit()?;
+        Ok(done)
     }
 
     /// Display title for a session (used by alerts, the activity table and reports).
@@ -1347,5 +1573,100 @@ mod tests {
         s.set_transcript_meta("sess-old", Some("Newer AI title"), None).unwrap();
         let (list, _) = s.list_conversations(&ConversationQuery::default()).unwrap();
         assert_eq!(list[0].title, "Mine");
+    }
+
+    #[test]
+    fn the_list_filters_by_projects_tools_accounts_and_days_together() {
+        let mut s = Store::open_in_memory().unwrap();
+        let c = s.add_client("Client", "client", None, None).unwrap();
+        let (site, shop) = (s.add_project(c, "Site", "adhoc").unwrap(), s.add_project(c, "Shop", "adhoc").unwrap());
+        let mut n = 0;
+        let mut put = |s: &mut Store, session: &str, provider: &str, agent: &str, account: Option<&str>, folder: Option<&str>, day: &str| {
+            n += 1;
+            s.ingest(&Observation {
+                source: "t".into(),
+                source_event_id: n.to_string(),
+                provider: Some(provider.into()),
+                session_id: Some(session.into()),
+                agent: Some(agent.into()),
+                account_id: account.map(Into::into),
+                project: folder.map(Into::into),
+                event_time: Some(format!("{day}T10:00:00Z")),
+                usage: crate::usage::NormalizedUsage { input_total: Some(5), output_total: Some(5), ..Default::default() },
+                status: Some("ok".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        };
+        put(&mut s, "one", "anthropic", "Claude Code", Some("a1"), Some("site"), "2026-12-01");
+        put(&mut s, "one", "anthropic", "Claude Code", Some("a1"), Some("site"), "2026-12-20");
+        put(&mut s, "two", "openai", "Codex", Some("o1"), Some("site"), "2026-12-10");
+        put(&mut s, "one", "openai", "Codex", Some("o1"), None, "2026-12-11"); // the same id at another maker
+        put(&mut s, "six", "xai", "Grok Build", None, Some("shop"), "2026-12-12");
+        s.conn.execute("INSERT INTO account_labels(account_id,email,last_seen_at) VALUES('a1','a@example.com','x'),('o1','A@example.com','x')", []).unwrap();
+        let list = |s: &Store, q: ConversationQuery| {
+            let (l, total) = s.list_conversations(&q).unwrap();
+            assert_eq!(l.len() as i64, total);
+            let mut v: Vec<String> = l.iter().map(|c| format!("{}:{}", c.provider.as_deref().unwrap(), c.source_session_id)).collect();
+            v.sort();
+            v.join(" ")
+        };
+        let q = ConversationQuery::default;
+        assert_eq!(list(&s, ConversationQuery { project_id: Some(site), ..q() }), "", "a folder counts only after it was mapped");
+        assert_eq!(list(&s, ConversationQuery { project_ids: vec![NO_PROJECT], ..q() }), "anthropic:one openai:one openai:two xai:six");
+        s.map_project(site, "folder", "site", "owner").unwrap();
+        s.map_project(shop, "folder", "shop", "owner").unwrap();
+        assert_eq!(list(&s, ConversationQuery { project_id: Some(site), ..q() }), "anthropic:one openai:two");
+        assert_eq!(list(&s, ConversationQuery { project_ids: vec![site, shop], ..q() }), "anthropic:one openai:two xai:six");
+        assert_eq!(list(&s, ConversationQuery { client_id: Some(c), ..q() }), "anthropic:one openai:two xai:six");
+        assert_eq!(list(&s, ConversationQuery { project_ids: vec![NO_PROJECT], ..q() }), "openai:one");
+        assert_eq!(list(&s, ConversationQuery { q: Some("shop".into()), ..q() }), "xai:six");
+        // by hand wins over the folder, and the two are told apart
+        let (all, _) = s.list_conversations(&q()).unwrap();
+        let of = |p: &str, sid: &str| all.iter().find(|c| c.provider.as_deref() == Some(p) && c.source_session_id == sid).unwrap();
+        assert_eq!((of("openai", "two").project_id, of("openai", "two").folder_project_name.as_deref(), of("openai", "two").folder_client_name.as_deref()), (None, Some("Site"), Some("Client")));
+        assert_eq!((of("anthropic", "one").requests, of("openai", "one").requests), (2, 1), "counted apart at each maker");
+        s.assign_conversations(&[of("openai", "two").id.clone(), of("openai", "one").id.clone()], Some(shop), "owner").unwrap();
+        assert_eq!(list(&s, ConversationQuery { project_ids: vec![shop], ..q() }), "openai:one openai:two xai:six");
+        assert_eq!(s.list_conversations(&ConversationQuery { project_id: Some(shop), provider: Some("openai".into()), ..q() }).unwrap().0[0].folder_project_id, None);
+        // tools, accounts, days
+        assert_eq!(list(&s, ConversationQuery { tools: vec!["xai|Grok Build".into(), "anthropic|Claude Code".into()], ..q() }), "anthropic:one xai:six");
+        assert_eq!(list(&s, ConversationQuery { accounts: vec!["a@example.com".into()], ..q() }), "anthropic:one openai:one openai:two");
+        assert_eq!(list(&s, ConversationQuery { accounts: vec!["".into()], ..q() }), "xai:six", "an account nobody knows can be asked for");
+        let days = |a: &str, b: &str| ConversationQuery { from: Some(a.into()), to: Some(b.into()), ..q() };
+        assert_eq!(list(&s, days("2026-12-10", "2026-12-11")), "openai:one openai:two", "started before and went on after, with nothing in between");
+        assert_eq!(list(&s, days("2026-12-20", "2026-12-31")), "anthropic:one");
+        assert_eq!(list(&s, ConversationQuery { project_ids: vec![shop], tools: vec!["openai|Codex".into()], ..days("2026-12-11", "2026-12-12") }), "openai:one");
+        assert!(s.list_conversations(&days("12/1", "")).is_err());
+        // what the panel offers
+        let f = s.conversation_filters().unwrap();
+        assert_eq!((f.tools[0].key.as_str(), f.tools[0].conversations), ("openai|Codex", 2));
+        assert_eq!(f.accounts.iter().map(|a| (a.label.as_deref().map(str::to_lowercase), a.providers.len(), a.conversations)).collect::<Vec<_>>(), [(Some("a@example.com".into()), 2, 3), (None, 1, 1)]);
+        // the live table of the first screen
+        let rows = s.list_requests(&crate::store::Filter { project_ids: vec![site], ..Default::default() }).unwrap();
+        assert_eq!(rows.iter().map(|r| r.session_id.as_deref().unwrap()).collect::<Vec<_>>(), ["one", "one"]);
+        // all or nothing, and a task of another project does not stay
+        assert!(s.assign_conversations(&[of("xai", "six").id.clone(), "gone".into()], None, "owner").is_err());
+        assert!(s.assign_conversations(&[of("xai", "six").id.clone()], Some(99), "owner").is_err() && s.assign_conversations(&[], None, "owner").is_err());
+        let task = s.add_work_item(&crate::biz::WorkItem { project_id: shop, kind: "development".into(), title: "Task".into(), weight: "1".into(), ..Default::default() }, "owner").unwrap();
+        s.assign_conversation(&of("xai", "six").id, Some(shop), Some(task), "owner").unwrap();
+        let task_of = |s: &Store| s.list_conversations(&ConversationQuery { provider: Some("xai".into()), ..q() }).unwrap().0[0].work_item_id;
+        s.assign_conversations(&[of("xai", "six").id.clone()], Some(shop), "owner").unwrap();
+        assert_eq!(task_of(&s), Some(task));
+        s.assign_conversations(&[of("xai", "six").id.clone()], Some(site), "owner").unwrap();
+        assert_eq!(task_of(&s), None);
+    }
+
+    #[test]
+    fn a_quiet_database_is_not_scanned_again_but_every_change_is_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.sqlite");
+        let (mut a, mut b) = (Store::open(&path).unwrap(), Store::open(&path).unwrap());
+        a.ingest(&obs("1", "s-one", "acc", 5)).unwrap();
+        assert_eq!((a.sync_conversations().unwrap(), a.sync_conversations().unwrap()), (1, 0));
+        b.ingest(&obs("2", "s-two", "acc", 5)).unwrap(); // the collector writes over its own connection
+        assert_eq!(a.sync_conversations().unwrap(), 1);
+        a.ingest(&obs("3", "s-three", "acc", 5)).unwrap();
+        assert_eq!(a.list_conversations(&ConversationQuery::default()).unwrap().1, 3);
     }
 }

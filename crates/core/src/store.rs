@@ -552,6 +552,8 @@ pub(crate) const MIGRATIONS: &[&str] = &[
 
 pub struct Store {
     pub(crate) conn: Connection,
+    /// What the database looked like after the last `sync_conversations` (writes of others, own writes).
+    pub(crate) synced: std::cell::Cell<Option<(i64, i64)>>,
 }
 
 pub fn now() -> String {
@@ -630,6 +632,9 @@ pub struct Filter {
     /// its own conversation.
     #[serde(default)]
     pub per_session: Option<u32>,
+    /// Only requests of these projects: the conversation's own project, else the one its folder is mapped to.
+    #[serde(default)]
+    pub project_ids: Vec<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -773,7 +778,7 @@ impl Store {
         }
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        let mut s = Store { conn };
+        let mut s = Store { conn, synced: Default::default() };
         s.migrate()?;
         Ok(s)
     }
@@ -1366,6 +1371,13 @@ impl Store {
         push("agent =", &f.agent);
         push("first_seen_at >=", &f.since);
         push("first_seen_at <", &f.until);
+        if !f.project_ids.is_empty() {
+            sql.push_str(&format!(
+                " AND COALESCE((SELECT c.project_id FROM conversations c WHERE c.source_session_id=requests.session_id AND c.provider IS requests.provider),
+                               (SELECT m.project_id FROM project_mappings m WHERE m.match_kind='folder' AND m.match_value=requests.project)) IN ({})",
+                f.project_ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+            ));
+        }
         if let Some(n) = f.per_session {
             sql.push_str(&format!(
                 " AND id IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY provider, COALESCE(session_id, 'req:' || id) ORDER BY first_seen_at DESC, id DESC) AS rn
