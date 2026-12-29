@@ -951,7 +951,7 @@ mod tests {
 
     #[test]
     fn two_signed_in_accounts_known_only_by_email_keep_their_own_quota() {
-        let mut s = Store::open_in_memory().unwrap();
+        let s = Store::open_in_memory().unwrap();
         let now = Utc::now();
         let reset = (now + Duration::hours(2)).to_rfc3339();
         let sign = |e: &str| crate::signin::SignIn { provider: "anthropic".into(), account_id: None, email: Some(e.into()), plan: None, seen_at: now, resets: None, month_tokens: None };
