@@ -1,4 +1,4 @@
-import { Gauge, MessageSquare, PictureInPicture2, RefreshCw } from "lucide-react";
+import { Users, Gauge, MessageSquare, PictureInPicture2, RefreshCw } from "lucide-react";
 import { api, inTauri, type ClaudeUsageState } from "../api";
 import { useEffect, useState } from "react";
 import { cleanName, tokens } from "../format";
@@ -356,7 +356,7 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
   return (
     <Card className="fit-card plan-card" title={<><Gauge size={18} /> מנויים ומכסות {real.length > 1 && <small className="not-tiny">({real.length} מנויים)</small>}</>}
       extra={<div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
-        {away > 0 && <button className="btn" aria-pressed={others} onClick={() => setOthers(!others)} title="חשבונות שלא מחוברים עכשיו במחשב הזה">{others ? "רק המחוברים" : `חשבונות אחרים (${away})`}</button>}
+        {away > 0 && <button className="btn" aria-pressed={others} onClick={() => setOthers(!others)} aria-label={others ? "רק המחוברים" : `חשבונות אחרים (${away})`} title={others ? "הצגת החשבונות שמחוברים במחשב הזה בלבד" : "חשבונות שלא מחוברים עכשיו במחשב הזה"}><Users size={14} aria-hidden /><span className="wide-only">{others ? "רק המחוברים" : "חשבונות אחרים"}</span>{others ? null : ` (${away})`}</button>}
         {inTauri && (!provider || provider === "anthropic") && <ModelUsageLine hasData={list.some((a) => a.provider === "anthropic" && a.windows.length > 0)} />}
         {inTauri && <button className="btn" onClick={() => api.openMiniWindow().catch(() => {})} title="חלון קטן שנשאר מעל כל החלונות" aria-label="חלון קטן"><PictureInPicture2 size={14} /><span className="wide-only">חלון קטן</span></button>}
         <More iconOnly title="מנויים ומכסות">

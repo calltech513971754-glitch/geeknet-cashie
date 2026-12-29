@@ -16,7 +16,7 @@ describe("quotas of the account signed in on this computer", () => {
   it("hides accounts that are not signed in here until asked", () => {
     render(<PlanUsage provider={null} plans={[acc({ connected: true }), acc({ account_id: "acc-2", account_label: "b@example.com", connected: false })]} />);
     expect(screen.queryByText("b@example.com")).toBeNull();
-    fireEvent.click(screen.getByText("חשבונות אחרים (1)"));
+    fireEvent.click(screen.getByRole("button", { name: "חשבונות אחרים (1)" }));
     const card = screen.getByText("b@example.com").closest("[data-testid=plan-account]") as HTMLElement;
     expect(within(card).getByText("לא מחובר כאן")).toBeTruthy();
     expect(within(card).queryByText("איפוס")).toBeNull();
