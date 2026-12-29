@@ -472,6 +472,60 @@ echo ended >> got.txt
         assert!(got.ends_with("ended\n") && got.contains(r#""method":"initialized""#), "{got}");
     }
 
+    /// The part that cannot be undone, end to end: no answer → "not known" and the same key again, so OpenAI counts it once;
+    /// a clear answer → the key is forgotten, and a later reset gets a new one. Another account → nothing is asked.
+    #[cfg(unix)]
+    #[test]
+    fn an_attempt_without_an_answer_is_repeated_under_the_same_key() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("codex");
+        // mode.txt: "silent" = the program ends at the reset without answering
+        let script = format!(
+            r#"#!/bin/sh
+while read -r l; do
+  id=$(echo "$l" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$l" in
+    *'"initialize"'*) echo "{{\"id\":$id,\"result\":{{}}}}";;
+    *account/read*) echo "{{\"id\":$id,\"result\":{{\"account\":{{\"type\":\"chatgpt\",\"email\":\"a@b.co\",\"planType\":\"plus\"}}}}}}";;
+    *rateLimits/read*) echo '{{"id":'$id',"result":{limits}}}';;
+    *usage/read*) echo "{{\"id\":$id,\"error\":{{\"code\":-1,\"message\":\"no such method\"}}}}";;
+    *consume*) echo "$l" >> consume.txt; [ "$(cat mode.txt)" = silent ] && exit 0; echo "{{\"id\":$id,\"result\":{{\"outcome\":\"reset\"}}}}";;
+  esac
+done
+"#,
+            limits = limits()
+        );
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        let state = crate::test_state(d.path());
+        let run = |mode: &str, account: &str| {
+            std::fs::write(d.path().join("mode.txt"), mode).unwrap();
+            loop {
+                match use_reset(&state, &exe, Some(account), Some("c1")) {
+                    Err(e) if e.contains("busy") => std::thread::sleep(Duration::from_millis(25)),
+                    r => break r.unwrap(),
+                }
+            }
+        };
+        let keys = || -> Vec<String> {
+            let t = std::fs::read_to_string(d.path().join("consume.txt")).unwrap_or_default();
+            t.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["params"]["idempotencyKey"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(run("answer", "acct-other"), ResetOutcome::OtherAccount);
+        assert!(keys().is_empty(), "nothing is asked for another account");
+        assert_eq!(run("silent", "acct-1"), ResetOutcome::Unknown);
+        assert_eq!(run("answer", "acct-1"), ResetOutcome::Reset);
+        assert_eq!(run("answer", "acct-1"), ResetOutcome::Reset);
+        let k = keys();
+        assert_eq!(k.len(), 3);
+        assert_eq!(k[0], k[1], "the second try is the same attempt");
+        assert_ne!(k[1], k[2], "a new reset after a clear answer is a new attempt");
+        let log = state.live_store().unwrap().audit_log(10).unwrap();
+        assert_eq!(log.iter().filter(|a| a.action == "codex_reset").map(|a| a.result.as_str()).collect::<Vec<_>>(), ["reset", "reset", "unknown"]);
+    }
+
     /// The real program, signed out: run by hand with CODEX_TEST_EXE set. Reads only; uses nothing.
     #[test]
     #[ignore]
