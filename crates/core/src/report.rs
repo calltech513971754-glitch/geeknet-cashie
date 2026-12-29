@@ -18,7 +18,7 @@ use crate::logoplace::LogoPair;
 use crate::projectsum::{ProjectCosts, ProjectScope};
 pub use crate::reporthtml::{esc, render_html, with_fonts};
 use crate::store::{now, Result, Store, StoreError};
-use crate::timeline::SeriesFilter;
+use crate::timeline::{DAYS_ERROR, MAX_DAYS};
 use rusqlite::{params, OptionalExtension};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 /// Reports issued from now on: `full` is the internal one, `summary` the customer's.
 pub const FORMAT: i64 = 2;
 const OPTIONS_KEY: &str = "report_customer_options";
+const BAD_DATE: &str = "אחד מתאריכי התקופה לא תקין.";
 
 /// What the customer's version shows. Remembered for the next report.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -378,11 +379,23 @@ impl Store {
 
     /// Build the data of a report (no side effects).
     pub fn build_snapshot(&self, req: &ReportRequest) -> Result<Snapshot> {
+        self.snapshot_parts(req, true)
+    }
+
+    /// The same without the AI work, for what only looks at hours and texts. Reading every request is the slow part.
+    pub(crate) fn snapshot_without_ai(&self, req: &ReportRequest) -> Result<Snapshot> {
+        self.snapshot_parts(req, false)
+    }
+
+    fn snapshot_parts(&self, req: &ReportRequest, with_ai: bool) -> Result<Snapshot> {
         let client = self.get_client(req.client_id)?.ok_or_else(|| StoreError::Invalid("no such client".into()))?;
-        let start = chrono::NaiveDate::parse_from_str(&req.period_start, "%Y-%m-%d").map_err(|_| StoreError::Invalid("bad period start".into()))?;
-        let end = chrono::NaiveDate::parse_from_str(&req.period_end, "%Y-%m-%d").map_err(|_| StoreError::Invalid("bad period end".into()))?;
+        let start = chrono::NaiveDate::parse_from_str(&req.period_start, "%Y-%m-%d").map_err(|_| StoreError::Invalid(BAD_DATE.into()))?;
+        let end = chrono::NaiveDate::parse_from_str(&req.period_end, "%Y-%m-%d").map_err(|_| StoreError::Invalid(BAD_DATE.into()))?;
         if end < start {
-            return Err(StoreError::Invalid("period ends before it starts".into()));
+            return Err(StoreError::Invalid("סוף התקופה מוקדם מההתחלה שלה.".into()));
+        }
+        if (end - start).num_days() > MAX_DAYS {
+            return Err(StoreError::Invalid(DAYS_ERROR.into()));
         }
         if let Some(t) = &req.manual_total {
             let ok = Decimal::from_str_exact(&t.amount).is_ok_and(|a| !a.is_sign_negative() && a <= Decimal::from(1_000_000_000) && a.normalize().scale() <= 2);
@@ -436,6 +449,12 @@ impl Store {
         let in_period = |d: Option<&str>| -> bool {
             d.and_then(|d| if d.len() == 10 { chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok() } else { local_date(d, tz) })
                 .is_some_and(|d| d >= start && d <= end)
+        };
+        // `project_costs` takes 1-100 projects. More than that: not counted, which the report says.
+        let mut ai = match pids.len() {
+            1..=100 if with_ai => Some(self.report_ai(&ProjectScope { project_ids: pids.clone(), from: Some(req.period_start.clone()), to: Some(req.period_end.clone()) })?),
+            0 => Some(Default::default()),
+            _ => None,
         };
         let mut items = vec![];
         let mut entry_ids: Vec<i64> = vec![];
@@ -494,17 +513,7 @@ impl Store {
                     currencies.push(c.clone());
                 }
             }
-            let series = self.daily_series(&SeriesFilter { from: req.period_start.clone(), to: req.period_end.clone(), work_item_id: Some(w.id), ..Default::default() })?;
-            let models: Vec<String> = if req.ai_exposure == "detailed" {
-                let mut st = self.conn.prepare(
-                    "SELECT DISTINCT COALESCE(r.model_reported, r.model_requested) FROM requests r JOIN conversations c ON c.source_session_id=r.session_id
-                      WHERE c.work_item_id=?1 AND COALESCE(r.model_reported, r.model_requested) IS NOT NULL",
-                )?;
-                let m: Vec<String> = st.query_map([w.id], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
-                m
-            } else {
-                vec![]
-            };
+            let work = ai.as_mut().and_then(|a| a.tasks.remove(&w.id)).unwrap_or_default();
             totals.add(&hrs);
             entry_ids.extend(mine.iter().filter(|e| e.approved).map(|e| e.id));
             totals.overage_billed_minutes += billed;
@@ -530,8 +539,8 @@ impl Store {
                 decision_by: dec.as_ref().map(|d| d.approver.clone()),
                 amount: line_priced.then(|| line_amount.to_string()),
                 waived_amount: line_priced.then(|| line_waived.to_string()),
-                ai_cost_usd: if req.ai_exposure != "none" && req.show_internal_cost { series.totals.cost_usd } else { None },
-                ai_models: models,
+                ai_cost_usd: work.usd.filter(|_| req.ai_exposure != "none" && req.show_internal_cost).map(|d| d.round_dp(6).normalize().to_string()),
+                ai_models: if req.ai_exposure == "detailed" { work.models.into_iter().collect() } else { vec![] },
                 blockers: w.blockers,
                 next_action: w.next_action,
                 artifact_ref: w.artifact_ref,
@@ -567,32 +576,13 @@ impl Store {
             totals.waived_amount = Some(waived_amt.to_string());
             totals.final_amount = Some((amount_before - waived_amt).to_string());
         }
-        // AI totals for the project(s): human hours and AI time are separate lines; AI cost is internal
-        let mut cum: Option<i64> = None;
-        let mut wall: Option<i64> = None;
-        let mut usd: Option<Decimal> = None;
-        let mut ils: Option<Decimal> = None;
-        for p in &pids {
-            let sr = self.daily_series(&SeriesFilter { from: req.period_start.clone(), to: req.period_end.clone(), project_id: Some(*p), ..Default::default() })?;
-            if let Some(v) = sr.totals.ai_cumulative_secs {
-                cum = Some(cum.unwrap_or(0) + v);
-            }
-            if let Some(v) = sr.totals.ai_wall_secs {
-                wall = Some(wall.unwrap_or(0) + v);
-            }
-            if let Some(v) = sr.totals.cost_usd.as_deref().and_then(|v| Decimal::from_str_exact(v).ok()) {
-                usd = Some(usd.unwrap_or_default() + v);
-            }
-            if let Some(v) = sr.totals.cost_ils.as_deref().and_then(|v| Decimal::from_str_exact(v).ok()) {
-                ils = Some(ils.unwrap_or_default() + v);
-            }
-        }
-        if req.ai_exposure != "none" {
-            totals.ai_cumulative_secs = cum;
-            totals.ai_wall_secs = wall;
+        // human hours and AI time are separate lines; AI cost is internal
+        if let Some(a) = ai.as_ref().filter(|_| req.ai_exposure != "none") {
+            totals.ai_cumulative_secs = a.cumulative_secs;
+            totals.ai_wall_secs = a.wall_secs;
             if req.show_internal_cost {
-                totals.ai_cost_usd = usd.map(|d| crate::fx::round_money(d).to_string());
-                totals.ai_cost_ils = ils.map(|d| crate::fx::round_money(d).to_string());
+                totals.ai_cost_usd = a.usd.map(|d| crate::fx::round_money(d).to_string());
+                totals.ai_cost_ils = a.ils.map(|d| crate::fx::round_money(d).to_string());
             }
         }
         let mut banks = vec![];
@@ -617,16 +607,6 @@ impl Store {
         let progress = match req.project_id {
             Some(p) => Some(self.project_progress(p)?),
             None => None,
-        };
-        // `project_costs` takes 1-100 projects. More than that: not counted, which the report says.
-        let ai = match pids.len() {
-            0 => Some(ProjectCosts::default()),
-            1..=100 => {
-                // only what the report shows is kept in it: no accounts, no conversations
-                let c = self.project_costs(&ProjectScope { project_ids: pids.clone(), from: Some(req.period_start.clone()), to: Some(req.period_end.clone()) })?;
-                Some(ProjectCosts { total: c.total, by_tool: c.by_tool, ..Default::default() })
-            },
-            _ => None,
         };
         let logos = self.report_logos(req.client_id)?;
         let place = |info: &Option<crate::logoplace::LogoInfo>, own: Option<crate::logoplace::LogoPlacement>| {
@@ -657,7 +637,7 @@ impl Store {
             next_steps,
             tz: tz.name().into(),
             entry_ids: Some(entry_ids),
-            ai,
+            ai: ai.map(|a| a.costs),
             logo_places,
         })
     }

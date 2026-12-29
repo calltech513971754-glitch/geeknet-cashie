@@ -551,6 +551,12 @@ pub struct Conversation {
     pub folder_project_name: Option<String>,
     #[serde(default)]
     pub folder_client_name: Option<String>,
+    /// Projects it was added to by hand in their summary: (id, client · project).
+    #[serde(default)]
+    pub added_to: Vec<(i64, String)>,
+    /// Taken out by hand of the project shown here, so that project does not count it.
+    #[serde(default)]
+    pub taken_out: bool,
     pub requests: i64,
     pub tokens_known: Option<i64>,
     pub open_url: Option<String>,
@@ -734,7 +740,8 @@ pub struct ConversationQuery {
     pub client_id: Option<i64>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
-    /// Any of these projects, by hand or by a mapped folder; [`NO_PROJECT`] = belongs to none. Added to `project_id`.
+    /// Any of these projects, as their summary counts them: assigned, by a mapped folder or added by hand, and not taken
+    /// out by hand. [`NO_PROJECT`] = no project counts it. Added to `project_id`.
     #[serde(default)]
     pub project_ids: Vec<i64>,
     /// Any of these tools, each as `provider|tool` (an unknown side is empty).
@@ -960,11 +967,14 @@ impl Store {
                 _ => {}
             }
         }
-        let n = self.conn.execute("UPDATE conversations SET project_id=?2, work_item_id=?3 WHERE id=?1", params![id, project_id, work_item_id])?;
-        if n == 0 {
-            return Err(StoreError::Invalid("no such conversation".into()));
-        }
-        self.audit(actor, "conversation_assign", id, "ok", Some(&format!("project={project_id:?} item={work_item_id:?}")))
+        let tx = self.conn.unchecked_transaction()?;
+        let before: Option<Option<i64>> = tx.query_row("SELECT project_id FROM conversations WHERE id=?1", [id], |r| r.get(0)).optional()?;
+        let before = before.ok_or_else(|| StoreError::Invalid("no such conversation".into()))?;
+        tx.execute("UPDATE conversations SET project_id=?2, work_item_id=?3 WHERE id=?1", params![id, project_id, work_item_id])?;
+        self.forget_choices(&HashMap::from([(id, before != project_id)]), project_id)?;
+        self.audit(actor, "conversation_assign", id, "ok", Some(&format!("project={project_id:?} item={work_item_id:?}")))?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// The jump link for a conversation seen anywhere in the app (activity row, Conversations
@@ -1031,6 +1041,12 @@ impl Store {
             projects.insert(id, p);
         }
         let want: HashSet<i64> = q.project_ids.iter().copied().chain(q.project_id).collect();
+        // the choices by hand of the project summary, by conversation: (added to, taken out of)
+        let mut by_hand: HashMap<String, (Vec<i64>, Vec<i64>)> = HashMap::new();
+        for (p, r) in self.all_project_rules()? {
+            r.include.into_iter().for_each(|id| by_hand.entry(id).or_default().0.push(p));
+            r.exclude.into_iter().for_each(|id| by_hand.entry(id).or_default().1.push(p));
+        }
         let needle = q.q.as_deref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
         let by_project = !want.is_empty() || q.client_id.is_some();
         let by_account = !q.accounts.is_empty() || q.subscription_id.is_some();
@@ -1083,7 +1099,12 @@ impl Store {
             let own: Option<i64> = r.get(7)?;
             let account: Option<String> = r.get(10)?;
             let by_folder = ids_of(r.get(12)?);
-            let mine = own.map(|p| vec![p]).unwrap_or(by_folder);
+            let shown = own.map(|p| vec![p]).unwrap_or(by_folder);
+            let hand = by_hand.get(&id);
+            let mine: Vec<i64> = match hand {
+                None => shown.clone(),
+                Some((added, out)) => shown.iter().filter(|p| !out.contains(p)).chain(added).copied().collect(),
+            };
             if !want.is_empty() && !mine.iter().any(|p| want.contains(p)) && !(mine.is_empty() && want.contains(&NO_PROJECT)) {
                 continue;
             }
@@ -1107,7 +1128,7 @@ impl Store {
                 let folder: Option<String> = r.get(11)?;
                 let own_name = own.and_then(|p| projects.get(&p)).map(|p| p.0.as_str());
                 let (title, _) = resolve_title(manual.as_deref(), source.as_deref(), first.as_deref(), provider.as_deref(), own_name.or(folder.as_deref()), &created, &session);
-                let named = mine.iter().filter_map(|p| projects.get(p)).flat_map(|p| [p.0.as_str(), p.2.as_str()]);
+                let named = shown.iter().chain(hand.iter().flat_map(|h| &h.0)).filter_map(|p| projects.get(p)).flat_map(|p| [p.0.as_str(), p.2.as_str()]);
                 let hay = [Some(title.as_str()), Some(session.as_str()), Some(id.as_str()), label.as_deref(), folder.as_deref()];
                 if !hay.into_iter().flatten().chain(named).any(|h| h.to_lowercase().contains(n)) {
                     continue;
@@ -1157,6 +1178,8 @@ impl Store {
                         folder_project_id: None,
                         folder_project_name: None,
                         folder_client_name: None,
+                        added_to: vec![],
+                        taken_out: false,
                         requests: r.get(12)?,
                         tokens_known: r.get(13)?,
                         open_url: r.get(9)?,
@@ -1172,6 +1195,10 @@ impl Store {
             if let Some(p) = by_folder.iter().find(|p| want.contains(p)).or(by_folder.first()) {
                 c.folder_project_id = Some(*p);
                 (c.folder_project_name, c.folder_client_name) = projects.get(p).map(|x| (x.0.clone(), x.2.clone())).unzip();
+            }
+            if let Some((added, taken)) = by_hand.get(&c.id) {
+                c.added_to = added.iter().filter_map(|p| projects.get(p).map(|x| (*p, format!("{} · {}", x.2, x.0)))).collect();
+                c.taken_out = c.project_id.or(c.folder_project_id).is_some_and(|p| taken.contains(&p));
             }
             out.push(c);
         }
@@ -1218,17 +1245,21 @@ impl Store {
             }
         }
         let tx = self.conn.unchecked_transaction()?;
-        let mut done = 0;
-        for id in ids.iter().collect::<HashSet<_>>() {
-            let n = tx.execute(
+        let mut moved = HashMap::new();
+        for id in ids {
+            if moved.contains_key(id.as_str()) {
+                continue;
+            }
+            let before: Option<Option<i64>> = tx.query_row("SELECT project_id FROM conversations WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            let before = before.ok_or_else(|| StoreError::Invalid("no such conversation".into()))?;
+            tx.execute(
                 "UPDATE conversations SET project_id=?2, work_item_id=(SELECT w.id FROM work_items w WHERE w.id=conversations.work_item_id AND w.project_id=?2) WHERE id=?1",
                 params![id, project_id],
             )?;
-            if n == 0 {
-                return Err(StoreError::Invalid("no such conversation".into()));
-            }
-            done += n;
+            moved.insert(id.as_str(), before != project_id);
         }
+        let done = moved.len();
+        self.forget_choices(&moved, project_id)?;
         self.audit(actor, "conversation_assign", &format!("{done} conversations"), "ok", Some(&format!("project={project_id:?}")))?;
         tx.commit()?;
         Ok(done)

@@ -72,6 +72,10 @@ impl Acc {
             None => self.s.requests_without_cost += 1,
         }
     }
+    /// Real API money and the estimate together.
+    pub(crate) fn worth(&self) -> Option<Decimal> {
+        self.api.map_or(self.est, |a| Some(a + self.est.unwrap_or_default()))
+    }
     pub(crate) fn count(&self) -> i64 {
         self.s.requests
     }
