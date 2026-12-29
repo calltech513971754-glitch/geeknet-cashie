@@ -192,6 +192,7 @@ export const words = {
   a_keys: ["הכל עובד גם במקלדת: Tab עובר בין פריטים, Enter מפעיל, Esc סוגר חלון או תפריט, F1 פותח את המדריך.", "كل شيء يعمل أيضًا بلوحة المفاتيح: Tab للتنقل بين العناصر، Enter للتشغيل، Esc لإغلاق نافذة أو قائمة، F1 لفتح الدليل.", "Everything also works from the keyboard: Tab moves between items, Enter activates, Esc closes a window or menu, F1 opens the guide."],
 
   // updates
+  up_new: ["מה חדש בגרסה הזאת", "الجديد في هذا الإصدار (بالعبرية)", "What is new in this version (in Hebrew)"],
   up_version: ["גרסה", "الإصدار", "Version"],
   up_installed: ["גרסה מותקנת", "الإصدار المثبَّت", "Installed version"],
   up_from: ["מקור", "المصدر", "Source"],
