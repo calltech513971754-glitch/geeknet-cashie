@@ -480,7 +480,7 @@ fn show_mini(app: &AppHandle) -> tauri::Result<()> {
     }
     tauri::WebviewWindowBuilder::new(app, "mini", tauri::WebviewUrl::App("index.html#mini".into()))
         .title("GeekNet_Cashier — מכסות")
-        .inner_size(380.0, 560.0)
+        .inner_size(380.0, 520.0)
         .min_inner_size(320.0, 300.0)
         .always_on_top(true)
         .resizable(true)
