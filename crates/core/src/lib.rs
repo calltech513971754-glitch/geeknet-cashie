@@ -15,6 +15,7 @@ pub mod plan;
 pub mod price_seed;
 pub mod pricing;
 pub mod redact;
+pub mod restore;
 pub mod session_ctl;
 pub mod signin;
 pub mod report;
