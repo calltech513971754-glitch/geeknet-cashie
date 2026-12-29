@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker, { picture, reportNumber } from "./worker.js";
 
-const kv = () => { const m = new Map(); return { m, get: async (k) => m.get(k) ?? null, put: async (k, v) => void m.set(k, v) }; };
+const kv = () => { const m = new Map(); return { m, get: async (k) => m.get(k) ?? null, put: async (k, v) => void m.set(k, v), delete: async (k) => void m.delete(k) }; };
 const post = (env, body, headers = {}) => worker.fetch(new Request("https://x.example/report", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers }), env);
 const LIMIT = { limit: async () => ({ success: true }) };
 const good = { app: "GeekNet_Cashier", version: "0.1.66", what: "הכפתור לא עובד", details: "Windows 11", contact: null, image: null, ref: "0f8fad5b-d9cb-469f-a165-70867728950e" };
@@ -31,6 +31,21 @@ test("nothing can be read through the address", async () => {
     assert.ok([404, 405].includes(r.status));
     assert.ok(!(await r.text()).includes("GC-"));
   }
+});
+test("a picture is given once, only for a pass that was written inside the account", async () => {
+  const env = { REPORTS: kv(), LIMIT };
+  const { id } = await (await post(env, { ...good, image: png })).json();
+  const pass = "ab".repeat(32);
+  const ask = (p, method = "GET") => worker.fetch(new Request(`https://x.example/picture/${p}`, { method }), env);
+  assert.equal((await ask(pass)).status, 404);
+  assert.equal((await ask(id)).status, 404);
+  await env.REPORTS.put(`pass:${pass}`, id);
+  assert.equal((await ask(pass, "POST")).status, 405);
+  const r = await ask(pass);
+  assert.deepEqual([r.status, await r.text(), r.headers.get("cache-control")], [200, png, "no-store"]);
+  assert.match(r.headers.get("content-type"), /^text\/plain/);
+  assert.equal((await ask(pass)).status, 404);
+  assert.ok(env.REPORTS.m.has(`image:${id}`));
 });
 test("refuses web pages, other apps, empty and broken reports, other files, floods and a full day", async () => {
   const env = { REPORTS: kv(), LIMIT };

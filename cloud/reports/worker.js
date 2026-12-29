@@ -1,5 +1,7 @@
 // Inbox for fault reports of GeekNet_Cashier. Anyone can leave a report; nobody can read one through this address.
 // Reports are read only inside the owner's Cloudflare account (KV "REPORTS"). No address or identity of the sender is kept.
+// A picture is too big for the account's own tools, so whoever is inside the account can write a pass there
+// (key "pass:<64 random hex digits>", value: the report's number, gone after minutes) and collect that one picture once.
 const MAX_BODY = 4 * 1024 * 1024;
 const MAX_IMAGE = 2.5 * 1024 * 1024;
 const PER_DAY = 100;
@@ -24,6 +26,16 @@ export function reportNumber(now = new Date(), random = crypto.getRandomValues(n
   return "GC-" + day + "-" + [...random].map((n) => abc[n % abc.length]).join("");
 }
 
+/** One picture, once, for whoever holds a pass that was written inside the account. Base64 text, as it is kept. */
+async function collect(req, env, pass) {
+  if (req.method !== "GET") return new Response(null, { status: 405, headers: { allow: "GET" } });
+  const id = await env.REPORTS.get("pass:" + pass);
+  const image = id && (await env.REPORTS.get("image:" + id, "stream"));
+  if (!image) return json(404, { error: "not found" });
+  await env.REPORTS.delete("pass:" + pass);
+  return new Response(image, { headers: { "content-type": "text/plain; charset=us-ascii", "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" } });
+}
+
 async function body(req) {
   const reader = req.body?.getReader();
   if (!reader) return null;
@@ -41,7 +53,10 @@ async function body(req) {
 
 export default {
   async fetch(req, env) {
-    if (new URL(req.url).pathname !== "/report") return json(404, { error: "not found" });
+    const { pathname } = new URL(req.url);
+    const pass = /^\/picture\/([0-9a-f]{64})$/.exec(pathname);
+    if (pass) return collect(req, env, pass[1]);
+    if (pathname !== "/report") return json(404, { error: "not found" });
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
     // a web page of someone else cannot post here: browsers send Origin, the app does not
     if (req.headers.get("origin")) return json(403, { error: "not allowed" });
