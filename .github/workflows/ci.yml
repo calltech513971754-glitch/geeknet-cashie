@@ -69,6 +69,12 @@ jobs:
       # Fails on a known vulnerability (RustSec advisory DB); "unmaintained" notices are warnings only.
       - name: cargo audit
         run: cargo audit
+      # .cargo/audit.toml leaves out one advisory because the crate is not compiled: this keeps that true.
+      - name: The left-out crate is really not compiled
+        run: |
+          cargo tree --workspace --target all -e all --prefix none > tree.txt
+          grep -q "^geeknet-core " tree.txt
+          if grep -E "^zbus v([0-4]\.|5\.([0-9]|1[0-8])\.|5\.19\.0|6\.[0-8]\.)" tree.txt; then echo "a zbus version without the fix is compiled"; exit 1; fi
 
   windows-installer:
     name: Windows installer (unsigned)

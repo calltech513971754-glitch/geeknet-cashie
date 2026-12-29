@@ -1,0 +1,4 @@
+[advisories]
+# zbus 4.4.0 is only a name in Cargo.lock: an optional part of keyring that this app does not switch on, so it is never
+# compiled (ci.yml checks that). The zbus versions that are compiled, on Linux only, have the fix.
+ignore = ["RUSTSEC-2026-0724"]
