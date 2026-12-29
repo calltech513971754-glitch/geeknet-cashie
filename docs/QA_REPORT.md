@@ -458,3 +458,9 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 - Volume: 200k requests, 5,000 chats, 261 MB: main screen query 513 ms (was 384), sum of 200 chats 8 ms, bank alerts 22 ms,
   start with a waiting restore of 258 MB 0.7 s.
 - The real app was looked at under Linux at several sizes. Not run: Windows by a person, NVDA, Arabic by a person.
+
+## Side bar without scrolling (2026-12-29, cloud Linux container)
+- `tsc` and `vitest run`: passed (171 tests).
+- Chromium, demo data, Hebrew and Arabic, windows from 1920x1040 down to 1000x480, display size 100, 125 and 160%: all 17
+  buttons inside the window, nothing scrolls.
+- Not run: the installed app on a Windows PC.
