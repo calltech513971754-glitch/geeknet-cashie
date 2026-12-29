@@ -93,6 +93,21 @@ describe("hours check before a report goes out", () => {
     expect(screen.getByRole("tab", { name: "שעות ובנק שעות" }).getAttribute("aria-selected")).toBe("true");
   });
 
+  it("two presses issue one report, and looking at the preview meanwhile does not cancel it", async () => {
+    const wait: ((c: HoursCheck) => void)[] = [];
+    vi.spyOn(biz, "checkReportHours").mockImplementation(() => new Promise((r) => { wait.push(r); }));
+    const issue = vi.spyOn(biz, "issueReport").mockResolvedValue({ number: "GN-2026-0002", version: 1 });
+    await open();
+    fireEvent.click(screen.getByText("הפקת דוח"));
+    fireEvent.click(screen.getByText("הפקת דוח"));
+    fireEvent.click(screen.getByText("תצוגה מקדימה"));
+    await waitFor(() => expect(wait.length).toBe(3));
+    wait.forEach((r) => r(check()));
+    await waitFor(() => expect(issue).toHaveBeenCalledTimes(1));
+    await screen.findByText(/הופק דוח GN-2026-0002/);
+    expect(issue).toHaveBeenCalledTimes(1);
+  });
+
   it("a check that failed is said as unknown and does not warn or stop", async () => {
     vi.spyOn(biz, "checkReportHours").mockRejectedValue(new Error("x"));
     const pdf = vi.spyOn(biz, "exportReportPdf").mockResolvedValue("C:/r.pdf");

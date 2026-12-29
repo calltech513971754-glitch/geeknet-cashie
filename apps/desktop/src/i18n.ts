@@ -230,6 +230,7 @@ export const words = {
   sup_pic_yes: ["צורפה", "مرفقة", "Attached"],
   sup_pic_no: ["אין", "لا توجد", "None"],
   sup_empty: ["עוד לא נשלחו דיווחים. דיווח שיישלח יופיע כאן עם המספר שלו.", "لم تُرسل بلاغات بعد. أي بلاغ يُرسل سيظهر هنا مع رقمه.", "No reports sent yet. A report you send appears here with its number."],
+  sup_failed: ["הרשימה לא נטענה. הדיווחים עצמם נשלחו ושמורים.", "تعذّر تحميل القائمة. البلاغات نفسها أُرسلت وهي محفوظة.", "The list could not be loaded. The reports themselves were sent and are kept."],
   sup_loading: ["טוען את הדיווחים…", "جارٍ تحميل البلاغات…", "Loading the reports…"],
   bug_what: ["מה קרה?", "ماذا حدث؟", "What happened?"],
   bug_what_ph: ["לדוגמה: לחצתי על שליחה, ההודעה לא יצאה והופיעה שגיאה", "مثال: ضغطت على إرسال فلم تُرسل الرسالة وظهر خطأ", "For example: I pressed Send, the message did not go out and an error appeared"],
