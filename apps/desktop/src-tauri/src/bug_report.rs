@@ -28,7 +28,8 @@ pub fn scrub(input: &str) -> String {
     static RES: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
     let res = RES.get_or_init(|| {
         vec![
-            (regex::Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap(), "[email]"),
+            // anything around an @, in any language and also when it is no correct address (or is written for a link)
+            (regex::Regex::new(r"(?i)\S+(?:@|＠|%40)\S*").unwrap(), "[email]"),
             (regex::Regex::new(r"(?i)(users[\\/]+)[^\\/\r\n:*?<>|]+").unwrap(), "${1}[user]"),
             (regex::Regex::new(r"(?:\+?\d[\d\- ]{7,}\d)").unwrap(), "[number]"),
         ]
@@ -238,6 +239,15 @@ mod tests {
         let s = scrub(r"failed for a.b@example.com at C:\Users\Joseph\AppData 054-1234567");
         assert!(!s.contains("example.com") && !s.contains("Joseph") && !s.contains("1234567"), "{s}");
         assert!(s.contains("[email]") && s.contains("[user]") && s.contains("[number]"), "{s}");
+    }
+
+    #[test]
+    fn scrub_removes_addresses_that_are_not_correct_too() {
+        for t in ["bad address: דנה.כהן@חברה", "x dana@host y", "to <dana@@site.co.il>", "dana@", "דנה＠example.com", "mailto:dana%40example.com", "danaדנה@example.com"] {
+            let s = scrub(t);
+            assert!(s.contains("[email]") && !["דנה", "dana", "חברה", "example", "host", "site"].iter().any(|x| s.contains(x)), "{s}");
+        }
+        assert_eq!(scrub("database error: busy"), "database error: busy");
     }
 
     #[test]

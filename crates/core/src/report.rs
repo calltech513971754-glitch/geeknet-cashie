@@ -1,21 +1,62 @@
-//! Client reports (master prompt §17): one snapshot, two levels of detail.
+//! Reports of a customer's project (master prompt §17): one snapshot, two documents.
 //!
-//! The snapshot is computed once from the database and stored with the report (branding, logo,
-//! rates, decisions and exchange rates as they were). Both the summary and the full report are
-//! rendered from that same snapshot, so their totals always agree, and later changes to a rate,
-//! a logo or an exchange rate never change a report that was already issued. A correction is a
+//! * Row kind `full`: the internal report, with everything, also what the AI work was worth by tool.
+//! * Row kind `summary`: the customer's version. It is drawn from a small structure that has no place for a tool, a model
+//!   or an internal cost (`reporthtml::CustomerDoc`), and its stored snapshot is emptied of them too.
+//!
+//! The kinds keep their names in the table, so no migration is needed. `Snapshot::format` tells the two apart from
+//! reports that were issued before (format 1, a short and a long version of the same report): those keep their html.
+//!
+//! The snapshot is computed once from the database and stored with the report (branding, logos and where they stand,
+//! rates, decisions and exchange rates as they were), so the totals of both documents always agree, and later changes to a
+//! rate, a logo or an exchange rate never change a report that was already issued. A correction is a
 //! new version of the same report number. This is not a tax invoice.
 
 use crate::biz::local_date;
 use crate::brand::Branding;
+use crate::hourscheck::HoursCheck;
+use crate::logoplace::{LogoCuts, LogoInfo, LogoPair, LogoPlacement};
+use crate::projectsum::{ProjectCosts, ProjectScope};
+pub use crate::reporthtml::{esc, render_html, with_fonts};
+use crate::reporthtml::{customer_check, CustomerCheck};
 use crate::store::{now, Result, Store, StoreError};
-use crate::timeline::SeriesFilter;
-use base64::Engine;
+use crate::timeline::{DAYS_ERROR, MAX_DAYS};
 use rusqlite::{params, OptionalExtension};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-const DEFAULT_LOGO: &[u8] = include_bytes!("../../../apps/desktop/src/assets/geeknet-logo.png");
+/// Reports issued from now on: `full` is the internal one, `summary` the customer's.
+pub const FORMAT: i64 = 2;
+const OPTIONS_KEY: &str = "report_customer_options";
+const BAD_DATE: &str = "אחד מתאריכי התקופה לא תקין.";
+
+/// What the customer's version shows. Remembered for the next report.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct CustomerOptions {
+    pub hours_per_task: bool,
+    pub dates: bool,
+    /// The text "what was done" of each task.
+    pub outcome: bool,
+    pub amounts: bool,
+    pub bank_balance: bool,
+    /// The business's own terms and footer line.
+    pub terms: bool,
+}
+
+impl Default for CustomerOptions {
+    fn default() -> Self {
+        CustomerOptions { hours_per_task: true, dates: false, outcome: false, amounts: true, bank_balance: false, terms: true }
+    }
+}
+
+/// A total typed by hand for one customer report. It replaces the computed one and is not remembered.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ManualTotal {
+    pub amount: String,
+    /// ILS | USD | EUR
+    pub currency: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ReportRequest {
@@ -27,7 +68,18 @@ pub struct ReportRequest {
     pub ai_exposure: String,
     pub show_internal_cost: bool,
     pub include_client_logo: bool,
+    /// For the internal report only.
     pub note: Option<String>,
+    #[serde(default)]
+    pub customer: CustomerOptions,
+    #[serde(default)]
+    pub manual_total: Option<ManualTotal>,
+    /// Places of the logos in this report only. None = as remembered.
+    #[serde(default)]
+    pub logos: Option<LogoPair>,
+    /// The logos with only the part that is seen, when one was cut. Used once and not kept with the request.
+    #[serde(default, skip_serializing)]
+    pub logo_cuts: LogoCuts,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -124,6 +176,9 @@ pub struct BankSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Snapshot {
+    /// 0 = issued before there were an internal and a customer version.
+    #[serde(default)]
+    pub format: i64,
     pub number: String,
     pub version: i64,
     pub generated_at: String,
@@ -149,6 +204,65 @@ pub struct Snapshot {
     /// Approved time entries whose hours are in the lines. None = issued before the list was kept.
     #[serde(default)]
     pub entry_ids: Option<Vec<i64>>,
+    /// AI work by tool, no accounts. None = not counted (also in the customer's row).
+    #[serde(default)]
+    pub ai: Option<ProjectCosts>,
+    /// Where the logos stand in this report.
+    #[serde(default)]
+    pub logo_places: LogoPair,
+    /// The pictures hold only what is seen, so a corrected version can use them again.
+    #[serde(default)]
+    pub logos_plain: bool,
+}
+
+/// Which slow or strict parts a snapshot needs.
+struct Parts {
+    ai: bool,
+    logos: bool,
+}
+
+/// What the screen gets for a preview, all of it from one snapshot.
+#[derive(Debug, Clone, Serialize)]
+pub struct ReportPreview {
+    pub html: String,
+    pub customer: CustomerCheck,
+    /// None = the check did not work, which the screen says.
+    pub hours: Option<HoursCheck>,
+}
+
+impl Snapshot {
+    /// The same report without anything that is not the customer's business: what the customer's row stores.
+    /// The request stays, because the hours check and a corrected version read it, but without the note.
+    fn for_customer(&self) -> Snapshot {
+        let mut s = self.clone();
+        s.ai = None;
+        s.request.note = None;
+        s.request.show_internal_cost = false;
+        s.request.ai_exposure = "none".into();
+        s.fx_rate = None;
+        s.fx_policy.clear();
+        s.blockers.clear();
+        s.next_steps.clear();
+        s.progress = None;
+        s.client_contact = None;
+        s.totals = Totals { ai_cost_usd: None, ai_cost_ils: None, ai_cumulative_secs: None, ai_wall_secs: None, ..s.totals };
+        for i in &mut s.items {
+            *i = ItemLine {
+                request: None,
+                owner: None,
+                decision: None,
+                decision_reason: None,
+                decision_by: None,
+                ai_cost_usd: None,
+                ai_models: vec![],
+                blockers: None,
+                next_action: None,
+                artifact_ref: None,
+                ..std::mem::take(i)
+            };
+        }
+        s
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,6 +279,37 @@ pub struct ReportRow {
     pub created_by: String,
     pub pdf_path: Option<String>,
     pub note: Option<String>,
+    /// `FORMAT` = `full` is the internal report and `summary` the customer's. Less = the old short and long report.
+    pub format: i64,
+}
+
+impl ReportRow {
+    /// Made for the customer. Everything else, old reports too, may show costs or tools.
+    pub fn for_customer(&self) -> bool {
+        self.format >= FORMAT && self.kind == "summary"
+    }
+}
+
+/// `format` is the first key of a snapshot, so it is read without parsing the whole text (it holds the logos).
+const ROW: &str = "id,number,version,kind,client_id,project_id,period_start,period_end,created_at,created_by,pdf_path,note,
+    CASE WHEN substr(snapshot,1,10)='{\"format\":' THEN CAST(substr(snapshot,11,4) AS INTEGER) ELSE 0 END";
+
+fn report_row(r: &rusqlite::Row) -> rusqlite::Result<ReportRow> {
+    Ok(ReportRow {
+        id: r.get(0)?,
+        number: r.get(1)?,
+        version: r.get(2)?,
+        kind: r.get(3)?,
+        client_id: r.get(4)?,
+        project_id: r.get(5)?,
+        period_start: r.get(6)?,
+        period_end: r.get(7)?,
+        created_at: r.get(8)?,
+        created_by: r.get(9)?,
+        pdf_path: r.get(10)?,
+        note: r.get(11)?,
+        format: r.get(12)?,
+    })
 }
 
 /// One approved or draft time entry inside the period.
@@ -257,11 +402,38 @@ impl Store {
 
     /// Build the data of a report (no side effects).
     pub fn build_snapshot(&self, req: &ReportRequest) -> Result<Snapshot> {
+        self.snapshot_parts(req, Parts { ai: true, logos: true })
+    }
+
+    /// Only the tasks and the hours. Reading every request is the slow part of the others.
+    pub(crate) fn snapshot_of_hours(&self, req: &ReportRequest) -> Result<Snapshot> {
+        self.snapshot_parts(req, Parts { ai: false, logos: false })
+    }
+
+    /// The document as it would be issued now, with what to look at before that. Only the exact ask gives the
+    /// customer's version, and that one has no AI work to count.
+    pub fn preview_report(&self, req: &ReportRequest, kind: &str) -> Result<ReportPreview> {
+        let kind = if kind == "summary" { "summary" } else { "full" };
+        let mut snap = self.snapshot_parts(req, Parts { ai: kind == "full", logos: true })?;
+        snap.number = "טיוטה".into();
+        Ok(ReportPreview { html: with_fonts(&render_html(&snap, kind)), customer: customer_check(&snap), hours: self.compare_hours(&snap).ok() })
+    }
+
+    fn snapshot_parts(&self, req: &ReportRequest, parts: Parts) -> Result<Snapshot> {
         let client = self.get_client(req.client_id)?.ok_or_else(|| StoreError::Invalid("no such client".into()))?;
-        let start = chrono::NaiveDate::parse_from_str(&req.period_start, "%Y-%m-%d").map_err(|_| StoreError::Invalid("bad period start".into()))?;
-        let end = chrono::NaiveDate::parse_from_str(&req.period_end, "%Y-%m-%d").map_err(|_| StoreError::Invalid("bad period end".into()))?;
+        let start = chrono::NaiveDate::parse_from_str(&req.period_start, "%Y-%m-%d").map_err(|_| StoreError::Invalid(BAD_DATE.into()))?;
+        let end = chrono::NaiveDate::parse_from_str(&req.period_end, "%Y-%m-%d").map_err(|_| StoreError::Invalid(BAD_DATE.into()))?;
         if end < start {
-            return Err(StoreError::Invalid("period ends before it starts".into()));
+            return Err(StoreError::Invalid("סוף התקופה מוקדם מההתחלה שלה.".into()));
+        }
+        if (end - start).num_days() > MAX_DAYS {
+            return Err(StoreError::Invalid(DAYS_ERROR.into()));
+        }
+        if let Some(t) = &req.manual_total {
+            let ok = Decimal::from_str_exact(&t.amount).is_ok_and(|a| !a.is_sign_negative() && a <= Decimal::from(1_000_000_000) && a.normalize().scale() <= 2);
+            if !ok || !["ILS", "USD", "EUR"].contains(&t.currency.as_str()) {
+                return Err(StoreError::Invalid("הסכום ללקוח צריך להיות מספר חיובי עם עד שתי ספרות אחרי הנקודה".into()));
+            }
         }
         let tz = self.report_tz()?;
         let projects: Vec<crate::biz::BizProject> = match req.project_id {
@@ -309,6 +481,12 @@ impl Store {
         let in_period = |d: Option<&str>| -> bool {
             d.and_then(|d| if d.len() == 10 { chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok() } else { local_date(d, tz) })
                 .is_some_and(|d| d >= start && d <= end)
+        };
+        // `project_costs` takes 1-100 projects. More than that: not counted, which the report says.
+        let mut ai = match pids.len() {
+            1..=100 if parts.ai => Some(self.report_ai(&ProjectScope { project_ids: pids.clone(), from: Some(req.period_start.clone()), to: Some(req.period_end.clone()) })?),
+            0 => Some(Default::default()),
+            _ => None,
         };
         let mut items = vec![];
         let mut entry_ids: Vec<i64> = vec![];
@@ -367,17 +545,7 @@ impl Store {
                     currencies.push(c.clone());
                 }
             }
-            let series = self.daily_series(&SeriesFilter { from: req.period_start.clone(), to: req.period_end.clone(), work_item_id: Some(w.id), ..Default::default() })?;
-            let models: Vec<String> = if req.ai_exposure == "detailed" {
-                let mut st = self.conn.prepare(
-                    "SELECT DISTINCT COALESCE(r.model_reported, r.model_requested) FROM requests r JOIN conversations c ON c.source_session_id=r.session_id
-                      WHERE c.work_item_id=?1 AND COALESCE(r.model_reported, r.model_requested) IS NOT NULL",
-                )?;
-                let m: Vec<String> = st.query_map([w.id], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
-                m
-            } else {
-                vec![]
-            };
+            let work = ai.as_mut().and_then(|a| a.tasks.remove(&w.id)).unwrap_or_default();
             totals.add(&hrs);
             entry_ids.extend(mine.iter().filter(|e| e.approved).map(|e| e.id));
             totals.overage_billed_minutes += billed;
@@ -403,8 +571,8 @@ impl Store {
                 decision_by: dec.as_ref().map(|d| d.approver.clone()),
                 amount: line_priced.then(|| line_amount.to_string()),
                 waived_amount: line_priced.then(|| line_waived.to_string()),
-                ai_cost_usd: if req.ai_exposure != "none" && req.show_internal_cost { series.totals.cost_usd } else { None },
-                ai_models: models,
+                ai_cost_usd: work.usd.filter(|_| req.ai_exposure != "none" && req.show_internal_cost).map(|d| d.round_dp(6).normalize().to_string()),
+                ai_models: if req.ai_exposure == "detailed" { work.models.into_iter().collect() } else { vec![] },
                 blockers: w.blockers,
                 next_action: w.next_action,
                 artifact_ref: w.artifact_ref,
@@ -440,32 +608,13 @@ impl Store {
             totals.waived_amount = Some(waived_amt.to_string());
             totals.final_amount = Some((amount_before - waived_amt).to_string());
         }
-        // AI totals for the project(s): human hours and AI time are separate lines; AI cost is internal
-        let mut cum: Option<i64> = None;
-        let mut wall: Option<i64> = None;
-        let mut usd: Option<Decimal> = None;
-        let mut ils: Option<Decimal> = None;
-        for p in &pids {
-            let sr = self.daily_series(&SeriesFilter { from: req.period_start.clone(), to: req.period_end.clone(), project_id: Some(*p), ..Default::default() })?;
-            if let Some(v) = sr.totals.ai_cumulative_secs {
-                cum = Some(cum.unwrap_or(0) + v);
-            }
-            if let Some(v) = sr.totals.ai_wall_secs {
-                wall = Some(wall.unwrap_or(0) + v);
-            }
-            if let Some(v) = sr.totals.cost_usd.as_deref().and_then(|v| Decimal::from_str_exact(v).ok()) {
-                usd = Some(usd.unwrap_or_default() + v);
-            }
-            if let Some(v) = sr.totals.cost_ils.as_deref().and_then(|v| Decimal::from_str_exact(v).ok()) {
-                ils = Some(ils.unwrap_or_default() + v);
-            }
-        }
-        if req.ai_exposure != "none" {
-            totals.ai_cumulative_secs = cum;
-            totals.ai_wall_secs = wall;
+        // human hours and AI time are separate lines; AI cost is internal
+        if let Some(a) = ai.as_ref().filter(|_| req.ai_exposure != "none") {
+            totals.ai_cumulative_secs = a.cumulative_secs;
+            totals.ai_wall_secs = a.wall_secs;
             if req.show_internal_cost {
-                totals.ai_cost_usd = usd.map(|d| crate::fx::round_money(d).to_string());
-                totals.ai_cost_ils = ils.map(|d| crate::fx::round_money(d).to_string());
+                totals.ai_cost_usd = a.usd.map(|d| crate::fx::round_money(d).to_string());
+                totals.ai_cost_ils = a.ils.map(|d| crate::fx::round_money(d).to_string());
             }
         }
         let mut banks = vec![];
@@ -485,26 +634,32 @@ impl Store {
             });
         }
         let fx_rate = self.rate_for(&req.period_end)?;
-        let blockers = items.iter().filter(|i| i.status == "blocked").map(|i| format!("{} — {}", i.code, i.blockers.clone().unwrap_or_default())).collect();
-        let next_steps = items.iter().filter_map(|i| i.next_action.as_ref().map(|n| format!("{} — {n}", i.code))).collect();
+        let blockers = items.iter().filter(|i| i.status == "blocked").map(|i| format!("{}: {}", i.code, i.blockers.clone().unwrap_or_default())).collect();
+        let next_steps = items.iter().filter_map(|i| i.next_action.as_ref().map(|n| format!("{}: {n}", i.code))).collect();
         let progress = match req.project_id {
             Some(p) => Some(self.project_progress(p)?),
             None => None,
         };
-        let logo = match self.brand_logo()? {
-            Some(l) => l,
-            None => format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(DEFAULT_LOGO)),
+        let logos = self.report_logos(req.client_id)?;
+        let own = req.logos.unwrap_or_default();
+        let ready = |info: Option<LogoInfo>, own: Option<LogoPlacement>, cut: &Option<String>| -> Result<Option<(String, LogoPlacement)>> {
+            let Some(i) = info.filter(|_| parts.logos) else { return Ok(None) };
+            let img = (i.width, i.height);
+            own.map_or(i.placement, |p| p.fit(img)).for_report(&i.data_url, img, cut.as_deref()).map(Some)
         };
+        let (logo_data_url, business) = ready(logos.business, own.business, &req.logo_cuts.business)?.unzip();
+        let (client_logo, client_place) = ready(logos.client.filter(|_| req.include_client_logo), own.client, &req.logo_cuts.client)?.unzip();
         Ok(Snapshot {
+            format: FORMAT,
             number: String::new(),
             version: 0,
             generated_at: now(),
             request: req.clone(),
             branding: self.branding()?,
-            logo_data_url: logo,
+            logo_data_url: logo_data_url.unwrap_or_default(),
             client_name: client.name,
             client_contact: client.contact,
-            client_logo: if req.include_client_logo { self.client_logo(req.client_id)? } else { None },
+            client_logo,
             project_names: projects.into_iter().map(|p| p.name).collect(),
             progress,
             items,
@@ -517,6 +672,9 @@ impl Store {
             next_steps,
             tz: tz.name().into(),
             entry_ids: Some(entry_ids),
+            ai: ai.map(|a| a.costs),
+            logo_places: LogoPair { business, client: client_place },
+            logos_plain: parts.logos,
         })
     }
 
@@ -553,13 +711,23 @@ impl Store {
 
     /// Issue a report: snapshot + both renderings stored. `correct_number` issues a new version.
     pub fn issue_report(&self, req: &ReportRequest, actor: &str, correct_number: Option<&str>) -> Result<(String, i64)> {
+        self.issue_with_logos(req, actor, correct_number, None)
+    }
+
+    /// `logos`: a report whose pictures and places are used again as they are.
+    pub(crate) fn issue_with_logos(&self, req: &ReportRequest, actor: &str, correct_number: Option<&str>, logos: Option<Snapshot>) -> Result<(String, i64)> {
         if !self.actor_has_role(actor, crate::biz::ROLE_REPORT)? {
             return Err(StoreError::Invalid(format!("'{actor}' is not allowed to issue reports")));
         }
-        let mut snap = self.build_snapshot(req)?;
+        let mut snap = self.snapshot_parts(req, Parts { ai: true, logos: logos.is_none() })?;
+        if let Some(old) = logos {
+            (snap.logo_data_url, snap.client_logo, snap.logo_places, snap.logos_plain) = (old.logo_data_url, old.client_logo, old.logo_places, true);
+        }
+        // the number is taken and used in one step, also when another window issues a report at this moment
+        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
         let (number, version) = match correct_number {
             Some(n) => {
-                let v: Option<i64> = self.conn.query_row("SELECT MAX(version) FROM reports WHERE number=?1", [n], |r| r.get(0))?;
+                let v: Option<i64> = tx.query_row("SELECT MAX(version) FROM reports WHERE number=?1", [n], |r| r.get(0))?;
                 let v = v.ok_or_else(|| StoreError::Invalid("no such report".into()))?;
                 (n.to_string(), v + 1)
             }
@@ -567,12 +735,12 @@ impl Store {
         };
         snap.number = number.clone();
         snap.version = version;
-        let json = serde_json::to_string(&snap)?;
-        let tx = rusqlite::Transaction::new_unchecked(&self.conn, rusqlite::TransactionBehavior::Immediate)?;
-        for kind in ["summary", "full"] {
+        let full = serde_json::to_string(&snap)?;
+        let customer = serde_json::to_string(&snap.for_customer())?;
+        for (kind, json, note) in [("summary", &customer, None), ("full", &full, req.note.as_ref())] {
             tx.execute(
                 "INSERT INTO reports(number,version,kind,client_id,project_id,period_start,period_end,created_at,created_by,snapshot,html,note) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
-                params![number, version, kind, req.client_id, req.project_id, req.period_start, req.period_end, snap.generated_at, actor, json, render_html(&snap, kind), req.note],
+                params![number, version, kind, req.client_id, req.project_id, req.period_start, req.period_end, snap.generated_at, actor, json, render_html(&snap, kind), note],
             )?;
         }
         tx.commit()?;
@@ -581,30 +749,31 @@ impl Store {
     }
 
     pub fn list_reports(&self, client_id: Option<i64>) -> Result<Vec<ReportRow>> {
-        let mut st = self.conn.prepare(
-            "SELECT id,number,version,kind,client_id,project_id,period_start,period_end,created_at,created_by,pdf_path,note FROM reports WHERE (?1 IS NULL OR client_id=?1) ORDER BY id DESC",
-        )?;
-        let rows = st.query_map([client_id], |r| {
-            Ok(ReportRow {
-                id: r.get(0)?,
-                number: r.get(1)?,
-                version: r.get(2)?,
-                kind: r.get(3)?,
-                client_id: r.get(4)?,
-                project_id: r.get(5)?,
-                period_start: r.get(6)?,
-                period_end: r.get(7)?,
-                created_at: r.get(8)?,
-                created_by: r.get(9)?,
-                pdf_path: r.get(10)?,
-                note: r.get(11)?,
-            })
-        })?;
+        let mut st = self.conn.prepare(&format!("SELECT {ROW} FROM reports WHERE (?1 IS NULL OR client_id=?1) ORDER BY id DESC"))?;
+        let rows = st.query_map([client_id], report_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    pub fn get_report(&self, id: i64) -> Result<ReportRow> {
+        self.conn
+            .query_row(&format!("SELECT {ROW} FROM reports WHERE id=?1"), [id], report_row)
+            .optional()?
+            .ok_or_else(|| StoreError::Invalid("הדוח לא נמצא".into()))
+    }
+
+    /// The stored html, ready to show or print.
     pub fn report_html(&self, id: i64) -> Result<(String, String, i64, String)> {
-        Ok(self.conn.query_row("SELECT html, number, version, kind FROM reports WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?)
+        let (html, number, version, kind): (String, String, i64, String) =
+            self.conn.query_row("SELECT html, number, version, kind FROM reports WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        Ok((with_fonts(&html), number, version, kind))
+    }
+
+    pub fn customer_options(&self) -> Result<CustomerOptions> {
+        Ok(self.get_setting(OPTIONS_KEY)?.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+    }
+
+    pub fn set_customer_options(&self, o: &CustomerOptions) -> Result<()> {
+        self.set_setting(OPTIONS_KEY, &serde_json::to_string(o)?)
     }
 
     pub fn report_snapshot(&self, id: i64) -> Result<Snapshot> {
@@ -616,378 +785,6 @@ impl Store {
         self.conn.execute("UPDATE reports SET pdf_path=?2 WHERE id=?1", params![id, path])?;
         self.audit("user", "report_pdf", &id.to_string(), "ok", None)
     }
-}
-
-// ---------------------------------------------------------------- rendering
-
-pub fn esc(s: &str) -> String {
-    let mut o = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => o.push_str("&amp;"),
-            '<' => o.push_str("&lt;"),
-            '>' => o.push_str("&gt;"),
-            '"' => o.push_str("&quot;"),
-            '\'' => o.push_str("&#39;"),
-            c if c.is_control() && c != '\n' => {}
-            c => o.push(c),
-        }
-    }
-    o
-}
-
-fn hours(m: i64) -> String {
-    let sign = if m < 0 { "-" } else { "" };
-    let m = m.abs();
-    format!("{sign}{}:{:02}", m / 60, m % 60)
-}
-
-fn day(s: Option<&str>, tz: chrono_tz::Tz) -> String {
-    match s {
-        None => "—".into(),
-        Some(d) if d.len() == 10 => d.to_string(),
-        Some(d) => local_date(d, tz).map(|d| d.format("%d/%m/%Y").to_string()).unwrap_or_else(|| "—".into()),
-    }
-}
-
-fn status_he(s: &str) -> &'static str {
-    match s {
-        "new" => "חדש",
-        "planning" => "בתכנון",
-        "ready" => "מוכן לעבודה",
-        "in_progress" => "בביצוע",
-        "in_review" => "בבדיקה",
-        "blocked" => "חסום",
-        "waiting_client" => "ממתין ללקוח",
-        "waiting_owner" => "ממתין לאישור בעל העסק",
-        "done" => "בוצע",
-        "delivered" => "נמסר ללקוח",
-        "client_approved" => "אושר על ידי הלקוח",
-        "paused" => "מושהה",
-        "cancelled" => "בוטל",
-        "reopened" => "נפתח מחדש",
-        "closed" => "נסגר",
-        _ => "לא ידוע",
-    }
-}
-
-fn kind_he(s: &str) -> &'static str {
-    match s {
-        "development" => "פיתוח",
-        "change" => "שינוי",
-        "addon" => "תוסף",
-        "fix" => "תיקון",
-        "maintenance" => "תחזוקה",
-        _ => "אחר",
-    }
-}
-
-fn decision_he(s: Option<&str>) -> &'static str {
-    match s {
-        Some("in_bank") => "כלול בבנק",
-        Some("overage_billed") => "חריגה לחיוב",
-        Some("overage_waived") => "חריגה ללא חיוב",
-        Some("partial") => "חיוב חלקי",
-        Some("not_billable") => "לא לחיוב",
-        Some("pending") | None => "ממתין להחלטה",
-        _ => "—",
-    }
-}
-
-fn money(v: Option<&str>, cur: Option<&str>) -> String {
-    match v {
-        Some(v) => format!("<span dir=\"ltr\">{} {}</span>", esc(v), esc(cur.unwrap_or(""))),
-        None => "—".into(),
-    }
-}
-
-fn line_title(i: &ItemLine) -> String {
-    match &i.project {
-        Some(p) => format!("{} · {}", esc(&i.title), esc(p)),
-        None => esc(&i.title),
-    }
-}
-
-fn hours_cell(i: &ItemLine) -> String {
-    let row = |k: &str, m: i64| format!("<div>{k}: <span class=\"ltr\">{}</span></div>", hours(m));
-    let mut c = row("בוצעו", i.worked_minutes) + &row("מהבנק", i.deducted_minutes) + &row("חריגה", i.overage_minutes) + &row("חריגה ללא חיוב", i.waived_minutes);
-    if i.non_billable_minutes > 0 {
-        c += &row("עבודה בלי חיוב", i.non_billable_minutes);
-    }
-    if i.uncovered_minutes > 0 {
-        c += &row("לא מכוסות בבנק", i.uncovered_minutes);
-    }
-    if i.pending_minutes > 0 {
-        c += &format!("<div class=\"muted\">טרם אושרו: <span class=\"ltr\">{}</span></div>", hours(i.pending_minutes));
-    }
-    c
-}
-
-fn billing_cell(i: &ItemLine, cur: Option<&str>) -> String {
-    if i.overage_minutes == 0 {
-        // only what is true for all of the line's hours
-        return match i.worked_minutes {
-            w if w > 0 && w == i.non_billable_minutes => "<div>עבודה בלי חיוב</div>",
-            w if w > 0 && w == i.uncovered_minutes => "<div>לא מכוסה בבנק שעות</div>",
-            _ => "<div>במסגרת הבנק / ללא חריגה</div>",
-        }
-        .to_string();
-    }
-    let cur = i.currency.as_deref().or(cur);
-    let mut c = format!("<div>{}</div><div>סכום: {}</div>", decision_he(i.decision.as_deref()), money(i.amount.as_deref(), cur));
-    if let Some(w) = i.waived_amount.as_deref().filter(|w| *w != "0") {
-        c += &format!("<div>נמחל: {}</div>", money(Some(w), cur));
-    }
-    if i.undecided_minutes > 0 {
-        c += &format!("<div>ממתין להחלטה: <span class=\"ltr\">{}</span></div>", hours(i.undecided_minutes));
-    }
-    if let Some(r) = &i.decision_reason {
-        c += &format!("<div class=\"muted\">סיבה: {} ({})</div>", esc(r), esc(i.decision_by.as_deref().unwrap_or("")));
-    }
-    c
-}
-
-/// Self-contained HTML (inline CSS, logo as data URL), printed to PDF by the desktop host.
-pub fn render_html(s: &Snapshot, kind: &str) -> String {
-    let tz: chrono_tz::Tz = s.tz.parse().unwrap_or(chrono_tz::Asia::Jerusalem);
-    let b = &s.branding;
-    let color = if crate::brand::valid_color(&b.color) { b.color.as_str() } else { "#7c4dff" };
-    let title = if kind == "full" { "פירוט עבודה וחיוב — דוח מלא" } else { "דוח עבודה וניצול שעות — דוח מסכם" };
-    let t = &s.totals;
-    let cur = t.currency.as_deref();
-    let mut h = String::new();
-    h.push_str(&format!(
-        r#"<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><title>{num} {title}</title><style>
-@page {{ size: {page}; margin: 18mm 14mm 20mm 14mm;
-  @bottom-center {{ content: "עמוד " counter(page) " מתוך " counter(pages); font: 9pt 'Segoe UI', Arial, 'DejaVu Sans', sans-serif; color: #666; }}
-  @bottom-left {{ content: "{num_css} · גרסה {ver}"; font: 9pt 'Segoe UI', Arial, 'DejaVu Sans', sans-serif; color: #666; }} }}
-* {{ box-sizing: border-box; }}
-body {{ font-family: 'Segoe UI', Arial, 'Noto Sans Hebrew', 'DejaVu Sans', sans-serif; font-size: 10pt; color: #1d1d29; margin: 0; }}
-header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid {color}; padding-bottom: 8px; margin-bottom: 10px; }}
-header img.logo {{ max-height: 48px; max-width: 220px; }}
-header img.client {{ max-height: 40px; max-width: 160px; }}
-h1 {{ font-size: 16pt; margin: 0 0 4px; color: {color}; }}
-h2 {{ font-size: 12pt; margin: 14px 0 6px; color: {color}; break-after: avoid; }}
-.meta {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 16px; margin: 8px 0; }}
-.meta div span {{ color: #666; }}
-table {{ width: 100%; border-collapse: collapse; margin: 4px 0 8px; }}
-thead {{ display: table-header-group; }}
-tr {{ break-inside: avoid; }}
-th, td {{ border: 1px solid #d9d6ea; padding: 3px 5px; text-align: right; vertical-align: top; }}
-th {{ background: #f1eefc; font-weight: 600; }}
-td.n, th.n {{ text-align: left; direction: ltr; unicode-bidi: embed; white-space: nowrap; }}
-.ltr {{ direction: ltr; unicode-bidi: isolate; }}
-.note {{ background: #fff8e6; border: 1px solid #f0d58a; padding: 6px 8px; margin: 6px 0; }}
-.muted {{ color: #666; font-size: 9pt; }}
-.disclaimer {{ margin-top: 14px; font-size: 8.5pt; color: #555; border-top: 1px solid #ddd; padding-top: 6px; }}
-.small td, .small th {{ font-size: 8.5pt; }}
-</style></head><body>"#,
-        num = esc(&s.number),
-        num_css = s.number.replace(['"', '\\'], ""),
-        ver = s.version,
-        title = title,
-        page = if kind == "full" { "A4 landscape" } else { "A4" },
-        color = color,
-    ));
-    h.push_str("<header><div>");
-    h.push_str(&format!("<h1>{}</h1><div>{}</div>", title, esc(&b.business_name)));
-    for line in [&b.contact, &b.address, &b.business_id, &b.header].into_iter().flatten() {
-        h.push_str(&format!("<div class=\"muted\">{}</div>", esc(line)));
-    }
-    h.push_str("</div><div style=\"text-align:left\">");
-    if s.logo_data_url.starts_with("data:image/png;base64,") || s.logo_data_url.starts_with("data:image/jpeg;base64,") {
-        h.push_str(&format!("<img class=\"logo\" alt=\"{}\" src=\"{}\">", esc(&b.business_name), esc(&s.logo_data_url)));
-    }
-    if let Some(cl) = s.client_logo.as_deref().filter(|l| l.starts_with("data:image/png;base64,") || l.starts_with("data:image/jpeg;base64,")) {
-        h.push_str(&format!("<div class=\"muted\">לוגו הלקוח</div><img class=\"client\" alt=\"{}\" src=\"{}\">", esc(&s.client_name), esc(cl)));
-    }
-    h.push_str("</div></header>");
-    h.push_str("<div class=\"meta\">");
-    for (k, v) in [
-        ("מספר דוח", format!("<span class=\"ltr\">{}</span> (גרסה {})", esc(&s.number), s.version)),
-        ("תאריך הפקה", day(Some(&s.generated_at), tz)),
-        ("תקופה", format!("<span class=\"ltr\">{} – {}</span>", esc(&s.request.period_start), esc(&s.request.period_end))),
-        ("לקוח", esc(&s.client_name)),
-        ("פרויקט", esc(&s.project_names.join(", "))),
-        ("אזור זמן", format!("<span class=\"ltr\">{}</span>", esc(&s.tz))),
-    ] {
-        h.push_str(&format!("<div><span>{k}:</span> {v}</div>"));
-    }
-    h.push_str("</div>");
-    if let Some(p) = &s.progress {
-        let pct = p["percent"].as_str().map(|v| format!("{v}%")).unwrap_or_else(|| "לא ניתן לחשב".into());
-        h.push_str(&format!(
-            "<h2>מצב הפרויקט</h2><div>{} משימות · {} הושלמו · {} נמסרו · {} אושרו ע\"י הלקוח · {} חסומות · התקדמות: {} <span class=\"muted\">(שיטה: חלק משוקלל של משימות שהושלמו)</span></div>",
-            p["items"], p["completed"], p["delivered"], p["client_approved"], p["blocked"], esc(&pct)
-        ));
-    }
-    // hours
-    h.push_str("<h2>סיכום שעות</h2><table><thead><tr><th>סעיף</th><th class=\"n\">שעות</th></tr></thead><tbody>");
-    for (k, v) in [
-        ("שעות עבודה שאושרו בתקופה", t.worked_minutes),
-        ("מתוכן נוכו מבנק השעות", t.deducted_minutes),
-        ("מתוכן מעבר לבנק (חריגה)", t.overage_minutes),
-        ("חריגה שאושרה לחיוב", t.overage_billed_minutes),
-        ("חריגה ללא חיוב (ויתור)", t.overage_waived_minutes),
-        ("חריגה שממתינה להחלטה", t.overage_undecided_minutes),
-        ("מתוכן עבודה בלי חיוב", t.non_billable_minutes),
-        ("מתוכן לא מכוסות בבנק שעות", t.uncovered_minutes),
-        ("שעות שטרם אושרו", t.pending_minutes),
-    ] {
-        h.push_str(&format!("<tr><td>{k}</td><td class=\"n\">{}</td></tr>", hours(v)));
-    }
-    h.push_str("</tbody></table>");
-    if t.overage_waived_minutes > 0 {
-        h.push_str(&format!(
-            "<div class=\"note\">בוצעו {} שעות מעבר לבנק; בעל העסק אישר שלא לחייב בגין {} מהן.</div>",
-            hours(t.overage_minutes),
-            hours(t.overage_waived_minutes)
-        ));
-    }
-    // reports stored before `banks` existed hold only `bank`
-    let banks: Vec<&BankSummary> = if s.banks.is_empty() { s.bank.iter().collect() } else { s.banks.iter().collect() };
-    for bk in &banks {
-        h.push_str(&format!("<h2>בנק שעות — {}</h2><table><thead><tr><th>יתרת פתיחה</th><th>תוספות</th><th>ניצול</th><th>התאמות</th><th>יתרת סגירה</th></tr></thead><tbody><tr>", esc(&bk.name)));
-        for v in [bk.opening_minutes, bk.added_minutes, bk.used_minutes, bk.adjusted_minutes, bk.closing_minutes] {
-            h.push_str(&format!("<td class=\"n\">{}</td>", hours(v)));
-        }
-        h.push_str("</tr></tbody></table>");
-        if bk.closing_minutes < 0 {
-            h.push_str("<div class=\"muted\">יתרה שלילית: בתקופה נוצלו יותר שעות ממה שנרשם בבנק עד סופה.</div>");
-        }
-    }
-    if banks.is_empty() {
-        h.push_str("<div class=\"muted\">לא הוגדר בנק שעות ללקוח/לפרויקט בתקופה זו.</div>");
-    }
-    // money only when a rate exists
-    h.push_str("<h2>חיוב</h2>");
-    if t.final_amount.is_some() {
-        h.push_str(&format!(
-            "<table><thead><tr><th>סכום לפני ויתור</th><th>סכום שנמחל</th><th>סכום סופי</th></tr></thead><tbody><tr><td class=\"n\">{}</td><td class=\"n\">{}</td><td class=\"n\">{}</td></tr></tbody></table>",
-            money(t.amount_before_waiver.as_deref(), cur),
-            money(t.waived_amount.as_deref(), cur),
-            money(t.final_amount.as_deref(), cur)
-        ));
-        if t.unpriced_minutes > 0 {
-            h.push_str(&format!("<div class=\"muted\">לא כולל {} שעות חריגה שלבנק שלהן לא הוגדר תעריף.</div>", hours(t.unpriced_minutes)));
-        }
-    } else if t.mixed_currency {
-        h.push_str("<div class=\"muted\">התעריפים במטבעות שונים, ולכן אין סכום כולל. הסכומים מופיעים ליד כל משימה בדוח המלא.</div>");
-    } else {
-        h.push_str("<div class=\"muted\">לא הוגדר תעריף — לא חושבו סכומים. השעות מתועדות במלואן.</div>");
-    }
-    if s.request.ai_exposure != "none" {
-        h.push_str("<h2>זמן AI</h2><table><thead><tr><th>זמן AI מצטבר</th><th>זמן קיר (ללא חפיפות)</th>");
-        if s.request.show_internal_cost {
-            h.push_str("<th>עלות AI (USD)</th><th>עלות AI (₪)</th>");
-        }
-        h.push_str("</tr></thead><tbody><tr>");
-        let sec = |v: Option<i64>| v.map(|v| hours(v / 60)).unwrap_or_else(|| "לא ידוע".into());
-        h.push_str(&format!("<td class=\"n\">{}</td><td class=\"n\">{}</td>", sec(t.ai_cumulative_secs), sec(t.ai_wall_secs)));
-        if s.request.show_internal_cost {
-            h.push_str(&format!("<td class=\"n\">{}</td><td class=\"n\">{}</td>", money(t.ai_cost_usd.as_deref(), Some("USD")), money(t.ai_cost_ils.as_deref(), Some("ILS"))));
-        }
-        h.push_str("</tr></tbody></table><div class=\"muted\">זמן AI אינו שעות עבודה לחיוב ואינו מנוכה מבנק השעות.</div>");
-        if s.request.show_internal_cost {
-            match &s.fx_rate {
-                Some(r) => h.push_str(&format!(
-                    "<div class=\"muted\">שער: דולר אחד = <span class=\"ltr\">{}</span> ₪ · מקור: {} · תאריך שער: <span class=\"ltr\">{}</span>. {}</div>",
-                    esc(&r.rate),
-                    if r.source == "boi" { "בנק ישראל (שער יציג)" } else { "שער ידני" },
-                    esc(&r.rate_date),
-                    "כל יום הומר לפי השער של אותו יום (או האחרון שפורסם לפניו)."
-                )),
-                None => h.push_str("<div class=\"muted\">אין שער חליפין שמור — ההמרה לשקלים אינה זמינה.</div>"),
-            }
-        }
-    }
-    // work items
-    if kind == "full" {
-        h.push_str("<h2>פירוט דרישות ומשימות</h2><table class=\"small\"><thead><tr><th style=\"width:7%\">מזהה</th><th style=\"width:27%\">מה הלקוח ביקש · מה בוצע בפועל</th><th style=\"width:9%\">סוג · סטטוס</th><th style=\"width:17%\">תאריכים</th><th style=\"width:7%\">אחראי</th><th style=\"width:12%\">שעות</th><th style=\"width:12%\">חיוב</th><th>הערה</th></tr></thead><tbody>");
-        for i in &s.items {
-            if i.no_task {
-                h.push_str(&format!(
-                    "<tr><td class=\"n\">—</td><td colspan=\"4\"><b>{}</b><div class=\"muted\">שעות שנרשמו בפרויקט בלי לשייך אותן למשימה.</div></td><td>{}</td><td>{}</td><td>—</td></tr>",
-                    line_title(i),
-                    hours_cell(i),
-                    billing_cell(i, cur),
-                ));
-                continue;
-            }
-            let req_text = i.request.clone().unwrap_or_else(|| i.title.clone());
-            let note = [i.blockers.as_deref().map(|b| format!("חסם: {b}")), i.next_action.as_deref().map(|n| format!("הבא: {n}")), i.artifact_ref.as_deref().map(|a| format!("תוצר: {a}"))]
-                .into_iter()
-                .flatten()
-                .map(|x| esc(&x))
-                .collect::<Vec<_>>()
-                .join("<br>");
-            let mut extra = String::new();
-            if !i.ai_models.is_empty() {
-                extra = format!("<div class=\"muted\">מודלים: <span class=\"ltr\">{}</span></div>", esc(&i.ai_models.join(", ")));
-            }
-            if let Some(c) = &i.ai_cost_usd {
-                extra.push_str(&format!("<div class=\"muted\">עלות AI פנימית: {}</div>", money(Some(c), Some("USD"))));
-            }
-            let dates = [
-                ("בקשה", i.received_at.as_deref()),
-                ("התחלה", i.actual_start.as_deref()),
-                ("השלמה", i.completed_at.as_deref()),
-                ("מסירה", i.delivered_at.as_deref()),
-                ("אישור לקוח", i.client_approved_at.as_deref()),
-            ]
-            .iter()
-            .map(|(k, v)| format!("<div>{k}: <span class=\"ltr\">{}</span></div>", day(*v, tz)))
-            .collect::<String>();
-            h.push_str(&format!(
-                "<tr><td class=\"n\">{}</td><td><b>{}</b><div>{}</div><div class=\"muted\">בוצע: {}</div>{}</td><td>{}<br><b>{}</b></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                esc(&i.code),
-                esc(&i.title),
-                esc(&req_text),
-                esc(i.outcome.as_deref().unwrap_or("—")),
-                extra,
-                kind_he(&i.kind),
-                status_he(&i.status),
-                dates,
-                esc(i.owner.as_deref().unwrap_or("—")),
-                hours_cell(i),
-                billing_cell(i, cur),
-                if note.is_empty() { "—".to_string() } else { note },
-            ));
-        }
-        if s.items.is_empty() {
-            h.push_str("<tr><td colspan=\"8\">אין דרישות או משימות בתקופה.</td></tr>");
-        }
-        h.push_str("</tbody></table>");
-    } else {
-        h.push_str("<h2>עיקרי העבודה</h2><table><thead><tr><th>מזהה</th><th>משימה</th><th>סטטוס</th><th class=\"n\">שעות</th></tr></thead><tbody>");
-        for i in &s.items {
-            let (code, status) = if i.no_task { ("—", "—") } else { (i.code.as_str(), status_he(&i.status)) };
-            h.push_str(&format!("<tr><td class=\"n\">{}</td><td>{}</td><td>{}</td><td class=\"n\">{}</td></tr>", esc(code), line_title(i), status, hours(i.worked_minutes)));
-        }
-        if s.items.is_empty() {
-            h.push_str("<tr><td colspan=\"4\">אין דרישות או משימות בתקופה.</td></tr>");
-        }
-        h.push_str("</tbody></table>");
-    }
-    if !s.blockers.is_empty() || !s.next_steps.is_empty() {
-        h.push_str("<h2>חסמים והשלב הבא</h2><ul>");
-        for x in s.blockers.iter().chain(s.next_steps.iter()) {
-            h.push_str(&format!("<li>{}</li>", esc(x)));
-        }
-        h.push_str("</ul>");
-    }
-    if let Some(n) = &s.request.note {
-        h.push_str(&format!("<div class=\"note\">{}</div>", esc(n)));
-    }
-    if let Some(terms) = &b.terms {
-        h.push_str(&format!("<h2>הערות ותנאים</h2><div>{}</div>", esc(terms).replace('\n', "<br>")));
-    }
-    h.push_str(&format!(
-        "<div class=\"disclaimer\">מסמך זה אינו חשבונית מס ואינו קבלה. הוא מפרט עבודה, שעות וניצול בנק שעות לפי הנתונים שתועדו. {}</div>",
-        b.footer.as_deref().map(esc).unwrap_or_default()
-    ));
-    h.push_str("</body></html>");
-    h
 }
 
 #[cfg(test)]

@@ -7,8 +7,8 @@
 .biz-dialog textarea { width: 100%; min-height: 200px; box-sizing: border-box; resize: vertical; line-height: 1.5; background: var(--card); border-color: var(--muted); }
 .biz-figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
 .biz-figures > div { border: 1px solid var(--card-border); border-radius: 12px; padding: 8px 12px; }
-.biz-figures dt { color: var(--muted); font-size: 13px; }
-.biz-figures dd { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.biz-figures dt { color: var(--muted); font-size: var(--t-small); }
+.biz-figures dd { margin: 0; font-size: var(--t-title); font-weight: 700; font-variant-numeric: tabular-nums; }
 .biz-entries { max-height: 200px; overflow: auto; }
 .biz-entries table, .biz-backups table { font-variant-numeric: tabular-nums; }
 .hours-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
@@ -16,3 +16,53 @@
 .bank-notice { display: inline-flex; align-items: center; gap: 6px; }
 .bank-notice .btn { padding: 2px 10px; }
 .biz-backups { margin-top: 12px; }
+/* Reports: logo editor, approval and sharing, what the customer sees. */
+.logo-fields label, .share-form label, .total-by-hand label { display: grid; gap: 4px; align-content: start; }
+.logo-dialog { width: min(920px, 96vw); }
+.head-stage { padding: 12px; background: var(--soft); border: 1px solid var(--line2); border-radius: var(--r-control); }
+.head-strip { position: relative; width: 100%; background: var(--logo-plate); color: var(--plate-ink); container-type: inline-size; touch-action: none; user-select: none; outline: 1px dashed var(--field); }
+/* 12pt on a strip of 178 mm */
+.head-name { position: absolute; inset-block: 0; left: 50%; transform: translateX(-50%); display: grid; place-items: center; text-align: center; font-weight: 700; font-size: 2.38cqw; line-height: 1.25; overflow: hidden; }
+.head-logo { position: absolute; cursor: move; }
+.head-logo:hover, .head-logo.on, .crop-box { outline: 2px solid var(--focus); outline-offset: 0; }
+.head-logo:focus-visible, .crop-box:focus-visible { outline: 4px solid var(--focus); }
+.head-clip { position: absolute; inset: 0; overflow: hidden; }
+.head-clip img { position: absolute; max-width: none; pointer-events: none; }
+.handle { position: absolute; width: 14px; height: 14px; border: 2px solid var(--logo-plate); background: var(--plate-ink); border-radius: 3px; touch-action: none; }
+.handle::after { content: ""; position: absolute; inset: -8px; }
+.handle.nw { left: -7px; top: -7px; cursor: nwse-resize; } .handle.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.handle.ne { right: -7px; top: -7px; cursor: nesw-resize; } .handle.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
+.crop-stage { display: grid; place-items: center; padding: 12px; background: var(--soft); border: 1px solid var(--line2); border-radius: var(--r-control); }
+.crop-picture { position: relative; max-width: 100%; background: var(--logo-plate); touch-action: none; user-select: none; }
+.crop-picture img { display: block; max-width: 100%; max-height: 14rem; pointer-events: none; }
+.crop-box { position: absolute; cursor: move; }
+.logo-hits, .customer-note, .share-warn { white-space: normal; justify-self: start; align-self: start; }
+.logo-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: 8px 12px; align-items: end; }
+.logo-dialog > .row > .btn { padding-inline: 10px; }
+.logo-turn { grid-column: span 2; }
+.logo-scope { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 8px 12px; border: 1px solid var(--line2); border-radius: var(--r-control); }
+.logo-scope label { display: inline-flex; gap: 6px; align-items: center; min-height: var(--h-control); }
+label.btn { position: relative; }
+.file-in-label { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+label.btn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.report-file { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.report-file .badge { white-space: normal; }
+.share-form { display: grid; gap: 10px; }
+.biz-dialog .share-form textarea { min-height: 6rem; }
+/* a line that is only an English name stays on the side where the message starts */
+[dir="rtl"] .share-form textarea { text-align: right; }
+.share-done { border: 1px solid var(--line2); border-radius: var(--r-control); padding: 8px 12px; display: grid; gap: 8px; justify-items: start; }
+.total-by-hand { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.total-by-hand .hint { grid-column: 1 / -1; }
+.reports-table .c-kind { width: 5rem; } .reports-table .c-made { width: 7rem; } .reports-table .c-do { width: 15.5rem; }
+@container (max-width: 44rem) { .reports-table .c-made, .reports-table td:nth-child(4), .reports-table .share-word { display: none; } .reports-table .c-do { width: 13rem; } }
+/* the buttons are what the row is for: in a narrow window the period gives way to them */
+@container (max-width: 30rem) { .w-phone .fit-card:not(.activity) .fit .reports-table { min-width: 0; } .reports-table th:nth-child(3), .reports-table td:nth-child(3) { display: none; } .reports-table .c-kind { width: 3.25rem; } .reports-table .c-do { width: 9.5rem; } .fit-card .fit .reports-table :is(td, th) { padding-inline: 4px; } }
+.reports-table .row-actions { display: flex; align-items: center; gap: 6px; }
+/* a document that is looked at gets the whole window: a page can't be judged through a slot */
+.biz-dialog.report-view { width: min(70rem, 96vw); height: 94vh; max-height: 94vh; }
+.report-view > * { flex: none; }
+.report-view > .preview-frame { flex: 1 1 0; min-height: 16rem; height: auto; border-radius: 0; }
+.report-view > .hint { margin: 0; }
+.report-view-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.report-view-bar .end { margin-inline-start: auto; }

@@ -128,6 +128,7 @@ button.card { text-align: start; }
 .btn.danger { background: none; border-color: var(--red); color: var(--red); }
 .btn.danger:hover:not(:disabled) { background: var(--red-soft); }
 .btn.danger.solid { background: var(--red); color: var(--on-red); }
+.btn.danger.solid:hover:not(:disabled) { background: var(--red); filter: brightness(1.08); }
 .btn.outline { border-color: var(--field); }
 .btn.ghost-muted { background: none; border-color: transparent; color: var(--muted); opacity: 1; }
 .btn[aria-pressed="true"]:not(.power) { background: var(--selected); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -320,6 +321,10 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .activity .conv > div, .conv-cell > span { flex: 1; min-width: 0; }
 .activity .conv-name, .activity .conv .hint { overflow: hidden; text-overflow: ellipsis; }
 .activity .conv-name { font-weight: 600; }
+/* a name is cut at its own end: the piece that is cut stands in its own direction */
+.activity .conv-name, .activity .conv > div > .hint { display: flex; white-space: pre; }
+.activity .conv-name > *, .activity .conv > div > .hint > * { flex: none; }
+.activity .conv-name > bdi, .activity .conv > div > .hint > bdi:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .activity .conv .hint, .conv-cell .hint { font-size: var(--t-small); margin: 0; }
 .activity .conv .chev { flex: none; color: var(--link); }
 .activity .conv .count { margin-inline-end: 6px; }
@@ -329,8 +334,21 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .activity tr.sub-row td { background: var(--soft); }
 .activity .conv.sub { padding-inline-start: 26px; }
 [dir="rtl"] .activity .conv-name, [dir="rtl"] .conv-cell strong, [dir="rtl"] .plan-head > strong, [dir="rtl"] .activity td.ltr, [dir="rtl"] .activity .conv .hint, [dir="rtl"] .activity td.c-model { text-align: right; }
+html[dir="ltr"] .conv-cell strong { text-align: left; }
 .conv-table { table-layout: fixed; }
 .conv-table td, .conv-table th { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cv-name { width: 36%; }
+.cv-req { width: 5rem; }
+.cv-tok { width: 5.75rem; }
+.cv-upd { width: 7.5rem; }
+.cv-under { display: none; }
+/* an address that is too long is cut at its end and not at its beginning */
+.conv-table .cv-acc > bdi { display: block; overflow: hidden; text-overflow: ellipsis; }
+[dir="rtl"] .conv-table .cv-acc > bdi { text-align: right; }
+/* a narrow list gives up whole columns, never the readable part of one; the account moves under the name */
+@container (max-width: 64rem) { .cv-req { display: none; } .cv-upd { width: 5.75rem; } }
+@container (max-width: 46rem) { .cv-acc { display: none; } .cv-name { width: 48%; } .cv-under { display: inline; } }
+@container (max-width: 30rem) { .cv-proj, .cv-tok, .cv-under { display: none; } .cv-name { width: auto; } .w-phone .fit-card:not(.activity) .fit .conv-table { min-width: 0; } }
 .fit-card .fit .conv-table tbody td { height: 2.875rem; }
 .conv-cell strong, .conv-cell .hint { display: block; overflow: hidden; text-overflow: ellipsis; }
 .c-time { width: 6.25rem; } .c-tok { width: 5.25rem; } .c-model { width: 8.25rem; } .c-proj { width: 17%; } .c-state { width: 6.25rem; } .c-act { width: 6.25rem; }
@@ -634,3 +652,27 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .w-phone .home > .home-main { min-height: auto; flex: none; height: auto; }
 .w-phone .split > .split-pane { min-height: 22rem; height: auto; }
 .w-phone .split > .split-pane > * { height: 24rem; }
+
+/* a narrow subscription card: two accounts side by side also in a small window */
+.plans.narrow .plan-conv { display: none; }
+.plans.compact.narrow .plan-line { grid-template-columns: 5.4rem minmax(16px, 1fr) 2.4rem 5.7rem; gap: 5px; }
+.plans.narrow .plan-reset { font-size: var(--t-small); }
+.plans.narrow .plan-foot { gap: 6px; }
+.plans.narrow .plan-foot .plan-live, .plans.narrow .plan-foot .plan-stale { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.plans.narrow .plan-foot .plan-month { flex: 0 0 auto; max-width: 7.5rem; }
+.plans.compact.slim .plan-line { grid-template-columns: minmax(0, 1fr) auto; }
+.plans.slim .plan-line .progress, .plans.slim .plan-reset, .plans.slim .plan-name, .plans.slim .plan-foot > :not(.plan-live, .plan-stale) { display: none; }
+.plans.slim .plan-status .badge { flex: 0 1 auto; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; }
+.plans:not(.narrow) .tight-words, .plans.narrow .roomy-words { display: none; }
+
+/* accounts: the notice of a disconnected one, and the list of Claude accounts */
+.lost-popup .lost-row { display: flex; flex-direction: column; gap: 10px; }
+.lost-popup .lost-row + .lost-row { border-top: 1px solid var(--line2); padding-top: 14px; }
+.lost-popup .lost-row > p { margin: 0; }
+.lost-popup .offer-title { font-size: var(--t-read); overflow-wrap: anywhere; }
+.lost-msg { font-weight: 600; }
+.claude-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.claude-accounts .claude-account { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); }
+.claude-accounts .who { flex: 1 1 11rem; min-width: 0; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.claude-accounts .who strong { flex: 1 1 100%; }
+.claude-remove { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

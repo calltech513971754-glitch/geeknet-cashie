@@ -1,5 +1,6 @@
 // Thin typed bridge to the Rust host. Outside the desktop app (plain browser preview used for
 // screenshots and UI tests) a clearly-labelled demo backend answers instead.
+import type { ClaudeAccount } from "./accounts";
 import type { Account, AlertRow, AppInfo, AuditRow, BudgetStatus, Budget, CheckResult, EnvComponent, Filter, ManagedRun, RequestRow, Summary, BillingRow, PlanAccountUsage, PlanExtra } from "./types";
 import { previewInvoke } from "./preview";
 import type { LoopHit } from "./components/LoopGuard";
@@ -68,7 +69,7 @@ export type AgLocal = { state: "never" | "off" | "ok" | "no_quota" | "not_runnin
 export type ToolStatus = { tool: "grok_build" | "claude_code" | "codex" | "gemini_cli" | "antigravity_cli" | "gemini_app" | "gateway" | "browser"; state: "counted" | "waiting" | "not_connected" | "unsupported"; observations: number; last_at: string | null };
 
 /** Result of the Claude Code `/usage` check that brings the weekly percent per model. */
-export type ClaudeUsageState = { state: "never" | "busy" | "ok" | "login_needed" | "not_found" | "no_report" | "charged" | "error"; at?: string; detail?: string; auto?: boolean; windows?: number };
+export type ClaudeUsageState = { state: "never" | "busy" | "ok" | "login_needed" | "not_found" | "no_report" | "charged" | "error"; at?: string; detail?: string; auto?: boolean; windows?: number; accounts?: ClaudeAccount[] };
 
 export const api = {
   appInfo: () => call<AppInfo>("app_info"),

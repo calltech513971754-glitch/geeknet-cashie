@@ -88,7 +88,9 @@ Other:
 | USD→ILS Bank of Israel | fixture-tested, **live unverified** | sandbox could not reach edge.boi.org.il |
 | Daily charts (tokens, USD, ILS, human hours, AI time) | fixture-tested | Asia/Jerusalem days, missing ≠ 0 |
 | Client report totals: time without a task, one decision over all months, bank by work date, rate per bank | fixture-tested (2026-12-25), **PC unverified** | `crates/core/tests/client_reports.rs`. "שייך למשימה" uses a new host command, `set_time_entry_item`, that was not compiled on Linux |
-| Client reports summary/full, PDF | tested on Linux Chromium; Windows Edge unverified | sample PDFs in `docs/samples` |
+| Client reports: internal and customer's version, PDF | html tested; the new pages were **not seen printed yet** | `report.rs`, `reporthtml.rs`, `crates/core/tests/report_versions.rs`. The Windows CI prints both with Edge and keeps them as the artifact `sample-reports`. `docs/samples` shows the older layout |
+| Logos of a report: place, size, crop, turn, zoom | unit + UI tested; not seen in a real window | `logoplace.rs`, `LogoEditor.tsx`, one list of cases for both. A report holds only the part that is seen (`logoCut.ts`); the cutting itself is tested with a stand-in canvas |
+| Approve a printed file and share it (WhatsApp by clipboard, mail draft) | rules and draft tested; clipboard, WhatsApp and mail programs on Windows **unverified** | `reportshare.rs`, `report_cmds.rs`, `ReportShare.tsx`. The app itself sends nothing. Whether the new Outlook opens the draft for editing is not known. What is opened and handed over is a private copy of the checked bytes, removed after a day |
 | Loop guard 60 s in the background | fixture-tested | atomic race test |
 | Appearance (font, size, density, themes) | tested in browser preview | screenshots |
 | Connection check per provider | tested in browser preview | real checks run in the app |
@@ -97,9 +99,13 @@ Other:
 | Fault report to the private inbox (text, picture with covered parts, number) | unit + UI tested, inbox tested; screenshot capture unverified on Windows | `bug_report.rs`, `BugReport.tsx`, `cloud/reports/` |
 | Account, quotas, month and saved resets from Codex itself | tested against a stand-in and a signed-out Codex; signed-in account unverified | `codex_account.rs` |
 | Use of a saved Codex reset | tested against a stand-in; a real reset unverified | `codex_account.rs`, `ResetDialog.tsx` |
+| Several Claude Code accounts at once, adding one, signing out of an added one | tested in the real app on Linux with a stand-in for Claude Code (three accounts, 2026-12-29); real sign-in and the Windows console **unverified** | `accounts.rs`, `claude_dirs.rs`, `claude_usage.rs`, `ClaudeAccounts.tsx` |
+| Notice of a disconnected account with "connect again" | Claude Code: tested as above. Codex: unit-tested. Antigravity: only when another account takes the place (it never says "signed out"). Grok: unsupported, it gives no sign | `accountwatch.rs`, `LostAccounts.tsx` |
 | Reset of Claude quotas from the app | unsupported by Anthropic for other programs: the button opens their page | `AccountLine.tsx` |
 | Reset of Google / Grok quotas from the app | unsupported by the makers | `AccountLine.tsx` |
 | Sum of several chats | tested | `convsum.rs`, `ConvSum.tsx` |
+| Project summary from every account and tool, with changes by hand, copy and CSV | unit + UI tested; not seen in a real window, CSV file unverified on Windows | `projectsum.rs`, `ProjectSummary.tsx` |
+| Filter of chats by projects, tools, accounts and days; project filter of the live activity | unit + UI tested; not seen in a real window | `subs.rs::list_conversations`, `ConvFilter.tsx`, `ProjectFilterButton.tsx` |
 | Hours of a client report against approved hours | tested | `hourscheck.rs`, `ReportHours.tsx` |
 | Alert at 20% of an hours bank | tested; Windows notification unverified | `bankalert.rs`, `BankNotice.tsx` |
 | Restore a backup from the app | tested on Linux with real files; unverified on Windows | `restore.rs`, `BackupRestore.tsx` |

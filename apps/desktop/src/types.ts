@@ -221,6 +221,8 @@ export interface Filter {
   offset?: number;
   /** newest N requests of each conversation only */
   per_session?: number;
+  /** only requests of these projects, by the conversation's project or its folder */
+  project_ids?: number[];
 }
 
 export interface EnvComponent {

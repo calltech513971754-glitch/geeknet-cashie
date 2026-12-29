@@ -3,6 +3,7 @@ import { api, inTauri, type ClaudeUsageState } from "../api";
 import { useEffect, useState } from "react";
 import { cleanName, tokens } from "../format";
 import type { PlanAccountUsage, PlanExtra, PlanWindow } from "../types";
+import { ClaudeAccountsButton } from "./ClaudeAccounts";
 import { AccountLine, MonthMore } from "./AccountLine";
 import { resetsApi } from "../resets";
 import { Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "./common";
@@ -217,7 +218,7 @@ const USAGE_TEXT: Record<ClaudeUsageState["state"], string> = {
   never: "עוד לא נבדק. הבדיקה הראשונה רצה כחצי דקה אחרי הפעלת האפליקציה.",
   busy: "בודק עכשיו…",
   ok: "מעודכן",
-  login_needed: "צריך להתחבר ל־Claude Code במחשב הזה: פתח טרמינל, הרץ claude auth login והתחבר עם חשבון המנוי.",
+  login_needed: "Claude Code במחשב הזה לא מחובר לחשבון. אפשר להתחבר מהכפתור \"הוספת חשבון Claude\".",
   not_found: "Claude Code לא נמצא במחשב הזה, ולכן אין אחוז לפי מודל.",
   no_report: "גרסת Claude Code או סוג המנוי לא מדווחים אחוז לפי מודל.",
   charged: "הבדיקה נעצרה: הפקודה הגיעה למודל וצרכה מהמכסה. היא לא תרוץ שוב לבד.",
@@ -286,6 +287,9 @@ function CodexAuto() {
   );
 }
 
+/** The words that a narrow card leaves out (the icon and the title say them there), so that the number stays whole. */
+const roomyWords = (text: string, words: string) => { const at = text.indexOf(words); return at < 0 ? text : <>{text.slice(0, at)}<span className="roomy-words">{words}</span>{text.slice(at + words.length)}</>; };
+
 /** Read time + live state, and this month's count / money. */
 function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSaved: () => void }) {
   const r = readText(a, now);
@@ -296,8 +300,8 @@ function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSav
   const month = seen != null || cost ? `החודש: ${seen != null ? tokens(seen) : "לא ידוע"}${cost ? ` · ${cost}` : ""}` : "החודש: לא ידוע";
   return (
     <div className="hint plan-foot" data-testid="plan-foot">
-      {r && <span className={r.live ? "plan-live" : "plan-stale"} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{r.text}</span>}
-      <MonthMore a={a} label={month} />
+      {r && <span className={r.live ? "plan-live" : "plan-stale"} title={r.text} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{roomyWords(r.text, r.live ? "נקרא בשעה " : "נקרא לאחרונה ")}</span>}
+      <MonthMore a={a} label={<><span className="roomy-words">{month}</span><span className="tight-words" aria-hidden>{seen != null || !cost ? month.replace("החודש: ", "").split(" · ")[0] : cost}</span></>} />
       {inTauri ? <PlanMoney a={a} onSaved={onSaved} /> : (() => { const c = monthCost(a.extra, new Date(now)); return c ? <span>{money(c.total, c.cur)} החודש</span> : null; })()}
     </div>
   );
@@ -307,6 +311,9 @@ function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSav
 const ACCOUNT_H = { roomy: 96, compact: 82 };
 const WINDOW_H = { roomy: 42, compact: 24 };
 const GAP = 8;
+const COL_W = 380;
+const COL_NARROW = 272;
+const COL_SLIM = 196;
 const MISSING_H = { roomy: 106, compact: 84 };
 const WEEK_H = 20; // the "7 days" line; in a compact card it moves into the foot
 const accountHeight = (a: PlanAccountUsage, compact: boolean) => a.source === MISSING ? MISSING_H[compact ? "compact" : "roomy"]
@@ -315,8 +322,9 @@ const accountHeight = (a: PlanAccountUsage, compact: boolean) => a.source === MI
 /** Split accounts into pages that fit a box, filling `cols` columns row by row. */
 export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: number } | null): { pages: PlanAccountUsage[][]; compact: boolean; cols: number } {
   if (!box) return { pages: [list], compact: false, cols: 1 };
-  const cols = Math.max(1, Math.min(list.length, Math.floor((box.w + GAP) / 380)));
-  const split = (compact: boolean) => {
+  const fit = (min: number) => Math.max(1, Math.min(list.length, Math.floor((box.w + GAP) / min)));
+  const cols = fit(COL_W);
+  const split = (compact: boolean, cols: number) => {
     const pages: PlanAccountUsage[][] = [];
     let cur: PlanAccountUsage[] = [];
     let used = 0;
@@ -330,9 +338,17 @@ export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: numbe
     if (cur.length) pages.push(cur);
     return pages;
   };
-  const roomy = split(false);
+  const roomy = split(false, cols);
   const fits = box.w / cols >= 430 && roomy.length <= 1 && roomy.flat().every((a) => accountHeight(a, false) <= box.h);
-  return fits ? { pages: roomy, compact: false, cols } : { pages: split(true), compact: true, cols };
+  if (fits) return { pages: roomy, compact: false, cols };
+  const pages = split(true, cols);
+  // two accounts on two pages look like one that was forgotten: narrower columns first, pages only when that isn't enough
+  // (the slim card, name and percentages alone, is for a window where not even two narrow ones stand side by side)
+  for (const more of [fit(COL_NARROW), ...(fit(COL_NARROW) === 1 ? [fit(COL_SLIM)] : [])]) {
+    const narrow = pages.length > 1 && more > cols ? split(true, more) : pages;
+    if (narrow.length < pages.length) return { pages: narrow, compact: true, cols: more };
+  }
+  return { pages, compact: true, cols };
 }
 
 export function PlanUsage({ plans, provider, loading = false, onChanged }: { plans: PlanAccountUsage[]; provider: string | null; loading?: boolean; onChanged?: () => void }) {
@@ -352,12 +368,14 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
     .map((p) => ({ provider: p, account_id: null, account_label: PROVIDER_NAME[p], organization_id: null, sessions: 0, last_session_name: null, windows: [], source: MISSING }));
   const list = [...real, ...missing];
   const { pages, compact, cols } = fitAccounts(list, size);
+  const narrow = compact && size != null && (size.w + GAP) / cols < COL_W;
   const at = Math.min(page, Math.max(0, pages.length - 1));
   return (
     <Card className="fit-card plan-card" title={<><Gauge size={18} /> מנויים ומכסות {real.length > 1 && <small className="not-tiny">({real.length} מנויים)</small>}</>}
       extra={<div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
         {away > 0 && <button className="btn" aria-pressed={others} onClick={() => setOthers(!others)} aria-label={others ? "רק המחוברים" : `חשבונות אחרים (${away})`} title={others ? "הצגת החשבונות שמחוברים במחשב הזה בלבד" : "חשבונות שלא מחוברים עכשיו במחשב הזה"}><Users size={14} aria-hidden /><span className="wide-only">{others ? "רק המחוברים" : "חשבונות אחרים"}</span>{others ? null : ` (${away})`}</button>}
         {inTauri && (!provider || provider === "anthropic") && <ModelUsageLine hasData={list.some((a) => a.provider === "anthropic" && a.windows.length > 0)} />}
+        {inTauri && (!provider || provider === "anthropic") && <ClaudeAccountsButton />}
         {inTauri && <button className="btn" onClick={() => api.openMiniWindow().catch(() => {})} title="חלון קטן שנשאר מעל כל החלונות" aria-label="חלון קטן"><PictureInPicture2 size={14} /><span className="wide-only">חלון קטן</span></button>}
         <More iconOnly title="מנויים ומכסות">
           <p>האחוזים ומועדי האיפוס מגיעים מ־Claude Code ומ־Codex עצמם. הספקים לא מפרסמים את גודל המכסה בטוקנים, ולכן "נספרו כאן" הוא מה שהאפליקציה ראתה בחלון, לא המכסה עצמה.</p>
@@ -376,16 +394,16 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
               : "עדיין לא התקבל נתון מכסה. ב־Claude הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code, וב־Codex אחרי הבקשה הראשונה."}
           </Empty>
         ) : (
-          <div className={`plans ${compact ? "compact" : ""}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          <div className={`plans ${compact ? "compact" : ""} ${narrow ? "narrow" : ""} ${narrow && (size.w + GAP) / cols < COL_NARROW ? "slim" : ""}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {(pages[at] ?? []).map((a) => (
-              <div key={`${a.provider}:${a.account_id ?? "?"}:${a.source}`} className={`plan-account ${a.source === MISSING ? "missing" : ""}`} data-testid={a.source === MISSING ? "plan-missing" : "plan-account"}>
+              <div key={`${a.provider}:${a.account_id ?? a.account_label ?? "?"}:${a.source}`} className={`plan-account ${a.source === MISSING ? "missing" : ""}`} data-testid={a.source === MISSING ? "plan-missing" : "plan-account"}>
                 <div className="plan-head" title={`הערכים נמסרו על ידי ${TOOL[a.provider] ?? a.provider} מתוך המנוי שלך; אינם הערכה של האפליקציה`}>
                   <ProviderGlyph p={a.provider} size={17} /> <strong dir="auto" title={ownerHint(a) ?? accountTitle(a)}>{accountTitle(a)}</strong>
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
                   {a.source !== MISSING && (a.sessions > 0 || cleanName(a.last_session_name)) && <span className="hint plan-conv" title={cleanName(a.last_session_name) ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{cleanName(a.last_session_name) ? <> · אחרונה: <strong>{cleanName(a.last_session_name)}</strong></> : null}</span>}
                 </div>
                 {a.source !== MISSING && <AccountLine a={a} onChanged={() => onChanged?.()} />}
-                {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-noquota" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA_SHORT[a.provider] ?? NO_QUOTA[a.provider]}</div> : <div className="plan-window hint" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: לא ידוע לחשבון הזה (Claude Code שמחובר אליו עוד לא דיווח)</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
+                {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-noquota" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA_SHORT[a.provider] ?? NO_QUOTA[a.provider]}</div> : <div className="plan-window hint plan-noquota" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: עוד לא התקבל לחשבון הזה</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
                 {a.source !== MISSING && <PlanFoot a={a} now={now} onSaved={() => onChanged?.()} />}
                 {!compact && a.requests_7d ? <div className="hint plan-week" data-testid="plan-week" title="נספר באפליקציה הזאת, לא נמסר מהספק">7 ימים אחרונים: {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d.toLocaleString("en-US")} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
               </div>

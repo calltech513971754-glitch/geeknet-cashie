@@ -23,7 +23,7 @@ describe("hours check before a report goes out", () => {
     render(<Clients />);
     await screen.findAllByText("לקוח הדגמה בע״מ");
     fireEvent.change(screen.getByLabelText("לקוח"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("tab", { name: "דוחות ללקוח" }));
+    fireEvent.click(screen.getByRole("tab", { name: "דוחות" }));
     await screen.findByText(/GN-2026-0001/);
   };
 
@@ -68,7 +68,7 @@ describe("hours check before a report goes out", () => {
     fireEvent.click(screen.getByRole("button", { name: /PDF/ }));
     fireEvent.click(await screen.findByText("הפקת גרסה מתוקנת"));
     expect(await screen.findByText(/הופקה גרסה 2 של דוח GN-2026-0001/)).toBeTruthy();
-    expect(again).toHaveBeenCalledWith(1);
+    expect(again).toHaveBeenCalledWith(1, null);
     expect(pdf).not.toHaveBeenCalled();
   });
 
@@ -97,11 +97,13 @@ describe("hours check before a report goes out", () => {
     const wait: ((c: HoursCheck) => void)[] = [];
     vi.spyOn(biz, "checkReportHours").mockImplementation(() => new Promise((r) => { wait.push(r); }));
     const issue = vi.spyOn(biz, "issueReport").mockResolvedValue({ number: "GN-2026-0002", version: 1 });
+    const preview = vi.spyOn(biz, "previewReport"); // its own hours check comes with the document
     await open();
     fireEvent.click(screen.getByText("הפקת דוח"));
     fireEvent.click(screen.getByText("הפקת דוח"));
     fireEvent.click(screen.getByText("תצוגה מקדימה"));
-    await waitFor(() => expect(wait.length).toBe(3));
+    await screen.findByTitle("תצוגת דוח");
+    expect([wait.length, preview.mock.calls.length]).toEqual([2, 1]);
     wait.forEach((r) => r(check()));
     await waitFor(() => expect(issue).toHaveBeenCalledTimes(1));
     await screen.findByText(/הופק דוח GN-2026-0002/);

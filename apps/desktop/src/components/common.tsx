@@ -1,5 +1,5 @@
 import { Aperture, Asterisk, Info, Sparkle, X as XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { uiScale } from "../appearance";
 import { useT, type Key } from "../i18n";
@@ -121,20 +121,20 @@ export function useDialog(onClose: (() => void) | null): RefObject<HTMLDivElemen
   return ref;
 }
 
-/** Long explanations open in a dialog, so the screen itself stays short. A portal: nothing around the button can cut the dialog. */
-export function More({ title, children, iconOnly = false, label, className = "" }: { title: string; children: ReactNode; iconOnly?: boolean; label?: ReactNode; className?: string }) {
+/** Long explanations open in a dialog, so the screen itself stays short. `work`: the window has a main button of its own, so closing is not it. A portal: nothing around the button can cut the dialog. */
+export function More({ title, children, iconOnly = false, label, className = "", work = false }: { title: string; children: ReactNode; iconOnly?: boolean; label?: ReactNode; className?: string; work?: boolean }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const box = useDialog(() => setOpen(false));
   return (
     <>
-      <button className={`btn ${iconOnly ? "icon-only" : ""} ${className}`} aria-haspopup="dialog" onClick={() => setOpen(true)} aria-label={label ? undefined : `${t("more_info")}: ${title}`} title={t("more_info")}>{label ?? <><Info size={16} aria-hidden />{iconOnly ? null : ` ${t("more_info")}`}</>}</button>
+      <button className={`btn ${iconOnly ? "icon-only" : ""} ${className}`} aria-haspopup="dialog" onClick={() => setOpen(true)} aria-label={label ? undefined : `${t("more_info")}: ${title}`} title={label ? title : t("more_info")}>{label ?? <><Info size={16} aria-hidden />{iconOnly ? null : ` ${t("more_info")}`}</>}</button>
       {open && createPortal(
         <div className="drawer-bg" onClick={() => setOpen(false)}>
           <div ref={box} className="card drawer more-dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
             <h3>{title}</h3>
             {children}
-            <button className="btn primary" onClick={() => setOpen(false)}>{t("got_it")}</button>
+            <button className={`btn ${work ? "" : "primary"}`} onClick={() => setOpen(false)}>{t(work ? "close" : "got_it")}</button>
           </div>
         </div>,
         document.body,
@@ -196,6 +196,11 @@ export function SubTabs<K extends string>({ tabs, value, onChange, label }: { ta
       ))}
     </div>
   );
+}
+
+/** "client · project": each name in its own direction, and the first one always first in the reading direction of the screen. */
+export function Parts({ text }: { text: string }) {
+  return <>{text.split(" · ").map((x, i) => <Fragment key={i}>{i > 0 && " · "}<bdi>{x}</bdi></Fragment>)}</>;
 }
 
 /** Text that may be English inside Hebrew (emails, paths, ids, numbers): isolated so it reads correctly. */

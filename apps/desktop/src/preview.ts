@@ -1,5 +1,5 @@
 // Browser-preview backend. Everything here is DEMO data and the UI labels it as such.
-import { previewBiz } from "./previewBiz";
+import { demoFolders, previewBiz } from "./previewBiz";
 import { previewOffers } from "./previewOffers";
 import type { Account, AppInfo, BudgetStatus, ManagedRun, PlanAccountUsage, RequestRow, Summary } from "./types";
 
@@ -95,7 +95,14 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "set_codex_account_auto": return null;
       case "codex_use_reset": return "reset";
       case "claude_usage_state":
-      case "claude_usage_refresh": return { state: "never", auto: true };
+      case "claude_usage_refresh": return { state: "never", auto: true, accounts: [
+        { place: "claude", folder: null, usual: true, added: false, email: "demo-a@example.com", state: "ok" },
+        { place: "claude:2", folder: "C:\\Users\\USER\\claude-accounts\\account-2", usual: false, added: true, email: "demo-b@example.com", state: "login_needed" },
+      ] };
+      case "lost_accounts": return [];
+      case "lost_account_seen":
+      case "remove_added_account": return null;
+      case "connect_account": return { state: "ok", email: args.email ?? "demo-b@example.com" };
       case "set_claude_usage_auto": return null;
       case "set_plan_extra": return null;
       case "antigravity_local_state": return { state: "never", on: false };
@@ -122,8 +129,9 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "get_session_names_enabled": return sessionNames;
       case "set_session_names_enabled": sessionNames = Boolean(args.on); return null;
       case "list_requests": {
-        const f = (args.filter ?? {}) as { provider?: string };
-        return requests.filter((r) => !f.provider || r.provider === f.provider)
+        const f = (args.filter ?? {}) as { provider?: string; project_ids?: number[] };
+        const folders = f.project_ids?.length ? demoFolders(f.project_ids) : null;
+        return requests.filter((r) => (!f.provider || r.provider === f.provider) && (!folders || folders.includes(r.project ?? "")))
           .map((r) => { const k = r.session_id ?? `req:${r.id}`; return { ...r, session_name: sessionTitles[k] ?? r.session_name, project_label: (r.project && projectAliases[r.project]) ?? null, group_key: links[k] ?? k }; });
       }
       case "link_conversation": {

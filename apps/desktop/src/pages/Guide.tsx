@@ -1,5 +1,5 @@
 // In-app how-to guide, in Hebrew and English (switchable here, independent of the UI language).
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Card } from "../components/common";
 import { LangCtx } from "../i18n";
 
@@ -73,7 +73,9 @@ const he: Section[] = [
     "\"חזרה לברירת המחדל\" מחזירה רק את החלק שפתוח עכשיו.",
   ] },
   { title: "12. דוחות, בנק שעות וגיבויים", steps: [
-    "דוח ללקוח: לקוחות ופרויקטים ← \"דוחות ללקוח\". לפני שהדוח מופק או נשמר כ־PDF, השעות בו נבדקות מול השעות שאושרו. אם הן שונות, מוצגים שני המספרים והרשומות, ובוחרים אם לתקן או להמשיך.",
+    "דוח ללקוח: לקוחות ופרויקטים ← \"דוחות\". לפני שהדוח מופק או נשמר כ־PDF, השעות בו נבדקות מול השעות שאושרו. אם הן שונות, מוצגים שני המספרים והרשומות, ובוחרים אם לתקן או להמשיך.",
+    "כל הפקה שומרת שני מסמכים: דוח פנימי, עם הכול וגם עבודת ה־AI לפי כלי, וגרסת לקוח נקייה בלי כלי AI ובלי עלויות. ב\"מה הלקוח רואה\" בוחרים מה יופיע בגרסת הלקוח, וב\"עריכת הלוגואים\" קובעים את המקום, הגודל, החיתוך והזווית של כל לוגו.",
+    "שיתוף דוח: לוחצים PDF, פותחים את הקובץ, לוחצים \"אישור הקובץ\" ואז \"שיתוף\". ב־WhatsApp מדביקים את הקובץ עם Ctrl+V, ובמייל הוא כבר מצורף לטיוטה. את השליחה עושים שם, האפליקציה לא שולחת כלום.",
     "דוח ישן שהשעות בו השתנו: לוחצים \"הצגה\" ליד הדוח, \"הצגת ההבדלים\" ואז \"הפקת גרסה מתוקנת\". נוצרת גרסה חדשה עם אותו מספר דוח.",
     "כשנשארו 20% או פחות מבנק שעות, וכשהוא נגמר, מופיעה התראה אחת. בלקוחות ופרויקטים ← \"שעות ובנק שעות\" יש גם \"טיוטת הודעה ללקוח\", לעריכה ולהעתקה. האפליקציה לא שולחת אותה.",
     "שחזור גיבוי: הגדרות ← \"נתונים וגיבוי\" ← \"שחזור…\" ליד הגיבוי. הקובץ נבדק, ומוצג מה יש בו לעומת הנתונים הנוכחיים. אחרי \"שחזור והפעלה מחדש\" הנתונים הנוכחיים נשמרים בגיבוי נוסף, והאפליקציה נפתחת מחדש.",
@@ -84,6 +86,22 @@ const he: Section[] = [
     "ב־Claude האיפוס נעשה רק בדף של Anthropic, ו\"פתיחת דף השימוש של Claude\" פותח אותו בדפדפן. Google ו־Grok לא מאפשרות איפוס מתוך אפליקציה אחרת.",
     "סכום של כמה שיחות: במסך \"שיחות\" מסמנים שיחות ולוחצים \"חישוב הסכום\". העלות האמיתית ב־API והאומדן לשימוש במנוי מוצגים בנפרד. אפשר לתת לחישוב שם ולשמור אותו.",
     "תקלה: \"תמיכה\" ← \"דיווח על תקלה\". כותבים מה קרה, מצרפים צילום, מסתירים בו פרטים אם צריך ולוחצים \"שליחת הדיווח\". הדיווח מקבל מספר.",
+  ] },
+  { title: "14. סינון לפי פרויקט וסיכום פרויקט", steps: [
+    "במסך \"שיחות\" לוחצים \"סינון\" ומסמנים פרויקטים, כלים, חשבונות או תאריכים, גם כמה יחד. כל בחירה מופיעה מעל הרשימה, ולחיצה עליה מסירה אותה. הכפתור ליד שם הפרויקט בשורה משאיר רק את הפרויקט הזה.",
+    "במסך הראשי, הכפתור הקטן בראש טבלת הפעילות מציג רק את הפרויקטים שבוחרים. הוא נשאר פעיל עד שמבטלים אותו או סוגרים את האפליקציה.",
+    "שיוך של כמה שיחות יחד: מסמנים אותן ברשימה ולוחצים \"שיוך לפרויקט\".",
+    "סיכום פרויקט: הכפתור \"סיכום פרויקט\" במסך \"שיחות\", או כפתור המחשבון ליד הפרויקט במסך \"לקוחות ופרויקטים\". הסיכום מחבר את כל החשבונות והכלים של הפרויקט, וגם כמה פרויקטים יחד.",
+    "השיחות נבחרות לבד: לפי הפרויקט של השיחה, ואם אין לה פרויקט, לפי התיקייה שלה. ב\"תיקיות\" משייכים תיקייה לפרויקט. תיקייה לא משויכת לבד אף פעם.",
+    "שינוי ביד: מסירים או מחזירים את הסימון ליד שיחה, או לוחצים \"הוספת שיחה אחרת\". \"חזרה לבחירה האוטומטית\" מבטלת את השינויים.",
+    "ב\"מה מציגים\" בוחרים פירוטים, עמודות וסדר, והבחירה נשמרת. אפשר להעתיק את הסיכום כטקסט או לשמור אותו כקובץ CSV בתיקיית ההורדות.",
+  ] },
+  { title: "15. כמה חשבונות, וחשבון שהתנתק", steps: [
+    "כל חשבונות Claude Code שנמצאו במחשב נבדקים יחד כל 10 דקות, וכל אחד מקבל כרטיס במסך הראשי.",
+    "חשבון נוסף: לוחצים על כפתור הפלוס בכרטיס \"מנויים ומכסות\" ואז \"הוספת חשבון Claude\". נפתח חלון של Claude Code, ומתחברים בו או בדפדפן. אם הדפדפן מחובר לחשבון אחר, עוברים קודם לחשבון הרצוי.",
+    "לכל חשבון שנוסף יש תיקייה נפרדת, ולכן האחרים נשארים מחוברים. כדי לעבוד איתו, מעתיקים את הפקודה שליד החשבון ומדביקים ב־PowerShell.",
+    "חשבון שהתנתק מקפיץ חלון. \"חיבור מחדש\" פותח את ההתחברות של הכלי עצמו. האפליקציה לא רואה את הסיסמה. \"לא לעקוב\" מפסיק את ההתראות על החשבון הזה.",
+    "ההתראה עובדת ב־Claude Code וב־Codex. ב־Antigravity היא מופיעה רק כשחשבון אחר תפס את המקום, ו־Grok לא מוסר מי מחובר.",
   ] },
 ];
 
@@ -157,7 +175,9 @@ const en: Section[] = [
     "\"Back to default\" resets only the part that is open now.",
   ] },
   { title: "12. Reports, hour banks and backups", steps: [
-    "Client reports: Clients and projects → \"דוחות ללקוח\" (client reports). Before a report is issued or saved as PDF, its hours are checked against the approved hours. When they differ you see both numbers and the entries, and choose whether to fix or go on.",
+    "Client reports: Clients and projects → \"דוחות\" (reports). Before a report is issued or saved as PDF, its hours are checked against the approved hours. When they differ you see both numbers and the entries, and choose whether to fix or go on.",
+    "Every report is kept as two documents: an internal one with everything, also the AI work by tool, and a clean one for the customer without AI tools or costs. \"מה הלקוח רואה\" chooses what the customer sees, and \"עריכת הלוגואים\" sets the place, size, crop and angle of each logo.",
+    "Sharing a report: press PDF, open the file, press \"אישור הקובץ\" (approve) and then \"שיתוף\" (share). In WhatsApp paste the file with Ctrl+V; in mail it is already attached to the draft. You press send there. The app sends nothing.",
     "An older report whose hours changed: press \"הצגה\" (show) beside the report, \"הצגת ההבדלים\" (show the differences) and then \"הפקת גרסה מתוקנת\" (issue a corrected version). The new version keeps the report number.",
     "One alert appears when 20% or less of an hour bank is left, and one when it is used up. Clients and projects → \"שעות ובנק שעות\" (hours and hour bank) also has \"טיוטת הודעה ללקוח\" (draft message to the client), to edit and copy. The app does not send it.",
     "Restore a backup: Settings → \"Data and backup\" → \"שחזור…\" (restore) beside the backup. The file is checked, and you see what is in it next to the current data. After \"שחזור והפעלה מחדש\" (restore and restart) the current data is saved in another backup, and the app restarts.",
@@ -169,11 +189,29 @@ const en: Section[] = [
     "The sum of several chats: tick chats on the Chats screen and press \"חישוב הסכום\" (add up). The real API cost and the estimate for subscription use are shown apart. The sum can be saved under a name.",
     "A fault: \"Support\" → \"Report a fault\". Write what happened, attach a picture, cover details in it if needed and press \"Send the report\". The report gets a number.",
   ] },
+  { title: "14. Filter by project and the project summary", steps: [
+    "On the Chats screen press \"סינון\" (filter) and tick projects, tools, accounts or dates, several together if needed. Every choice stands above the list, and a click on it removes it. The button beside the project name in a row keeps only that project.",
+    "On the main screen, the small button above the activity table shows only the projects you choose. It stays until you remove it or close the app.",
+    "Several chats to one project: tick them in the list and press \"שיוך לפרויקט\" (assign to a project).",
+    "The project summary: \"סיכום פרויקט\" (project summary) on the Chats screen, or the calculator beside a project on Clients and projects. It adds up all the accounts and tools of the project, or of several projects.",
+    "Chats are chosen automatically: by the project of the chat, and without one, by its folder. Under \"תיקיות\" (folders) you assign a folder to the project. A folder is never assigned by itself.",
+    "Changes by hand: untick or tick a chat, or press \"הוספת שיחה אחרת\" (add another chat). \"חזרה לבחירה האוטומטית\" (back to the automatic choice) undoes them.",
+    "Under \"מה מציגים\" (what to show) choose break-downs, columns and order. The choice is kept. The summary can be copied as text or saved as a CSV file in the Downloads folder.",
+  ] },
+  { title: "15. Several accounts, and a disconnected one", steps: [
+    "All Claude Code accounts found on the computer are checked together every 10 minutes, and each has a card on the main screen.",
+    "One more account: press the plus button on the subscriptions card and then \"Add a Claude account\". A Claude Code window opens; sign in there or in the browser. If the browser is signed in to another account, switch to the right one first.",
+    "Each added account has a folder of its own, so the others stay connected. To work with it, copy the command beside the account and paste it in PowerShell.",
+    "A disconnected account opens a window. \"Connect again\" opens the tool's own sign-in. The app never sees the password. \"Stop following\" ends the notices about that account.",
+    "The notice works for Claude Code and Codex. For Antigravity it comes only when another account takes the place, and Grok does not say who is signed in.",
+  ] },
 ];
 
 export function Guide() {
   const ui = useContext(LangCtx);
   const [g, setG] = useState<"he" | "en">(ui === "en" ? "en" : "he");
+  // another language of the app while the guide is open: the guide follows it
+  useEffect(() => { setG(ui === "en" ? "en" : "he"); }, [ui]);
   const sections = g === "he" ? he : en;
   const [sel, setSel] = useState(0);
   return (

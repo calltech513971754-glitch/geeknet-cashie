@@ -1,4 +1,5 @@
 //! GeekNet_Cashier core library.
+pub mod accountwatch;
 pub mod anomaly;
 pub mod bankalert;
 pub mod biz;
@@ -9,9 +10,11 @@ pub mod export;
 pub mod fx;
 pub mod guard;
 pub mod hourscheck;
+pub mod logoplace;
 pub mod model;
 pub mod offers;
 pub mod plan;
+pub mod projectsum;
 pub mod price_seed;
 pub mod pricing;
 pub mod redact;
@@ -19,6 +22,8 @@ pub mod restore;
 pub mod session_ctl;
 pub mod signin;
 pub mod report;
+pub mod reporthtml;
+pub mod reportshare;
 pub mod store;
 pub mod subs;
 pub mod timeline;

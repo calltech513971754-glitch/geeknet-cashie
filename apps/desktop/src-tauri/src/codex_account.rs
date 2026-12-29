@@ -12,6 +12,7 @@
 
 use crate::{err, AppState, CmdResult};
 use chrono::{DateTime, Datelike, Utc};
+use geeknet_core::accountwatch::Answer;
 use geeknet_core::plan::{StatusReport, WindowReport, CODEX_ACCOUNT_PREFIX};
 use geeknet_core::signin::{SavedReset, SavedResets, SignIn};
 use serde::Serialize;
@@ -232,7 +233,7 @@ fn data_dir(state: &AppState) -> CmdResult<PathBuf> {
 }
 
 /// One read. Without the Codex program, the newest Codex session file still says which account and plan were used.
-fn check(state: &AppState) -> Value {
+pub fn check(state: &AppState) -> Value {
     let _one = BUSY.lock();
     let now = Utc::now();
     let res = (|| -> Result<&'static str, String> {
@@ -242,10 +243,20 @@ fn check(state: &AppState) -> Value {
             return Ok("files_only");
         };
         let mut r = read(&mut Session::open(&exe, &data_dir(state)?)?, now)?;
+        // signed in a moment ago and suddenly not: asked once more before it is called a disconnection
+        if r.is_none() && state.live_store()?.watched_accounts().map_err(err)?.iter().any(|w| w.provider == "openai" && w.connected) {
+            std::thread::sleep(Duration::from_secs(5));
+            r = read(&mut Session::open(&exe, &data_dir(state)?)?, now)?;
+        }
         if let Some(r) = r.as_mut() {
             fill_id(&state.live_store()?, r)?;
         }
         save(state, r.as_ref())?;
+        let who = match &r {
+            Some(r) => Answer::SignedIn { account_id: r.who.account_id.clone(), email: r.who.email.clone() },
+            None => Answer::SignedOut,
+        };
+        state.live_store()?.watch_accounts("openai", &[("codex".into(), who)], true).map_err(err)?;
         Ok(if r.is_some() { "ok" } else { "login_needed" })
     })();
     let v = match res {
@@ -268,6 +279,7 @@ pub fn spawn(app: AppHandle) {
             if poll_on(&st) {
                 check(&st);
                 let _ = app.emit("data-changed", ());
+                let _ = app.emit("accounts-changed", ());
                 crate::offers_cmds::announce(&app);
             }
             std::thread::sleep(EVERY);
@@ -288,6 +300,7 @@ pub async fn codex_account_refresh(app: AppHandle) -> CmdResult<Value> {
     tauri::async_runtime::spawn_blocking(move || {
         let v = check(&app.state::<AppState>());
         let _ = app.emit("data-changed", ());
+        let _ = app.emit("accounts-changed", ());
         let _ = app.emit("offers-changed", ());
         v
     })
