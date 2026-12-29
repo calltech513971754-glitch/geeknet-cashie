@@ -62,6 +62,12 @@ const he: Section[] = [
     "הרשימה מתעדכנת לבד כל חצי שעה. בלי אינטרנט מוצגת הרשימה האחרונה.",
     "לא רוצים חלון קופץ במחשב מסוים? מבטלים את הסימון \"חלון קופץ לכל מבצע חדש במחשב הזה\" למעלה בלשונית.",
   ] },
+  { title: "11. דוחות, בנק שעות וגיבויים", steps: [
+    "לפני שדוח ללקוח מופק או נשמר כ־PDF, השעות בו נבדקות מול השעות שאושרו. אם הן שונות, מוצגים שני המספרים והרשומות, ובוחרים: לתקן או להמשיך.",
+    "דוח ישן שהשעות בו השתנו: \"הפק גרסה מתוקנת\" יוצר גרסה חדשה עם אותו מספר.",
+    "כשנשארו 20% או פחות מבנק שעות, וכשהוא נגמר, נפתחת התראה פעם אחת. במסך הלקוח יש גם \"טיוטת הודעה ללקוח\", לעריכה ולהעתקה. האפליקציה לא שולחת אותה.",
+    "שחזור גיבוי: הגדרות ← נתונים וגיבוי ← \"שחזר…\" ליד הגיבוי. הקובץ נבדק, הנתונים של היום נשמרים בגיבוי נוסף, והאפליקציה נפתחת מחדש.",
+  ] },
 ];
 
 const en: Section[] = [
@@ -120,6 +126,12 @@ const en: Section[] = [
     "\"Confirmed on the maker's page\" means it was read at the maker. \"Not confirmed\" means it comes from a news site; check before you rely on it.",
     "The list updates by itself every half hour. Offline, the last list is shown.",
     "No pop-ups on one computer? Clear \"Pop-up for every new offer on this computer\" at the top of the tab.",
+  ] },
+  { title: "11. Reports, hour banks and backups", steps: [
+    "Before a client report is issued or saved as PDF, its hours are checked against the approved hours. When they differ you see both numbers and the entries, and choose: fix or go on.",
+    "An older report whose hours changed: \"הפק גרסה מתוקנת\" makes a new version with the same number.",
+    "One alert opens when 20% or less of an hour bank is left, and one when it is used up. The client's screen also has a draft message to edit and copy. The app does not send it.",
+    "Restore a backup: Settings → data and backup → \"שחזר…\" beside the backup. The file is checked, today's data is saved in another backup, and the app restarts.",
   ] },
 ];
 
