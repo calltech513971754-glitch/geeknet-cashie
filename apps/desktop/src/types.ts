@@ -89,6 +89,16 @@ export interface PlanAccountUsage {
   requests_month?: number | null;
   /** Price and extensions the user entered for this subscription. */
   extra?: PlanExtra | null;
+  /** Signed in with this account on this computer now? null = the tool did not say. */
+  connected?: boolean | null;
+  /** Plan word as the tool reported it. */
+  plan?: string | null;
+  /** Resets saved in the account (Codex only). null = not reported. */
+  resets?: import("./resets").SavedResets | null;
+  /** Tokens of the whole account this month by the maker, all computers (Codex only). */
+  month_tokens_maker?: number | null;
+  /** This month's requests counted here: real API cost and the subscription estimate apart. */
+  month?: import("./bizApi").ConvSum | null;
 }
 
 export interface PlanExtension { at: string; amount: string; note: string | null }

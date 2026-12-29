@@ -1,6 +1,32 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-29 — the signed-in account, support, safer reports and backups, GeekNet look
+### Added
+- Main screen: each subscription says whether it is signed in on this computer, its plan, when each quota resets (with the
+  date), this month's use (counted here, and the maker's own number for Codex) and its cost, real API cost and estimate apart.
+- "איפוס" beside each subscription. A reset saved in a Codex account is used from the card or from the offer pop-up, after a
+  question, through OpenAI's documented Codex interface. Claude resets open Anthropic's own page; Google and Grok offer none.
+- Chats: tick several and see what they cost together, save the calculation under a name, open and delete it.
+- Tabs: Updates (updates only, with what is new), Support, About. A fault report goes straight to a private inbox and gets a
+  number; details in the picture can be covered first; "what is sent" shows all of it.
+- Client reports: the hours in the report are checked against the approved hours before it is issued or saved as PDF.
+- Hours bank: one alert at 20% left and one when it is used up, with a draft message to copy. Nothing is sent.
+- Restore a backup with a click: the file is checked, today's data is saved first, and the swap happens on the next start.
+- GeekNet look: four themes and an own colour, packed fonts, a bottom bar that moves, a side bar with order and hiding, seven
+  accessibility options, Hebrew, Arabic and English in the frame, F1 for the guide. Guide topics 11 to 13.
+### Changed
+- Quotas, reset alerts and offers concern only accounts signed in on this computer. "The quota was reset" is said only after a
+  new reading shows it. A reset that the maker did not confirm, or that fits another plan, does not pop up.
+- An offer in the list may name its plans (`plans`); older versions ignore the field.
+- The installer is built on one machine and signed on another; a check that installed apps will accept the update runs before publishing.
+- The window can be made as small as 360x480 and opens inside the screen.
+### Fixed
+- Every window closes with Esc (except the offer pop-up, which waits for an answer), keeps Tab inside and returns the focus.
+### Known
+- Twelve screens and most Settings tabs are still in Hebrew only; the guide has no Arabic and no pictures.
+- Look and bar choices are not in the backup, which holds the database only.
+
 ## [Unreleased] - 2026-12-25 — news and offers
 ### Added
 - "חדשות ומבצעים" tab: offers, quota resets and news of the AI makers. For each one: what it is, for whom, until when

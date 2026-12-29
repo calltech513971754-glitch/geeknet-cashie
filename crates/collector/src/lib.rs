@@ -419,6 +419,11 @@ fn conv_timer_touch(store: &Store, provider: Option<&str>, session_id: &str, too
     }
 }
 
+/// The Google account Antigravity (CLI or app) says it is signed in to.
+pub fn antigravity_sign_in(email: &str, plan: Option<String>) -> geeknet_core::signin::SignIn {
+    geeknet_core::signin::SignIn { provider: antigravity_cli::PROVIDER.into(), account_id: Some(antigravity_cli::account_id(email)), email: Some(email.into()), plan, seen_at: chrono::Utc::now(), resets: None, month_tokens: None }
+}
+
 /// Spawn the writer thread that owns the SQLite connection.
 /// Store one Antigravity status line report: account label, quota windows, and the tokens added
 /// since the last report of the same conversation (running totals kept in settings).
@@ -426,6 +431,7 @@ pub fn record_antigravity(store: &mut Store, r: &antigravity_cli::AgReport, mach
     let mut changed = false;
     if let Some(e) = &r.email {
         changed |= store.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
+        store.note_sign_in(antigravity_sign_in(e, None))?;
         store.set_session_email(&r.status.session_id, e)?;
     }
     changed |= store.record_status(&r.status, antigravity_cli::PROVIDER, antigravity_cli::SOURCE)?;
@@ -480,6 +486,14 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                         continue;
                     }
                     WriterMsg::ProviderStatus { report, provider, source } => {
+                        if source == GROK_PAGE_SOURCE {
+                            // the page names the plan, never the account
+                            let plan = report.client_version.as_deref().and_then(|v| v.strip_prefix("grok.com · ")).map(str::to_string);
+                            let who = geeknet_core::signin::SignIn { provider: provider.into(), account_id: None, email: None, plan, seen_at: chrono::Utc::now(), resets: None, month_tokens: None };
+                            if let Err(e) = store.note_sign_in(who) {
+                                tracing::warn!("sign-in note failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
                         match store.record_status(&report, provider, source) {
                             Ok(true) => {
                                 if let Some(cb) = &on_ingest {

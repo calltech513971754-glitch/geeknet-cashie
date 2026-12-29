@@ -1,3 +1,30 @@
+# Handoff — 2026-12-29 (accounts, resets, reports inbox, sums)
+
+- `crates/core/src/signin.rs`: which account each tool is signed in to here (`settings`: `sign_in:<provider>`, `sign_in_at:<provider>`;
+  an answer older than 3 days says nothing). `plan.rs::mark_signed_in` ties cards to it; `offers.rs::concerns` decides what pops up.
+  "Nobody is signed in" from Claude Code proves nothing about the Claude desktop app, so use in the last 7 days counts as "not known".
+- `apps/desktop/src-tauri/src/codex_account.rs`: talks to `codex app-server` (documented by OpenAI). Reads every 10 minutes
+  (switch in the card's info window). `codex_use_reset` runs only from the confirm button, checks the account again and repeats
+  the same key when no answer came, so one reset is never used twice. NOT tried with a signed-in Codex or a real reset.
+- `cloud/reports/`: the inbox of fault reports (Cloudflare Worker + KV). The address only takes reports. They are read inside the account.
+- `crates/core/src/convsum.rs`: sums. API = the app's own gateway or a cost the provider billed; everything else is an estimate.
+- `restore.rs` + `restore_cmds.rs`: staged copy, swap before the database opens, today's files put back on any failure. Not tried on Windows.
+- `release.yml`: job `windows` builds, job `sign` signs and publishes; `.github/scripts/check-update.mjs` does the updater's checks.
+- Open: real Windows (125%, 150%, notifications, restore), real plan words of Google and Grok, a person who reads Arabic, NVDA.
+- Next ideas: an index on `requests(account_id, first_seen_at)` (main screen query 0.5 s at 200k requests), cleanup of old backups,
+  look choices in the database, translation of the remaining screens.
+
+# Handoff — 2026-12-29 (GeekNet look, bars, accessibility, languages of the frame)
+
+`tokens.css` holds the GeekNet colours of the four themes and the two accessibility palettes; `styles.css` uses names only
+(a test fails on a colour written in a screen, on text under 12 px and on a pair under 4.5 / 3). Choices live in
+`appearance.ts` (localStorage `appearance`, v2, older choices are converted) and `bars.ts` (localStorage `bars`); neither is
+part of the database backup. Layouts follow classes on `<html>` (`w-narrow`, `w-tablet`, `w-phone`, `h-short`, `h-shorter`),
+because media queries don't know the display size; heights that JavaScript counts are in rem and `useSize` answers in
+units of 100%. Every window (dialog) uses `useDialog` from `components/common.tsx`.
+All texts of the frame are in `i18n.ts` as [Hebrew, Arabic, English]. Pages marked `hebrewOnly` in `screens.ts` are not
+translated yet. Open: a person who reads Arabic, NVDA, real Windows at 125% and 150%, screenshots in the guide.
+
 # Handoff — 2026-12-25 (news and offers)
 
 New tab "חדשות ומבצעים" and a pop-up per offer. `crates/core/src/offers.rs` holds the list format, its validation, the answers

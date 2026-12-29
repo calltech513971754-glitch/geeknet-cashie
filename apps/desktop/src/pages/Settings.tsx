@@ -1,18 +1,19 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { api, type AgLocal, type BrowserExtStatus, type ToolStatus } from "../api";
-import { Card, More } from "../components/common";
+import { Card, More, useDialog } from "../components/common";
 import { biz } from "../bizApi";
-import { AppearanceTab, BrandTab, GuardTab } from "./SettingsExtra";
+import { LangCtx, useT, type Key } from "../i18n";
+import { BrandTab, GuardTab } from "./SettingsExtra";
+import { SettingsLook, type LookPart } from "./SettingsLook";
 import type { AppInfo } from "../types";
+import { BackupRestore } from "../components/BackupRestore";
 
 type Plan = Awaited<ReturnType<typeof api.claudeTelemetryPlan>>;
 type CodexPlan = Awaited<ReturnType<typeof api.codexTelemetryPlan>>;
 
 type SettingsTab = "connect" | "alerts" | "look" | "brand" | "general" | "local" | "data";
-const tabs: [SettingsTab, string][] = [["connect", "חיבור כלים"], ["alerts", "התראת לולאה"], ["look", "מראה"], ["brand", "דוחות ושער דולר"], ["general", "כללי ועצירה"], ["local", "שרתים מקומיים"], ["data", "נתונים וגיבוי"]];
+const tabs: SettingsTab[] = ["connect", "look", "alerts", "brand", "general", "local", "data"];
 
-/** Long explanations open in a dialog, so every tab fits the minimum window (1024x680) without scrolling.
- *  Portal: .card has backdrop-filter, which would trap a fixed-position dialog inside the card. */
 /** Real state of one tool: "נספר" only when data from it is actually stored. */
 function ToolBadge({ s }: { s?: ToolStatus }) {
   if (!s) return null;
@@ -43,7 +44,9 @@ function ExtState({ ext }: { ext: BrowserExtStatus | null }) {
   );
 }
 
-export function Settings({ info, reload }: { info: AppInfo | null; reload: () => void }) {
+export function Settings({ info, reload, look = null }: { info: AppInfo | null; reload: () => void; look?: { part: LookPart } | null }) {
+  const t = useT();
+  const lang = useContext(LangCtx);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [codex, setCodex] = useState<CodexPlan | null>(null);
   const [gemini, setGemini] = useState<CodexPlan | null>(null);
@@ -57,9 +60,11 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
   const status = (tool: ToolStatus["tool"]) => tools.find((x) => x.tool === tool);
   const [planErr, setPlanErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [tab, setTab] = useState<SettingsTab>("connect");
+  const [tab, setTab] = useState<SettingsTab>(look ? "look" : "connect");
+  useEffect(() => { if (look) setTab("look"); }, [look]);
   const [days, setDays] = useState("180");
   const [confirmPurge, setConfirmPurge] = useState(false);
+  const purgeBox = useDialog(() => setConfirmPurge(false));
   const [names, setNames] = useState<boolean | null>(null);
   const [ext, setExt] = useState<BrowserExtStatus | null>(null);
   const extFolder = ext?.folder && ext.files_present ? ext.folder : null;
@@ -88,10 +93,10 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
 
   return (
     <>
-      <div className="page-head"><h2>הגדרות</h2></div>
-      <div className="card tabs settings-tabs" role="tablist" aria-label="קטגוריות הגדרות">
-        {tabs.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => { setTab(k); setMsg(null); setConfirmPurge(false); }}>{label}</button>
+      <div className="page-head"><h2>{t("nav_settings")}</h2></div>
+      <div className="card tabs settings-tabs" role="tablist" aria-label={t("set_parts")}>
+        {tabs.map((k) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={`tab ${tab === k ? "active" : ""}`} onClick={() => { setTab(k); setMsg(null); setConfirmPurge(false); }}>{t(`set_${k}` as Key)}</button>
         ))}
       </div>
       {msg && <div className="banner demo" role="status">{msg}</div>}
@@ -250,7 +255,8 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       </div>}
 
       {tab === "alerts" && <GuardTab say={setMsg} />}
-      {tab === "look" && <AppearanceTab say={setMsg} />}
+      {tab === "look" && <SettingsLook open={look} say={setMsg} />}
+      {tab !== "look" && lang !== "he" && <p className="hint">{t("he_only")}</p>}
       {tab === "brand" && <BrandTab say={setMsg} preview={!!info?.preview} />}
       {tab === "general" && <Card title="עצירה כללית">
         <div className="row">
@@ -262,19 +268,25 @@ export function Settings({ info, reload }: { info: AppInfo | null; reload: () =>
       </Card>}
       {tab === "data" && <Card title="פרטיות, שמירה וגיבוי">
         <div className="row">
-          <button className="btn" onClick={() => run(() => api.backupNow(), (p) => `גיבוי נשמר: ${p}`)} disabled={info?.preview}>גבה עכשיו</button>
-          <label className="row">מחק היסטוריה ישנה מ־<input style={{ width: 80 }} className="ltr" value={days} onChange={(e) => { setDays(e.target.value); setConfirmPurge(false); }} /> ימים</label>
-          <button className="btn danger" disabled={info?.preview || !/^\d+$/.test(days)} onClick={() => setConfirmPurge(true)}>מחק…</button>
+          <button className="btn" onClick={() => run(() => api.backupNow(), (p) => `גיבוי נשמר: ${p}`)} disabled={info?.preview}>גיבוי עכשיו</button>
+          <label className="row">מחיקת היסטוריה מלפני יותר מ־<input style={{ width: 80 }} className="ltr" value={days} onChange={(e) => { setDays(e.target.value); setConfirmPurge(false); }} /> ימים</label>
+          <button className="btn danger" disabled={info?.preview || !/^\d+$/.test(days)} onClick={() => setConfirmPurge(true)}>מחיקה…</button>
         </div>
         {confirmPurge && (
-          <div className="row" role="alertdialog" aria-label="אישור מחיקת היסטוריה" style={{ marginTop: 10 }}>
-            <strong className="err">למחוק לצמיתות את כל הרשומות שישנות מ־{days} ימים?</strong>
-            <button className="btn danger" onClick={() => { setConfirmPurge(false); void run(() => api.purge(Number(days)), (n) => `נמחקו ${n} רשומות`); }}>כן, מחק לצמיתות</button>
-            <button className="btn" autoFocus onClick={() => setConfirmPurge(false)}>ביטול</button>
+          <div className="drawer-bg" onClick={() => setConfirmPurge(false)}>
+            <div ref={purgeBox} className="card drawer small-window" role="alertdialog" aria-modal="true" aria-label="אישור מחיקת היסטוריה" onClick={(e) => e.stopPropagation()}>
+              <h3>למחוק לצמיתות את כל הרשומות מלפני יותר מ־{days} ימים?</h3>
+              <p>אי אפשר להחזיר רשומות שנמחקו. אפשר לשמור קודם גיבוי, בלחיצה על "גיבוי עכשיו".</p>
+              <div className="row">
+                <button className="btn danger solid" onClick={() => { setConfirmPurge(false); void run(() => api.purge(Number(days)), (n) => `רשומות שנמחקו: ${n}`); }}>מחיקה לצמיתות</button>
+                <button className="btn" onClick={() => setConfirmPurge(false)}>ביטול</button>
+              </div>
+            </div>
           </div>
         )}
-        <p className="hint">הנתונים נשמרים מקומית בלבד ({info?.data_dir}). גיבוי אינו כולל מפתחות — הם במאגר האישורים של מערכת ההפעלה. סגירת החלון מסתירה אותו למגש; הניטור ממשיך עד "יציאה מלאה" בתפריט המגש.</p>
+        <p className="hint">הנתונים נשמרים מקומית בלבד ({info?.data_dir}). הגיבוי לא כולל מפתחות: הם נשמרים במאגר האישורים של מערכת ההפעלה. סגירת החלון מסתירה אותו למגש; הניטור ממשיך עד "יציאה מלאה" בתפריט המגש.</p>
       </Card>}
+      {tab === "data" && <BackupRestore refresh={msg} />}
     </>
   );
 }

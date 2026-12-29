@@ -6,5 +6,5 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 5173, strictPort: true, host: "127.0.0.1", fs: { allow: [".", "../../extension"] } },
   build: { target: "es2022", sourcemap: false },
-  test: { environment: "jsdom", globals: false },
+  test: { environment: "jsdom", globals: false, css: true, setupFiles: ["./src/__tests__/setup.ts"] },
 } as never);

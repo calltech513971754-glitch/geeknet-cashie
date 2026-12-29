@@ -6,7 +6,8 @@ import { Siren, Square } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { biz, type GuardAlert } from "../bizApi";
-import { LangCtx } from "../i18n";
+import { LangCtx, useT, type Key } from "../i18n";
+import { useDialog } from "./common";
 
 export type LoopSettings = {
   enabled: boolean;
@@ -106,11 +107,9 @@ export function playSiren(secs: number): () => void {
   }
 }
 
-const reasonHe: Record<string, string> = { repeated_request: "אותה בקשה חוזרת", error_storm: "שגיאות או ניסיונות חוזרים", token_burn: "שריפת טוקנים מעל הסף" };
-
 export function LoopGuard({ pollMs = 2000 }: { pollMs?: number }) {
+  const t = useT();
   const lang = useContext(LangCtx);
-  const he = lang === "he";
   const [settings, setSettings] = useState<LoopSettings>(loadLoopSettings);
   const [alert, setAlert] = useState<GuardAlert | null>(null);
   const [left, setLeft] = useState(0);
@@ -163,47 +162,45 @@ export function LoopGuard({ pollMs = 2000 }: { pollMs?: number }) {
     stopSiren.current();
     try {
       const state = await biz.guardDecide(alert.id, d);
-      setResult(state === "continued" ? (he ? "ממשיך. לא תהיה התראה נוספת על הסוכן הזה בזמן שנקבע." : "Continuing.")
-        : state === "stop_requested" ? (he ? "העצירה נשלחה. התוצאה תירשם בהיסטוריית ההתראות." : "Stop requested.")
-        : he ? `ההתראה כבר טופלה (${state}).` : `Already handled (${state}).`);
+      setResult(state === "continued" ? t("lg_continued") : state === "stop_requested" ? t("lg_stop_sent") : t("lg_handled", state));
     } catch (e) { setResult(String(e)); }
     setAlert(null);
     window.setTimeout(() => setResult(null), 6000);
   };
 
-  if (!alert) return result ? <div className="update-chip busy" role="status" style={{ insetInlineStart: "auto", insetInlineEnd: 16 }}>{result}</div> : null;
+  // waits for a decision: Esc doesn't answer, and the focus stays on the window so that a key typed elsewhere doesn't either
+  const box = useDialog(null);
+  if (!alert) return result ? <div className="toast" role="status">{result}</div> : null;
   const ev = alert.evidence;
   const enforce = ev.expected_action !== "notify_only" && alert.mode !== "monitor";
-  const tokens = ev.tokens_in_window == null ? (he ? "לא ידוע" : "unknown") : ev.tokens_in_window.toLocaleString("he-IL");
+  const tokens = ev.tokens_in_window == null ? t("unknown") : ev.tokens_in_window.toLocaleString("he-IL");
   return (
     <div className="drawer-bg loop-bg">
-      <div className="card drawer loop-alert" role="alertdialog" aria-modal="true" aria-labelledby="loop-title">
-        <h3 id="loop-title" className="row" style={{ gap: 8 }}><Siren size={22} className="siren-icon" /> {he ? "נראה שסוכן נתקע בלולאה ושורף טוקנים" : "An agent looks stuck in a loop"}</h3>
+      <div ref={box} className="card drawer loop-alert" role="alertdialog" aria-modal="true" aria-labelledby="loop-title">
+        <h3 id="loop-title" className="row" style={{ gap: 8 }}><Siren size={22} className="siren-icon" aria-hidden /> {t("lg_title")}</h3>
         <dl className="guard-ctx">
-          <dt>{he ? "סוכן" : "Agent"}</dt><dd>{ev.label ?? alert.run_id}{ev.tool ? ` · ${ev.tool}` : ""}</dd>
-          <dt>{he ? "מנוי" : "Subscription"}</dt><dd>{ev.subscription_label ?? (he ? "לא משויך" : "unattributed")}{ev.account_email ? <> · <bdi className="ltr">{ev.account_email}</bdi></> : null}</dd>
-          <dt>{he ? "שיחה" : "Conversation"}</dt><dd>{ev.conversation ?? (he ? "לא ידוע" : "unknown")}</dd>
-          <dt>{he ? "לקוח / פרויקט / משימה" : "Client / project / task"}</dt><dd>{[ev.client, ev.project, ev.work_item].filter(Boolean).join(" · ") || (he ? "לא משויך" : "unassigned")}</dd>
-          <dt>{he ? "מודלים" : "Models"}</dt><dd className="ltr">{ev.models?.length ? ev.models.join(", ") : "—"}</dd>
-          <dt>{he ? "בחלון האחרון" : "In window"}</dt><dd>{ev.requests_in_window ?? "?"} {he ? "בקשות" : "requests"} · {tokens} {he ? "טוקנים" : "tokens"}{ev.cost_usd_in_window ? ` · $${ev.cost_usd_in_window}` : ""}</dd>
+          <dt>{t("lg_agent")}</dt><dd>{ev.label ?? alert.run_id}{ev.tool ? ` · ${ev.tool}` : ""}</dd>
+          <dt>{t("lg_sub")}</dt><dd>{ev.subscription_label ?? t("lg_no_sub")}{ev.account_email ? <> · <bdi className="ltr">{ev.account_email}</bdi></> : null}</dd>
+          <dt>{t("lg_chat")}</dt><dd>{ev.conversation ?? t("unknown")}</dd>
+          <dt>{t("lg_client")}</dt><dd>{[ev.client, ev.project, ev.work_item].filter(Boolean).join(" · ") || t("lg_no_sub")}</dd>
+          <dt>{t("lg_models")}</dt><dd className="ltr">{ev.models?.length ? ev.models.join(", ") : t("unknown")}</dd>
+          <dt>{t("lg_window")}</dt><dd>{t("lg_counts", ev.requests_in_window ?? "?", tokens)}{ev.cost_usd_in_window ? ` · $${ev.cost_usd_in_window}` : ""}</dd>
         </dl>
-        <ul style={{ margin: "4px 0" }}>{(ev.signals ?? []).map((s) => <li key={s.rule}>{he ? s.evidence_he : s.evidence_en}</li>)}</ul>
-        <p className="loop-countdown" aria-live="polite">{enforce
-          ? (he ? `הסוכן ייעצר אוטומטית בעוד ${Math.max(0, left)} שניות` : `Automatic stop in ${Math.max(0, left)} s`)
-          : (he ? "מצב ניטור בלבד: הסוכן לא ייעצר אוטומטית" : "Monitor only: no automatic stop")}</p>
+        <ul style={{ margin: "4px 0" }}>{(ev.signals ?? []).map((s) => <li key={s.rule}>{lang === "en" ? s.evidence_en : lang === "he" ? s.evidence_he : t(`lg_r_${s.rule}` as Key) ?? s.evidence_en}</li>)}</ul>
+        <p className="loop-countdown">{enforce ? t("lg_stop_in", Math.max(0, left)) : t("lg_monitor")}</p>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn danger" onClick={() => decide("stop_now")}><Square size={15} /> {he ? "עצור מייד" : "Stop now"}</button>
-          <button className="btn primary" onClick={() => decide("continue")}>{he ? "זה בסדר, שימשיך" : "It's fine, continue"}</button>
-          <button className="btn" onClick={() => setDetails(!details)} aria-expanded={details}>{he ? "פרטים" : "Details"}</button>
-          {!settings.dnd && <button className="btn" onClick={() => stopSiren.current()}>{he ? "השתק סירנה" : "Mute"}</button>}
+          <button className="btn danger" onClick={() => decide("stop_now")}><Square size={16} aria-hidden /> {t("stop_now")}</button>
+          <button className="btn primary" onClick={() => decide("continue")}>{t("lg_go_on")}</button>
+          <button className="btn" onClick={() => setDetails(!details)} aria-expanded={details}>{t("lg_details")}</button>
+          {!settings.dnd && <button className="btn" onClick={() => stopSiren.current()}>{t("lg_mute")}</button>}
         </div>
         {details && (
           <p className="hint">
-            {he ? "כלל: " : "Rule: "}{alert.reason.split(",").map((r) => reasonHe[r] ?? r).join(", ")} · {he ? "מקורות: " : "Sources: "}{(ev.sources ?? []).join(", ") || "—"} · {he ? "דיוק: " : "Accuracy: "}{ev.accuracy ?? "—"}
-            {ev.thresholds ? ` · ${he ? "ספים" : "thresholds"}: ${Object.entries(ev.thresholds).map(([k, v]) => `${k}=${v}`).join(", ")}` : ""} · {he ? "נוצרה" : "raised"} <bdi className="ltr">{alert.created_at.slice(11, 19)}</bdi>
+            {t("lg_rule", alert.reason.split(",").map((r) => t(`lg_r_${r}` as Key) ?? r).join(", "))} · {t("lg_sources", (ev.sources ?? []).join(", ") || t("unknown"))} · {t("lg_accuracy", ev.accuracy ?? t("unknown"))}
+            {ev.thresholds ? ` · ${t("lg_thresholds", Object.entries(ev.thresholds).map(([k, v]) => `${k}=${v}`).join(", "))}` : ""} · {t("lg_raised")} <bdi className="ltr">{alert.created_at.slice(11, 19)}</bdi>
           </p>
         )}
-        <p className="hint">{he ? "העצירה מקומית ונבדקת: בקשה שכבר נשלחה לספק עשויה להיות מחויבת. הספירה רצה ברקע גם כשהחלון סגור." : "Local, verified stop: a request already sent may still be billed."}</p>
+        <p className="hint">{t("lg_note")}</p>
       </div>
     </div>
   );

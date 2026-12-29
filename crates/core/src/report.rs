@@ -146,6 +146,9 @@ pub struct Snapshot {
     pub blockers: Vec<String>,
     pub next_steps: Vec<String>,
     pub tz: String,
+    /// Approved time entries whose hours are in the lines. None = issued before the list was kept.
+    #[serde(default)]
+    pub entry_ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,6 +311,7 @@ impl Store {
                 .is_some_and(|d| d >= start && d <= end)
         };
         let mut items = vec![];
+        let mut entry_ids: Vec<i64> = vec![];
         let mut totals = Totals::default();
         let mut amount_before = Decimal::ZERO;
         let mut waived_amt = Decimal::ZERO;
@@ -375,6 +379,7 @@ impl Store {
                 vec![]
             };
             totals.add(&hrs);
+            entry_ids.extend(mine.iter().filter(|e| e.approved).map(|e| e.id));
             totals.overage_billed_minutes += billed;
             totals.overage_waived_minutes += waived;
             items.push(ItemLine {
@@ -412,6 +417,7 @@ impl Store {
             if mine.is_empty() {
                 continue;
             }
+            entry_ids.extend(mine.iter().filter(|e| e.approved).map(|e| e.id));
             let hrs = sum_hours(mine.into_iter());
             totals.add(&hrs);
             items.push(ItemLine {
@@ -510,6 +516,7 @@ impl Store {
             blockers,
             next_steps,
             tz: tz.name().into(),
+            entry_ids: Some(entry_ids),
         })
     }
 

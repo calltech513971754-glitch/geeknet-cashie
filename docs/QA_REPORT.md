@@ -441,3 +441,11 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 | Live list from its public address | | **not run** (address not online yet) |
 | Windows: window comes up from the tray, chime, link opens the browser | | **not run** |
 | Arabic texts read by a person | | **not run** |
+
+## 2026-12-29 — accounts, resets, support, reports, restore, look (Linux container)
+- Rust: core 123, collector 68, desktop 39 unit tests passed; core integration tests passed; clippy clean.
+- UI: 169 tests passed; type check clean. Reports inbox: 4 tests passed.
+- Real Codex program, signed out: answers and is closed (passed). Signed in: not run. A real reset: not run on purpose (it can't be returned).
+- Volume: 200k requests, 5,000 chats, 261 MB: main screen query 513 ms (was 384), sum of 200 chats 8 ms, bank alerts 22 ms,
+  start with a waiting restore of 258 MB 0.7 s.
+- The real app was looked at under Linux at several sizes. Not run: Windows by a person, NVDA, Arabic by a person.

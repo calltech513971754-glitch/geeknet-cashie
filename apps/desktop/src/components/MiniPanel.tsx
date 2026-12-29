@@ -30,7 +30,7 @@ function Accounts({ list, now }: { list: PlanAccountUsage[]; now: number }) {
             {a.windows.map((w) => (
               <div key={w.window} className="mini-row">
                 <span>{windowLabel(w.window, true, w)}</span>
-                <span className="mini-bar"><span style={{ width: `${Math.min(100, w.used_percentage ?? 0)}%`, background: (w.used_percentage ?? 0) >= 90 ? "#e11d48" : (w.used_percentage ?? 0) >= 70 ? "#f59e0b" : undefined }} /></span>
+                <span className="mini-bar"><span style={{ width: `${Math.min(100, w.used_percentage ?? 0)}%`, background: (w.used_percentage ?? 0) >= 90 ? "var(--red)" : (w.used_percentage ?? 0) >= 70 ? "var(--warn)" : undefined }} /></span>
                 <strong className="ltr">{w.used_percentage == null ? "לא ידוע" : `${Math.round(w.used_percentage)}%`}</strong>
                 <span className="hint">{w.resets_at ? (w.reset_since_report ? "התאפס" : `${resetAt(w.resets_at)} · ${untilText(w.resets_at, now)}`) : ""}</span>
               </div>
@@ -49,7 +49,7 @@ export function MiniPanel() {
   const [now, setNow] = useState(Date.now());
   const load = useCallback(async () => {
     const [p, s, r] = await Promise.all([api.planUsage().catch(() => []), api.summary(startOfTodayIso()), api.listRuns()]);
-    setPlans(p); setSum(s); setRuns(r); setNow(Date.now());
+    setPlans(p.filter((a) => a.connected !== false)); setSum(s); setRuns(r); setNow(Date.now());
   }, []);
   useEffect(() => {
     load().catch((e) => setMsg(String(e)));
@@ -60,7 +60,7 @@ export function MiniPanel() {
   }, [load]);
   const active = runs.filter((r) => r.state === "running").length;
   const stopAll = async () => {
-    try { setMsg(`נעצרו ${await api.stopAllManaged()} פעילויות מנוהלות (מקומית)`); } catch (e) { setMsg(String(e)); }
+    try { setMsg(`פעילויות מנוהלות שנעצרו (מקומית): ${await api.stopAllManaged()}`); } catch (e) { setMsg(String(e)); }
     load().catch(() => {});
   };
   const claude = plans.filter((p) => p.provider === "anthropic");
@@ -68,10 +68,10 @@ export function MiniPanel() {
     <div className="mini" dir="rtl" data-testid="mini-panel">
       <div className="mini-head">
         <strong>GeekNet_Cashier · מכסות</strong>
-        <button className="icon-btn" title="פתח את האפליקציה" aria-label="פתח את האפליקציה" onClick={() => api.focusMainWindow().catch(() => {})}><Maximize2 size={15} /></button>
+        <button className="icon-btn" title="פתיחת האפליקציה" aria-label="פתיחת האפליקציה" onClick={() => api.focusMainWindow().catch(() => {})}><Maximize2 size={15} /></button>
       </div>
       <button className="btn danger mini-stop" onClick={stopAll} disabled={active === 0} title={active === 0 ? "אין פעילות מנוהלת פעילה" : undefined}>
-        <Square size={14} /> עצור את כל הפעילות המנוהלת{active ? ` (${active})` : ""}
+        <Square size={14} /> עצירת כל הפעילות המנוהלת{active ? ` (${active})` : ""}
       </button>
       {msg && <div className="hint">{msg}</div>}
       <FableWatch compact />

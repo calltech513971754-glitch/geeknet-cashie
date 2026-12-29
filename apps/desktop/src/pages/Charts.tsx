@@ -101,7 +101,7 @@ function BarChart({ days, metric, wall, weekly }: { days: DayPoint[]; metric: Me
   const hd = hover != null ? days[hover] : null;
   return (
     <div className="fit" ref={ref} style={{ position: "relative" }}>
-      <svg className="chart" width={w} height={h} style={{ direction: "ltr" }} role="img" aria-label={`גרף עמודות ${weekly ? "שבועי" : "יומי"}. מקסימום ${fmt(metric, max)}`}>
+      <svg className="chart" viewBox={`0 0 ${w} ${h}`} width={w} height={h} style={{ direction: "ltr" }} role="img" aria-label={`גרף עמודות ${weekly ? "שבועי" : "יומי"}. מקסימום ${fmt(metric, max)}`}>
         <line x1={padX} x2={w - padX} y1={h - padB} y2={h - padB} stroke="currentColor" opacity={0.25} />
         <text x={padX} y={12} textAnchor="start">{fmt(metric, max)}</text>
         {days.map((d, i) => {
@@ -120,7 +120,7 @@ function BarChart({ days, metric, wall, weekly }: { days: DayPoint[]; metric: Me
         })}
       </svg>
       {hd && (
-        <div className="card" role="tooltip" style={{ position: "absolute", top: 4, insetInlineStart: 8, padding: "6px 10px", fontSize: 13, pointerEvents: "none" }}>
+        <div className="card" role="tooltip" style={{ position: "absolute", top: 4, insetInlineStart: 8, padding: "6px 10px", pointerEvents: "none" }}>
           <strong className="ltr">{weekly ? `שבוע ${weekLabel(hd.day)}` : dayLabel(hd.day)}</strong> · {fmt(metric, vals[hover!])}{missing(hd, metric) ? ` · ${missing(hd, metric)} בקשות בלי נתון` : ""}{hd.partial ? " · נתונים חלקיים" : ""} · {hd.requests} בקשות
         </div>
       )}
@@ -130,7 +130,7 @@ function BarChart({ days, metric, wall, weekly }: { days: DayPoint[]; metric: Me
 
 function DayTable({ days, metric, wall, weekly }: { days: DayPoint[]; metric: Metric; wall: boolean; weekly: boolean }) {
   const rows = [...days].reverse();
-  const p = usePaged(rows, 34, 34);
+  const p = usePaged(rows, 38, 34);
   return (
     <>
       <div className="fit" ref={p.ref}>

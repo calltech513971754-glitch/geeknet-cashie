@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { monthCost, PlanUsage, readText } from "../components/PlanUsage";
-import { dueAlerts } from "../components/ResetAlerts";
+import { dueAlerts, type Seen } from "../components/ResetAlerts";
 import type { PlanAccountUsage } from "../types";
 
 const now = Date.parse("2026-12-17T20:30:00Z");
@@ -24,17 +24,28 @@ describe("subscriptions and quotas", () => {
     expect(monthCost(null, new Date(now))).toBeNull();
   });
 
-  it("alerts once before a used quota resets and once after", () => {
-    const seen: Record<string, number> = {};
-    const a = dueAlerts([acc()], now, seen);
-    expect(a.map((x) => x.title)).toEqual(["איפוס מכסה בקרוב"]);
-    a.forEach((x) => (seen[x.key] = now));
-    expect(dueAlerts([acc()], now + 60_000, seen)).toEqual([]);
-    const after = acc({ windows: [{ ...acc().windows[0], used_percentage: null, reset_since_report: true }] });
-    const b = dueAlerts([after], Date.parse("2026-12-17T20:51:00Z"), seen);
-    expect(b.map((x) => x.title)).toEqual(["המכסה התאפסה"]);
+  it("alerts once before a used quota resets, and after it only when a new reading shows the drop", () => {
+    const seen: Seen = { shown: {}, last: {} };
+    const run = (a: PlanAccountUsage, at: number) => { const r = dueAlerts([a], at, seen); r.forEach((x) => (seen.shown[x.key] = at)); return r.map((x) => x.title); };
+    const read = (used: number | null, observed: string, resets: string) => acc({ windows: [{ ...acc().windows[0], used_percentage: used, observed_at: observed, resets_at: resets, reset_since_report: used == null }] });
+    expect(run(acc(), now)).toEqual(["איפוס מכסה בקרוב"]);
+    expect(run(acc(), now + 60_000)).toEqual([]);
+    // the time passed, but nobody has read the quota since: it is not known that anything was reset
+    const t = Date.parse("2026-12-17T20:51:00Z");
+    expect(run(read(null, "2026-12-17T20:22:00Z", "2026-12-17T20:50:00Z"), t)).toEqual([]);
+    const after = read(0, "2026-12-17T20:52:00Z", "2026-12-24T20:50:00Z");
+    expect(run(after, t + 120_000)).toEqual(["המכסה התאפסה"]);
+    expect(run(after, t + 180_000)).toEqual([]);
+    // the maker reset it early
+    run(read(60, "2026-12-19T10:00:00Z", "2026-12-24T20:50:00Z"), Date.parse("2026-12-19T10:00:00Z"));
+    expect(run(read(2, "2026-12-20T10:00:00Z", "2026-12-27T09:00:00Z"), Date.parse("2026-12-20T10:01:00Z"))).toEqual(["המכסה התאפסה לפני הזמן"]);
     // barely used quota: no alert
-    expect(dueAlerts([acc({ windows: [{ ...acc().windows[0], used_percentage: 5 }] })], now, {})).toEqual([]);
+    expect(dueAlerts([acc({ windows: [{ ...acc().windows[0], used_percentage: 5 }] })], now, { shown: {}, last: {} })).toEqual([]);
+  });
+
+  it("never alerts about an account that is not signed in on this computer", () => {
+    expect(dueAlerts([acc({ connected: false })], now, { shown: {}, last: {} })).toEqual([]);
+    expect(dueAlerts([acc({ connected: true })], now, { shown: {}, last: {} })).toHaveLength(1);
   });
 
   it("shows a card for every subscription, unknown ones with the reason", () => {

@@ -7,7 +7,11 @@
 //! - The owner's answer (seen / dismissed) is stored per offer id in this computer's own database
 //!   (`settings`, no migration), so an answered offer never pops up again.
 //! - Nothing about the person or the computer is sent: the app only downloads the file.
+//! - Whether an offer concerns the owner is decided here, on this computer, against the accounts that are
+//!   signed in on it (see `signin`). A reset pops up only when it is really theirs: for Codex the saved
+//!   resets are read from the account itself, so the list alone never announces one.
 
+use crate::signin::{Fit, SignIn};
 use crate::store::{Result, Store, StoreError};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -56,6 +60,9 @@ pub struct Offer {
     #[serde(default)]
     pub provider: Option<String>,
     pub kind: Kind,
+    /// plain plan names it is for ("pro", "max", ...); empty = the maker did not say
+    #[serde(default)]
+    pub plans: Vec<String>,
     pub published_at: DateTime<Utc>,
     /// none = the maker published no end
     #[serde(default)]
@@ -98,6 +105,18 @@ pub struct OfferView {
     pub answer: Option<Answer>,
     /// waits for the owner's answer in the pop-up
     pub pending: bool,
+    /// does it concern an account signed in on this computer
+    pub fit: Fit,
+    /// e-mails of the accounts it concerns (shown on this computer only)
+    pub fit_accounts: Vec<String>,
+    /// a reset saved in the account itself: the app can use it from the pop-up, on a click
+    pub saved_reset: Option<SavedResetRef>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SavedResetRef {
+    pub account_id: Option<String>,
+    pub credit_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -134,6 +153,8 @@ fn offer_ok(o: &Offer) -> bool {
         && o.maker.chars().count() <= 40
         && !o.maker.chars().any(|c| c.is_control())
         && link_host(&o.url).is_some()
+        && o.plans.len() <= 12
+        && o.plans.iter().all(|p| (1..=20).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_lowercase()))
         && text_ok(&o.title, 90)
         && text_ok(&o.what, 240)
         && text_ok(&o.who, 200)
@@ -174,7 +195,83 @@ fn pops_up(o: &Offer, now: DateTime<Utc>) -> bool {
         }
 }
 
+/// Does it concern this computer enough to interrupt the owner?
+fn concerns(o: &Offer, fit: Fit, codex_tells: bool) -> bool {
+    match o.kind {
+        Kind::News => false,
+        // Codex tells the app itself which resets the account holds; for others the plan must match and the
+        // maker must have confirmed it. A forecast never announces itself as a reset.
+        Kind::Reset => o.confirmed && match o.provider.as_deref() {
+            Some("openai") if codex_tells => false,
+            Some(_) => fit == Fit::Yes,
+            None => true,
+        },
+        _ => matches!(fit, Fit::Yes | Fit::Unknown | Fit::Other),
+    }
+}
+
+/// How long before its end a saved reset is announced a second time.
+const LAST_CALL_HOURS: i64 = 48;
+
+/// Pop-up cards for the resets saved in the Codex accounts signed in here (read from the account, not the list).
+fn saved_reset_offers(list: &[SignIn], now: DateTime<Utc>) -> Vec<(Offer, SavedResetRef, Vec<String>)> {
+    use sha2::{Digest, Sha256};
+    let mut out = vec![];
+    for s in list {
+        let Some(r) = s.resets.as_ref().filter(|r| r.available > 0) else { continue };
+        let known: Vec<(Option<String>, Option<DateTime<Utc>>)> = if r.items.is_empty() { vec![(None, None)] } else { r.items.iter().map(|i| (Some(i.id.clone()), i.expires_at)).collect() };
+        for (id, ends) in known.into_iter().filter(|(_, e)| e.is_none_or(|e| e > now)) {
+            let last = ends.is_some_and(|e| e - now <= Duration::hours(LAST_CALL_HOURS));
+            let seed = format!("{}|{}|{}", s.account_id.as_deref().or(s.email.as_deref()).unwrap_or(""), id.as_deref().unwrap_or("count"), if id.is_none() { r.available } else { 0 });
+            let hash = &hex::encode(Sha256::digest(seed.as_bytes()))[..16];
+            let t = |he: &str, en: &str, ar: &str| Text { he: he.into(), en: en.into(), ar: ar.into() };
+            let who = s.email.clone().unwrap_or_default();
+            out.push((
+                Offer {
+                    id: format!("codex-saved-{hash}{}", if last { "-last" } else { "" }),
+                    maker: "Codex".into(),
+                    provider: Some("openai".into()),
+                    kind: Kind::Reset,
+                    plans: vec![],
+                    published_at: s.seen_at,
+                    ends_at: ends,
+                    ends_exact: true,
+                    confirmed: true,
+                    url: "https://help.openai.com/en/articles/20001498-how-resets-work-in-codex".into(),
+                    title: if last {
+                        t("איפוס שמור ב-Codex עומד לפוג", "A saved Codex reset is about to expire", "إعادة ضبط محفوظة في Codex توشك أن تنتهي")
+                    } else {
+                        t("יש בחשבון איפוס שמור ל-Codex", "The account has a saved Codex reset", "توجد في الحساب إعادة ضبط محفوظة لـ Codex")
+                    },
+                    what: t(
+                        "איפוס אחד של המכסה, שמחכה בחשבון. המידע נקרא מהחשבון עצמו.",
+                        "One reset of the usage limits, waiting in the account. Read from the account itself.",
+                        "إعادة ضبط واحدة للحصة تنتظر في الحساب. قُرئت من الحساب نفسه.",
+                    ),
+                    who: if who.is_empty() || who.chars().count() > 150 {
+                        t("החשבון שמחובר ל-Codex במחשב הזה.", "The account signed in to Codex on this computer.", "الحساب المتصل بـ Codex على هذا الجهاز.")
+                    } else {
+                        t(&format!("החשבון {who}, שמחובר ל-Codex במחשב הזה."), &format!("{who}, signed in to Codex on this computer."), &format!("الحساب {who} المتصل بـ Codex على هذا الجهاز."))
+                    },
+                    todo: t(
+                        "אפשר לאפס מכאן או לשמור להמשך. OpenAI מאפשרת איפוס רק אחרי ניצול של יותר מ-20% מהמכסה, או ב-48 השעות האחרונות לפני שהוא פג.",
+                        "Reset from here or keep it for later. OpenAI allows it once over 20% of a limit is used, or in the last 48 hours before it expires.",
+                        "يمكن إعادة الضبط من هنا أو تركها لوقت لاحق. تسمح OpenAI بذلك بعد استخدام أكثر من 20% من الحصة أو في آخر 48 ساعة قبل انتهائها.",
+                    ),
+                },
+                SavedResetRef { account_id: s.account_id.clone(), credit_id: id },
+                s.email.iter().cloned().collect(),
+            ));
+        }
+    }
+    out
+}
+
 impl Store {
+    fn saved_resets(&self, now: DateTime<Utc>) -> Result<Vec<(Offer, SavedResetRef, Vec<String>)>> {
+        Ok(saved_reset_offers(&self.sign_ins("openai", now)?.unwrap_or_default(), now))
+    }
+
     fn offers_feed(&self) -> Result<Feed> {
         let own = bundled();
         let got = self.get_setting(KEY_FEED)?.and_then(|s| parse_feed(&s).ok());
@@ -207,22 +304,28 @@ impl Store {
     pub fn offers_state(&self, now: DateTime<Utc>) -> Result<OffersState> {
         let feed = self.offers_feed()?;
         let answers: BTreeMap<String, Answer> = self.offers_map(KEY_ANSWERS)?;
-        let mut offers: Vec<OfferView> = feed
-            .offers
-            .into_iter()
-            .map(|o| {
-                let answer = answers.get(&o.id).copied();
-                OfferView {
-                    host: link_host(&o.url).unwrap_or_default(),
-                    ended: o.ends_at.is_some_and(|e| e <= now),
-                    pending: answer.is_none() && pops_up(&o, now),
-                    answer,
-                    offer: o,
-                }
-            })
-            .collect();
+        let mut offers: Vec<OfferView> = vec![];
+        for (o, saved_reset, fit_accounts) in self.saved_resets(now)? {
+            let answer = answers.get(&o.id).copied();
+            offers.push(OfferView { host: link_host(&o.url).unwrap_or_default(), ended: false, pending: answer.is_none(), answer, offer: o, fit: Fit::Yes, fit_accounts, saved_reset: Some(saved_reset) });
+        }
+        let codex_tells = self.sign_ins("openai", now)?.unwrap_or_default().iter().any(|s| s.resets.is_some());
+        for o in feed.offers {
+            let answer = answers.get(&o.id).copied();
+            let (fit, fit_accounts) = self.offer_fit(o.provider.as_deref(), &o.plans, now)?;
+            offers.push(OfferView {
+                host: link_host(&o.url).unwrap_or_default(),
+                ended: o.ends_at.is_some_and(|e| e <= now),
+                pending: answer.is_none() && pops_up(&o, now) && concerns(&o, fit, codex_tells),
+                answer,
+                offer: o,
+                fit,
+                fit_accounts,
+                saved_reset: None,
+            });
+        }
         let far = DateTime::<Utc>::MAX_UTC;
-        offers.sort_by_key(|o| (o.ended, o.offer.kind == Kind::News, if o.ended { far } else { o.offer.ends_at.unwrap_or(far) }, std::cmp::Reverse(o.offer.published_at)));
+        offers.sort_by_key(|o| (o.ended, o.saved_reset.is_none(), matches!(o.fit, Fit::No | Fit::NotHere), o.offer.kind == Kind::News, if o.ended { far } else { o.offer.ends_at.unwrap_or(far) }, std::cmp::Reverse(o.offer.published_at)));
         Ok(OffersState {
             offers,
             updated_at: feed.updated_at,
@@ -242,7 +345,8 @@ impl Store {
 
     /// Remember the owner's answer. Unknown ids are refused, so the page cannot store free text.
     pub fn answer_offers(&self, ids: &[String], answer: Answer) -> Result<()> {
-        let known: HashSet<String> = self.offers_feed()?.offers.into_iter().map(|o| o.id).collect();
+        let mut known: HashSet<String> = self.offers_feed()?.offers.into_iter().map(|o| o.id).collect();
+        known.extend(self.saved_resets(Utc::now())?.into_iter().map(|(o, ..)| o.id));
         if let Some(bad) = ids.iter().find(|i| !known.contains(*i)) {
             return Err(StoreError::Invalid(format!("unknown offer {}", bad.chars().take(80).collect::<String>())));
         }
@@ -273,7 +377,9 @@ impl Store {
 
     /// The checked link of one offer, looked up by id (a link is never taken from the page).
     pub fn offer_link(&self, id: &str) -> Result<Option<String>> {
-        Ok(self.offers_feed()?.offers.into_iter().find(|o| o.id == id).map(|o| o.url).filter(|u| link_host(u).is_some()))
+        let mut all = self.offers_feed()?.offers;
+        all.extend(self.saved_resets(Utc::now())?.into_iter().map(|(o, ..)| o));
+        Ok(all.into_iter().find(|o| o.id == id).map(|o| o.url).filter(|u| link_host(u).is_some()))
     }
 }
 
@@ -289,6 +395,16 @@ mod tests {
         let t = json!({ "he": "א", "en": "a", "ar": "ا" });
         json!({ "id": id, "maker": "Claude", "provider": "anthropic", "kind": kind, "published_at": "2027-02-01T08:00:00Z", "ends_at": ends,
                 "confirmed": true, "url": "https://support.claude.com/en/articles/1", "title": t, "what": t, "who": t, "todo": t })
+    }
+    /// A store on a computer where Claude is signed in (plan "pro").
+    fn store() -> Store {
+        let s = Store::open_in_memory().unwrap();
+        sign(&s, "anthropic", "pro", None);
+        s
+    }
+    fn sign(s: &Store, provider: &str, plan: &str, resets: Option<crate::signin::SavedResets>) {
+        let seen_at = at("2027-02-10T00:00:00Z");
+        s.set_sign_ins(provider, &[SignIn { provider: provider.into(), account_id: Some("acct-1".into()), email: Some("me@example.com".into()), plan: Some(plan.into()), seen_at, resets, month_tokens: None }]).unwrap();
     }
     fn feed(updated: &str, offers: Vec<serde_json::Value>) -> String {
         json!({ "updated_at": updated, "offers": offers }).to_string()
@@ -313,7 +429,7 @@ mod tests {
 
     #[test]
     fn bad_entries_are_skipped_and_a_bad_file_keeps_the_last_list() {
-        let s = Store::open_in_memory().unwrap();
+        let s = store();
         let mut evil = offer("evil-link", None, "free");
         evil["url"] = json!("http://example.com/");
         let mut no_arabic = offer("no-arabic", None, "free");
@@ -333,10 +449,10 @@ mod tests {
 
     #[test]
     fn an_answer_is_remembered_and_ended_offers_and_news_never_pop_up() {
-        let s = Store::open_in_memory().unwrap();
+        let s = store();
         s.save_offers_feed(&feed(
             "2027-02-02T00:00:00Z",
-            vec![offer("ended", Some("2027-02-02T10:00:00Z"), "reset"), offer("open-long", Some("2027-02-09T00:00:00Z"), "bonus"), offer("open-short", Some("2027-02-03T00:00:00Z"), "bonus"), offer("no-end", None, "free"), offer("news", None, "news")],
+            vec![offer("ended", Some("2027-02-02T10:00:00Z"), "discount"), offer("open-long", Some("2027-02-09T00:00:00Z"), "bonus"), offer("open-short", Some("2027-02-03T00:00:00Z"), "bonus"), offer("no-end", None, "free"), offer("news", None, "news")],
         ))
         .unwrap();
         let pending = |t: &str| s.offers_state(at(t)).unwrap().offers.into_iter().filter(|o| o.pending).map(|o| o.offer.id).collect::<Vec<_>>();
@@ -354,7 +470,7 @@ mod tests {
 
     #[test]
     fn the_window_comes_up_once_per_new_offer_and_not_when_switched_off() {
-        let s = Store::open_in_memory().unwrap();
+        let s = store();
         let now = at("2027-02-02T10:00:00Z");
         s.save_offers_feed(&feed("2027-02-02T00:00:00Z", vec![offer("one", None, "free")])).unwrap();
         s.set_offers_popup(false).unwrap();
@@ -368,9 +484,59 @@ mod tests {
 
     #[test]
     fn the_link_is_looked_up_by_id() {
-        let s = Store::open_in_memory().unwrap();
+        let s = store();
         s.save_offers_feed(&feed("2027-02-02T00:00:00Z", vec![offer("one", None, "free")])).unwrap();
         assert_eq!(s.offer_link("one").unwrap().as_deref(), Some("https://support.claude.com/en/articles/1"));
         assert_eq!(s.offer_link("https://evil.example/").unwrap(), None);
+    }
+
+    #[test]
+    fn a_reset_pops_up_only_when_it_is_really_theirs() {
+        let s = store();
+        let now = at("2027-02-02T10:00:00Z");
+        let with = |id: &str, provider: &str, kind: &str, plans: &[&str], confirmed: bool| {
+            let mut o = offer(id, None, kind);
+            o["provider"] = json!(provider);
+            o["plans"] = json!(plans);
+            o["confirmed"] = json!(confirmed);
+            o
+        };
+        s.save_offers_feed(&feed(
+            "2027-02-02T00:00:00Z",
+            vec![
+                with("mine", "anthropic", "reset", &["pro"], true),
+                with("other-plan", "anthropic", "reset", &["ultra"], true),
+                with("no-plan-said", "anthropic", "reset", &[], true),
+                with("forecast", "anthropic", "reset", &["pro"], false),
+                with("codex-by-list", "openai", "reset", &["plus"], true),
+                with("bonus-other-plan", "anthropic", "bonus", &["ultra"], true),
+                with("bonus-no-plan", "anthropic", "bonus", &[], true),
+                with("not-used-here", "google", "bonus", &[], true),
+            ],
+        ))
+        .unwrap();
+        let pending = |t| s.offers_state(t).unwrap().offers.into_iter().filter(|o| o.pending).map(|o| o.offer.id).collect::<Vec<_>>();
+        assert_eq!(pending(now), ["mine", "bonus-no-plan"]);
+        assert_eq!(s.offers_state(now).unwrap().offers.len(), 8, "everything stays in the tab");
+        // the account itself holds a saved reset: announced, usable, and again in its last 48 hours
+        let resets = |ends: &str| crate::signin::SavedResets { available: 1, items: vec![crate::signin::SavedReset { id: "credit-1".into(), expires_at: Some(at(ends)) }] };
+        sign(&s, "openai", "plus", Some(resets("2027-02-20T00:00:00Z")));
+        let st = s.offers_state(now).unwrap();
+        let first = &st.offers[0];
+        assert!(first.pending && first.offer.id.starts_with("codex-saved-") && first.offer.who.he.contains("me@example.com"));
+        assert_eq!(first.saved_reset, Some(SavedResetRef { account_id: Some("acct-1".into()), credit_id: Some("credit-1".into()) }));
+        assert!(offer_ok(&first.offer), "the built card passes the list's own rules");
+        sign(&s, "openai", "plus", Some(resets("2027-02-03T12:00:00Z")));
+        assert!(s.offers_state(now).unwrap().offers[0].offer.id.ends_with("-last"));
+        assert!(s.offers_state(at("2027-02-03T12:00:00Z")).unwrap().offers.iter().all(|o| o.saved_reset.is_none()), "expired");
+        sign(&s, "openai", "plus", Some(crate::signin::SavedResets { available: 0, items: vec![] }));
+        assert!(s.offers_state(now).unwrap().offers.iter().all(|o| o.saved_reset.is_none()), "none saved, nothing shown");
+    }
+
+    #[test]
+    fn plans_are_optional_and_checked() {
+        let mut bad = offer("bad-plan", None, "bonus");
+        bad["plans"] = json!(["Pro Max!"]);
+        assert_eq!(parse_feed(&feed("2027-02-02T00:00:00Z", vec![offer("no-plans", None, "bonus"), bad])).unwrap().offers.len(), 1);
     }
 }
