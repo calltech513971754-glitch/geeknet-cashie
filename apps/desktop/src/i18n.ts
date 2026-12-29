@@ -19,7 +19,7 @@ export const words = {
   nav_overview: ["קופה ראשית", "الصندوق الرئيسي", "Main Cashier"],
   nav_accounts: ["חשבונות", "الحسابات", "Accounts"],
   nav_agents: ["סוכנים", "الوكلاء", "Agents"],
-  nav_computers: ["מחשבים", "الأجهزة", "Computers"],
+  nav_computers: ["מחשבים", "الأجهزة", "Devices"],
   nav_projects: ["פרויקטים", "المشاريع", "Projects"],
   nav_budgets: ["תקציבים", "الميزانيات", "Budgets"],
   nav_alerts: ["התראות", "التنبيهات", "Alerts"],

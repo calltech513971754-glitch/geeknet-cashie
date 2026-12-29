@@ -1843,7 +1843,7 @@ pub fn run() {
 }
 
 /// The state of a running app over a data folder of a test.
-#[cfg(test)]
+#[cfg(all(test, unix))] // its only user runs a stand-in program that is a shell script
 pub(crate) fn test_state(dir: &std::path::Path) -> AppState {
     AppState {
         inner: Mutex::new(Inner { data_dir: dir.to_path_buf(), demo: false, store: Store::open(&dir.join("cashier.sqlite")).unwrap() }),
