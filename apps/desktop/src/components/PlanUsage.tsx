@@ -313,6 +313,7 @@ const WINDOW_H = { roomy: 42, compact: 24 };
 const GAP = 8;
 const COL_W = 380;
 const COL_NARROW = 272;
+const COL_SLIM = 196;
 const MISSING_H = { roomy: 106, compact: 84 };
 const WEEK_H = 20; // the "7 days" line; in a compact card it moves into the foot
 const accountHeight = (a: PlanAccountUsage, compact: boolean) => a.source === MISSING ? MISSING_H[compact ? "compact" : "roomy"]
@@ -342,9 +343,12 @@ export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: numbe
   if (fits) return { pages: roomy, compact: false, cols };
   const pages = split(true, cols);
   // two accounts on two pages look like one that was forgotten: narrower columns first, pages only when that isn't enough
-  const more = fit(COL_NARROW);
-  const narrow = pages.length > 1 && more > cols ? split(true, more) : pages;
-  return narrow.length < pages.length ? { pages: narrow, compact: true, cols: more } : { pages, compact: true, cols };
+  // (the slim card, name and percentages alone, is for a window where not even two narrow ones stand side by side)
+  for (const more of [fit(COL_NARROW), ...(fit(COL_NARROW) === 1 ? [fit(COL_SLIM)] : [])]) {
+    const narrow = pages.length > 1 && more > cols ? split(true, more) : pages;
+    if (narrow.length < pages.length) return { pages: narrow, compact: true, cols: more };
+  }
+  return { pages, compact: true, cols };
 }
 
 export function PlanUsage({ plans, provider, loading = false, onChanged }: { plans: PlanAccountUsage[]; provider: string | null; loading?: boolean; onChanged?: () => void }) {
@@ -390,7 +394,7 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
               : "עדיין לא התקבל נתון מכסה. ב־Claude הוא מגיע למנויי Pro/Max/Ultra אחרי חיבור Claude Code, וב־Codex אחרי הבקשה הראשונה."}
           </Empty>
         ) : (
-          <div className={`plans ${compact ? "compact" : ""} ${narrow ? "narrow" : ""}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          <div className={`plans ${compact ? "compact" : ""} ${narrow ? "narrow" : ""} ${narrow && (size.w + GAP) / cols < COL_NARROW ? "slim" : ""}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
             {(pages[at] ?? []).map((a) => (
               <div key={`${a.provider}:${a.account_id ?? a.account_label ?? "?"}:${a.source}`} className={`plan-account ${a.source === MISSING ? "missing" : ""}`} data-testid={a.source === MISSING ? "plan-missing" : "plan-account"}>
                 <div className="plan-head" title={`הערכים נמסרו על ידי ${TOOL[a.provider] ?? a.provider} מתוך המנוי שלך; אינם הערכה של האפליקציה`}>

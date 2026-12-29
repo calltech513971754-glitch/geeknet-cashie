@@ -1,6 +1,31 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-29 — several accounts, project summary, internal and customer reports
+### Added
+- Several Claude Code accounts on one computer are checked in one round and stand side by side on the main screen, also in a
+  small window. "הוספת חשבון Claude" signs one more in, in a folder of its own, so the others stay connected.
+- A notice each time an account is disconnected (Claude Code, Codex; Antigravity when another account takes its place), with
+  a button that opens the tool's own sign-in. The app never sees a password.
+- Filter by project, client, tool, account and days; a summary of a project over every account and tool, with chats added or
+  taken out by hand, details to choose, copy and CSV.
+- Client reports in two versions. Internal: AI work and cost per tool and in total, no account names, marked on every page.
+  Customer's: tasks, hours and the total, nothing about tools. Both right to left.
+- Two logos on a report, each can be moved, sized, cropped, zoomed and turned. The file holds only the part that is seen.
+- A report is shared (WhatsApp, mail) only after its file was opened and approved; a changed file needs a new approval. The
+  person presses "send" in WhatsApp or in the mail program; the app sends nothing.
+### Fixed
+- With `CLAUDE_CONFIG_DIR` set for the whole computer, the usual folder was asked as the other account, so one account was
+  read twice and the other never.
+- Two accounts without a conversation yet shared one card, and the newer quota hid the other account.
+- The cost of a task in a report comes from the same requests as the table of tools.
+### Changed
+- Making and previewing reports runs beside the window, and is much faster with a lot of work.
+- Project folders opened in an editor are no longer searched for Claude Code folders; the owner's own settings are.
+### Known
+- Grok gives no sign that an account was disconnected, and Antigravity none for a plain sign-out.
+- WhatsApp has no official way to attach a file from another program: the file is on the clipboard, Ctrl+V puts it in the chat.
+
 ## [Unreleased] - 2026-12-29 — the signed-in account, support, safer reports and backups, GeekNet look
 ### Added
 - Main screen: each subscription says whether it is signed in on this computer, its plan, when each quota resets (with the

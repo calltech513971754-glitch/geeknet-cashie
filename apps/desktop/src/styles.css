@@ -663,6 +663,9 @@ html[dir="ltr"] .conv-cell strong { text-align: left; }
 .plans.narrow .plan-foot { gap: 6px; }
 .plans.narrow .plan-foot .plan-live, .plans.narrow .plan-foot .plan-stale { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .plans.narrow .plan-foot .plan-month { flex: 0 0 auto; max-width: 7.5rem; }
+.plans.compact.slim .plan-line { grid-template-columns: minmax(0, 1fr) auto; }
+.plans.slim .plan-line .progress, .plans.slim .plan-reset, .plans.slim .plan-name, .plans.slim .plan-foot > :not(.plan-live, .plan-stale) { display: none; }
+.plans.slim .plan-status .badge { flex: 0 1 auto; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; }
 .plans:not(.narrow) .tight-words, .plans.narrow .roomy-words { display: none; }
 
 /* accounts: the notice of a disconnected one, and the list of Claude accounts */

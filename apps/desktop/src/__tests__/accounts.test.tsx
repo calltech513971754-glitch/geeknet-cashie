@@ -90,5 +90,6 @@ test("the copied command can't break out of its quotes", () => {
 test("two connected accounts share one page when narrower columns make it possible", () => {
   const a = (id: string) => ({ provider: "anthropic", account_id: id, windows: [{}, {}], source: "x" }) as unknown as PlanAccountUsage;
   expect(fitAccounts([a("1"), a("2")], { w: 640, h: 150 })).toMatchObject({ compact: true, cols: 2, pages: [[{}, {}]] });
-  expect(fitAccounts([a("1"), a("2")], { w: 400, h: 150 }).cols).toBe(1);
+  expect(fitAccounts([a("1"), a("2")], { w: 416, h: 150 })).toMatchObject({ cols: 2, pages: [[{}, {}]] }); // a small window: slim cards
+  expect(fitAccounts([a("1"), a("2")], { w: 380, h: 150 }).cols).toBe(1);
 });

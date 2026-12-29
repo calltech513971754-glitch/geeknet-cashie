@@ -2,6 +2,18 @@
 
 All runs use synthetic fixtures/mocks. **No live provider call was made** (no keys provided). "Not run" ≠ "passed".
 
+
+## Several accounts, project summary, two report versions — 2026-12-29
+| Check | Where | Result |
+|---|---|---|
+| Rust workspace tests, clippy, tsc, UI tests | Linux | passed |
+| Three Claude accounts in one round, one signed out behind the app's back, "connect again", adding an account, adding one that is there already | real app on Linux (Xvfb), stand-in for Claude Code | passed |
+| Separate QA pass: sums, by-hand choices, customer version, old reports, 20,000 conversations, 200,000 requests | throwaway tests | 2 blocking findings, fixed with tests; the rest fixed or listed under "Known" |
+| Separate security and privacy pass | throwaway tests | 1 blocking finding, fixed with tests |
+| Separate look pass at 1366x768, 1093x560, 760x700, 390x700, three languages | real app on Linux (Xvfb) | fixed: preview size, logo editor, narrow windows |
+| Printed PDFs of both versions | Windows CI (Edge) | see the CI artifact of the release |
+| WhatsApp, mail programs, clipboard, a real sign-in, notifications | Windows PC | **not run** |
+
 ## Round A — local first verification (commit 125d6c7, Linux container)
 - OS: Ubuntu 24.04 (container, x86_64); rustc 1.97.0; Node 22.23.5; Chrome headless for screenshots.
 - `cargo test --workspace --release` → 43 passed, 0 failed (core 17 unit + 12 integration, collector 7 + 2, launcher 3 Unix, desktop 2). Log: `qa-evidence/logs/roundA.txt`.
