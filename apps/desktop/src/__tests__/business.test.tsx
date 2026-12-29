@@ -53,6 +53,27 @@ describe("conversations", () => {
     await waitFor(() => expect(rename).toHaveBeenCalledWith("conv-2", "שם חדש"));
   });
 
+  it("what he types is not put back, also when he starts in the moment the details open", async () => {
+    const rename = vi.spyOn(biz, "renameConversation").mockResolvedValue();
+    render(<Conversations />);
+    fireEvent.click(await screen.findByText("מסך תשלום חדש"));
+    await new Promise<void>((done) => {
+      const see = new MutationObserver(() => {
+        const input = document.querySelector<HTMLInputElement>("[aria-label='שם ידני']");
+        if (!input) return;
+        see.disconnect();
+        fireEvent.change(input, { target: { value: "שם חדש" } });
+        done();
+      });
+      see.observe(document.body, { childList: true, subtree: true });
+    });
+    fireEvent.click(screen.getByText("שמור שם"));
+    await waitFor(() => expect(rename).toHaveBeenCalledWith("conv-2", "שם חדש"));
+    // another conversation shows its own name
+    fireEvent.click(screen.getByText("הדגמה: תיקון כפתור ייצוא"));
+    await waitFor(() => expect((screen.getByLabelText("שם ידני") as HTMLInputElement).value).not.toBe("שם חדש"));
+  });
+
   it("double-click on a conversation name opens its window", async () => {
     const open = vi.spyOn(biz, "openConversation").mockResolvedValue(true);
     render(<Conversations />);

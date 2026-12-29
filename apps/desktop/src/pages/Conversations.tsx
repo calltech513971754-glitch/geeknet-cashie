@@ -138,7 +138,7 @@ export function Conversations() {
         {filtering && <FilterDialog value={filter} projects={projects} total={ready ? data.total : null} onChange={setFilter} onClose={() => setFiltering(false)} />}
         {summary && <ProjectSummary projects={filter.projects.filter((p) => p !== 0)} onClose={() => { setSummary(false); loadProjects(); load(); }} />}
         {assigning && <AssignDialog ids={marked} projects={projects} onClose={() => setAssigning(false)} onDone={(m) => { setAssigning(false); setMarked([]); setSel(null); setMsg(m); load(); }} />}
-        {sel && <ConversationDetails c={sel} projects={projects} onClose={() => setSel(null)} onChanged={(m) => { setMsg(m); load(); }} />}
+        {sel && <ConversationDetails key={sel.id} c={sel} projects={projects} onClose={() => setSel(null)} onChanged={(m) => { setMsg(m); load(); }} />}
       </div>
     </div>
   );
@@ -176,7 +176,6 @@ function ConversationDetails({ c, projects, onClose, onChanged }: { c: Conversat
   const [proj, setProj] = useState(c.project_id ? String(c.project_id) : "");
   const [item, setItem] = useState(c.work_item_id ? String(c.work_item_id) : "");
   const [items, setItems] = useState<WorkRow[]>([]);
-  useEffect(() => { setTitle(c.manual_title ?? ""); setProj(c.project_id ? String(c.project_id) : ""); setItem(c.work_item_id ? String(c.work_item_id) : ""); }, [c]);
   useEffect(() => { if (proj) biz.workItems(Number(proj), null).then(setItems).catch(() => setItems([])); else setItems([]); }, [proj]);
   const act = async (f: () => Promise<unknown>, ok: string) => { try { await f(); onChanged(ok); } catch (e) { onChanged("שגיאה: " + String(e)); } };
   return (
