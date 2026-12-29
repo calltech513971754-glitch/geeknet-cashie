@@ -1,15 +1,16 @@
 //! Every Claude Code configuration folder on this computer, and the account each one signs in with.
 //!
 //! Claude Code keeps sessions, settings and its sign-in in `~/.claude` unless `CLAUDE_CONFIG_DIR`
-//! points elsewhere. People with two Claude accounts run the second one from its own folder: on the
-//! client's PC (2026-12-21) VS Code starts Claude Code with
-//! `"claudeCode.environmentVariables": [{"name": "CLAUDE_CONFIG_DIR", "value": "D:\\Settings\\.claude-second"}]`
-//! (account second), so none of those sessions, tokens, quotas or hooks reached the app.
+//! points elsewhere. People with two Claude accounts run the second one from its own folder, often through VS Code:
+//! `"claudeCode.environmentVariables": [{"name": "CLAUDE_CONFIG_DIR", "value": "D:\\Settings\\.claude-second"}]`,
+//! so none of those sessions, tokens, quotas or hooks reached the app.
 //!
 //! Found from: the default folder, `CLAUDE_CONFIG_DIR` of this process, and that VS Code setting
-//! (VS Code, VS Code Insiders, Cursor, Windsurf; default and named profiles, and the settings of the project
-//! folders opened in them), the same variable in the shell's start-up files, folders named `.claude…` in the home
-//! folder that hold a sign-in, and folders the app made for an account the owner added ([`set_added`]). Read-only.
+//! (VS Code, VS Code Insiders, Cursor, Windsurf; default and named profiles), the same variable in the shell's start-up
+//! files, folders named `.claude…` in the home folder that hold a sign-in, and folders the app made for an account the
+//! owner added ([`set_added`]). Only the owner's own files are asked: the settings of a project that was opened in an
+//! editor come from whoever wrote the project, and a folder found here is one that Claude Code is started with.
+//! Read-only. A path on another computer is never followed.
 //! The account comes from the folder's `.claude.json` → `oauthAccount` (`accountUuid`, `emailAddress`,
 //! `organizationUuid` only). `.credentials.json` is never opened.
 
@@ -35,6 +36,27 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 
+const MAX_SETTINGS: u64 = 1024 * 1024;
+const MAX_STATE: u64 = 32 * 1024 * 1024;
+
+/// An ordinary file of a sensible size; anything else is as if it was not there.
+fn read_small(p: &Path, max: u64) -> Option<String> {
+    use std::io::Read;
+    if !std::fs::metadata(p).ok().is_some_and(|m| m.is_file() && m.len() <= max) {
+        return None;
+    }
+    let mut s = String::new();
+    std::fs::File::open(p).ok()?.take(max).read_to_string(&mut s).ok()?;
+    Some(s)
+}
+
+/// `\\\\server\\share`, `\\\\?\\…`: touching one of these signs in to another computer.
+fn on_another_computer(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    let mut c = s.chars();
+    matches!((c.next(), c.next()), (Some('\\' | '/'), Some('\\' | '/')))
+}
+
 /// Same folder, spelled differently (case and slashes on Windows, a trailing separator).
 fn key(p: &Path) -> String {
     let s = p.to_string_lossy().replace('\\', "/");
@@ -52,7 +74,8 @@ fn key(p: &Path) -> String {
 pub fn config_dir_values(settings: &str) -> Vec<String> {
     let mut out = vec![];
     let mut from = 0;
-    while let Some(i) = settings[from..].find("\"CLAUDE_CONFIG_DIR\"").map(|i| i + from) {
+    for _ in 0..50 {
+        let Some(i) = settings[from..].find("\"CLAUDE_CONFIG_DIR\"").map(|i| i + from) else { break };
         from = i + 1;
         let (Some(open), Some(close)) = (settings[..i].rfind('{'), settings[i..].find('}').map(|c| c + i)) else { continue };
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&settings[open..=close]) else { continue };
@@ -93,9 +116,8 @@ fn editor_settings_files() -> Vec<PathBuf> {
 static ADDED: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
 type Found = Option<(Instant, Vec<PathBuf>)>;
 static FOUND: Mutex<Found> = Mutex::new(None);
-/// Looking through the editor's projects takes many small files, so it is not done on every pass.
+/// The other places are looked through once in a while, not on every pass.
 const LOOK_EVERY: Duration = Duration::from_secs(300);
-const MAX_WORKSPACES: usize = 300;
 
 /// `~/.claude`, whether or not it exists yet.
 pub fn usual_dir() -> Option<ClaudeDir> {
@@ -118,28 +140,25 @@ pub fn config_dirs() -> Vec<ClaudeDir> {
         cands.push((PathBuf::from(d), false));
     }
     for f in editor_settings_files() {
-        if let Ok(s) = std::fs::read_to_string(&f) {
+        if let Some(s) = read_small(&f, MAX_SETTINGS) {
             cands.extend(config_dir_values(&s).into_iter().map(|v| (PathBuf::from(v), false)));
         }
     }
-    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
-    if found.as_ref().is_none_or(|(at, _)| at.elapsed() > LOOK_EVERY) {
-        *found = Some((Instant::now(), look_further()));
-    }
-    cands.extend(found.iter().flat_map(|(_, v)| v).map(|d| (d.clone(), false)));
+    let known = FOUND.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(at, _)| at.elapsed() <= LOOK_EVERY).map(|(_, v)| v.clone());
+    let further = known.unwrap_or_else(|| {
+        let v = look_further(); // files are read without the lock
+        *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), v.clone()));
+        v
+    });
+    cands.extend(further.into_iter().map(|d| (d, false)));
     dedupe(cands)
 }
 
 fn look_further() -> Vec<PathBuf> {
     let mut out = vec![];
-    for f in editor_workspace_files() {
-        if let Ok(s) = std::fs::read_to_string(&f) {
-            out.extend(config_dir_values(&s).into_iter().map(PathBuf::from));
-        }
-    }
     if let Some(h) = home() {
         for f in shell_files(&h) {
-            if let Ok(s) = std::fs::read_to_string(&f) {
+            if let Some(s) = read_small(&f, MAX_SETTINGS) {
                 out.extend(shell_values(&s, &h));
             }
         }
@@ -156,58 +175,10 @@ fn home_folders(home: &Path) -> Vec<PathBuf> {
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with(".claude") && e.file_name() != ".claude")
         .map(|e| e.path())
-        .filter(|p| p.is_dir() && std::fs::read_to_string(p.join(".claude.json")).is_ok_and(|s| account_from_state(&s).is_some()))
+        .filter(|p| p.is_dir() && read_small(&p.join(".claude.json"), MAX_STATE).is_some_and(|s| account_from_state(&s).is_some()))
         .collect();
     v.sort();
     v
-}
-
-/// `file:///d%3A/Projects/x` (VS Code's workspace list) → a path on this computer. Remote folders give `None`.
-fn local_file_uri(uri: &str) -> Option<PathBuf> {
-    let rest = uri.strip_prefix("file://")?;
-    let mut bytes = Vec::with_capacity(rest.len());
-    let b = rest.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        match b[i] {
-            b'%' => {
-                bytes.push(u8::from_str_radix(rest.get(i + 1..i + 3)?, 16).ok()?);
-                i += 3;
-            }
-            c => {
-                bytes.push(c);
-                i += 1;
-            }
-        }
-    }
-    let s = String::from_utf8(bytes).ok()?;
-    if !s.starts_with('/') {
-        return None; // file://server/share
-    }
-    let drive = s.as_bytes().get(2) == Some(&b':');
-    Some(PathBuf::from(if drive { &s[1..] } else { &s[..] }))
-}
-
-/// Settings files of the project folders that were opened in the editors, newest first.
-fn editor_workspace_files() -> Vec<PathBuf> {
-    let mut list: Vec<(std::time::SystemTime, PathBuf)> = vec![];
-    for user in editor_user_folders() {
-        let Ok(rd) = std::fs::read_dir(user.join("workspaceStorage")) else { continue };
-        for e in rd.flatten() {
-            let f = e.path().join("workspace.json");
-            let Ok(at) = std::fs::metadata(&f).and_then(|m| m.modified()) else { continue };
-            list.push((at, f));
-        }
-    }
-    list.sort_by_key(|x| std::cmp::Reverse(x.0));
-    let mut out = vec![];
-    for (_, f) in list.into_iter().take(MAX_WORKSPACES) {
-        let Some(v) = std::fs::read_to_string(&f).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { continue };
-        let uri = |k: &str| v.get(k).and_then(|x| x.as_str()).and_then(local_file_uri);
-        out.extend(uri("folder").map(|d| d.join(".vscode").join("settings.json")));
-        out.extend(uri("workspace")); // a .code-workspace file holds its settings itself
-    }
-    out
 }
 
 fn shell_files(home: &Path) -> Vec<PathBuf> {
@@ -253,7 +224,7 @@ fn dedupe(cands: Vec<(PathBuf, bool)>) -> Vec<ClaudeDir> {
     let mut seen = std::collections::HashSet::new();
     let mut out = vec![];
     for (root, is_default) in cands {
-        if !root.is_absolute() || !root.is_dir() || !seen.insert(key(&root)) {
+        if !root.is_absolute() || (!is_default && on_another_computer(&root)) || !root.is_dir() || !seen.insert(key(&root)) {
             continue;
         }
         out.push(ClaudeDir { root, is_default });
@@ -283,7 +254,7 @@ impl ClaudeDir {
 
     /// The account this folder is signed in with (from Claude Code's own state file).
     pub fn account(&self) -> DirAccount {
-        self.state_files().iter().find_map(|f| std::fs::read_to_string(f).ok().and_then(|s| account_from_state(&s))).unwrap_or_default()
+        self.state_files().iter().find_map(|f| read_small(f, MAX_STATE).and_then(|s| account_from_state(&s))).unwrap_or_default()
     }
 }
 
@@ -341,11 +312,21 @@ mod tests {
         assert_eq!(home_folders(h), vec![h.join(".claude-work")]);
         let text = "# export CLAUDE_CONFIG_DIR=/old\nalias work='CLAUDE_CONFIG_DIR=~/.claude-work claude'\nexport CLAUDE_CONFIG_DIR=\"$HOME/two words\"\nfunction w { $env:CLAUDE_CONFIG_DIR = \"D:\\cc\\b\"; claude }\nCLAUDE_CONFIG_DIR=$OTHER/x\necho $CLAUDE_CONFIG_DIR";
         assert_eq!(shell_values(text, h), vec![h.join(".claude-work"), h.join("two words"), PathBuf::from("D:\\cc\\b")]);
-        assert_eq!(local_file_uri("file:///d%3A/My%20Work"), Some(PathBuf::from("d:/My Work")));
-        assert_eq!(local_file_uri("file:///home/x"), Some(PathBuf::from("/home/x")));
-        assert_eq!(local_file_uri("vscode-remote://ssh/x"), None);
-        assert_eq!(local_file_uri("file://server/share"), None);
-        assert_eq!(local_file_uri("file:///bad%zz"), None);
+    }
+
+    #[test]
+    fn only_ordinary_files_and_folders_of_this_computer() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("s.json");
+        std::fs::write(&f, "x".repeat(100)).unwrap();
+        assert_eq!(read_small(&f, 100).map(|s| s.len()), Some(100));
+        assert!(read_small(&f, 99).is_none() && read_small(d.path(), 99).is_none());
+        for p in [r"\\server\share\x", "//server/share", r"\\?\C:\x", r"\/server/x"] {
+            assert!(on_another_computer(Path::new(p)), "{p}");
+        }
+        assert!(!on_another_computer(Path::new(r"C:\Users\x")) && !on_another_computer(Path::new("/home/x")));
+        let many = r#"{"name":"CLAUDE_CONFIG_DIR","value":"/a"},"#.repeat(500);
+        assert_eq!(config_dir_values(&many).len(), 50);
     }
 
     #[test]

@@ -324,14 +324,14 @@ mod tests {
     fn reads_titles_and_cwd_only_and_custom_title_wins() {
         let dir = std::env::temp_dir().join(format!("geeknet-tr-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("C--proj")).unwrap();
-        let p = dir.join("C--proj").join("4fc27a22-6413-43fa-bb99-b2d66db21b48.jsonl");
+        let p = dir.join("C--proj").join("eeeeeeee-5555-4555-8555-eeeeeeeeeeee.jsonl");
         // an absolute path on every OS (on Windows "/tmp/x" is not absolute)
         let cwd = dir.join("MyProject");
-        let user = serde_json::json!({"type":"user","cwd": cwd.to_string_lossy(),"sessionId":"4fc27a22-6413-43fa-bb99-b2d66db21b48","message":{"role":"user","content":"SECRET PROMPT sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}).to_string();
+        let user = serde_json::json!({"type":"user","cwd": cwd.to_string_lossy(),"sessionId":"eeeeeeee-5555-4555-8555-eeeeeeeeeeee","message":{"role":"user","content":"SECRET PROMPT sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}).to_string();
         let lines = [
             r#"{"type":"queue-operation","operation":"enqueue"}"#.to_string(),
             user,
-            r#"{"type":"ai-title","aiTitle":"Fix the export button","sessionId":"4fc27a22-6413-43fa-bb99-b2d66db21b48"}"#.to_string(),
+            r#"{"type":"ai-title","aiTitle":"Fix the export button","sessionId":"eeeeeeee-5555-4555-8555-eeeeeeeeeeee"}"#.to_string(),
         ];
         std::fs::write(&p, lines.join("\n") + "\n").unwrap();
         let mut st = FileState::default();
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(st.cwd.as_deref(), Some(cwd.to_string_lossy().as_ref()));
         match pending(&p, &mut st) {
             Some(WriterMsg::TranscriptMeta { session_id, title, project }) => {
-                assert_eq!(session_id, "4fc27a22-6413-43fa-bb99-b2d66db21b48");
+                assert_eq!(session_id, "eeeeeeee-5555-4555-8555-eeeeeeeeeeee");
                 assert_eq!(title.as_deref(), Some("Fix the export button"));
                 assert_eq!(project.as_deref(), Some("MyProject"));
             }
@@ -371,7 +371,7 @@ mod tests {
         assert!(pending_session(&p, &mut st).is_none());
         let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
         use std::io::Write;
-        let line = r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\\workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#;
+        let line = r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\\Workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#;
         writeln!(f, "{line}").unwrap();
         drop(f);
         read_new(&p, &mut st).unwrap();
@@ -396,14 +396,14 @@ mod tests {
         std::fs::create_dir_all(dir.join("D--Workspace")).unwrap();
         let p = dir.join("D--Workspace").join("dddddddd-4444-4444-8444-dddddddddddd.jsonl");
         let a = |uuid: &str, out: u64| {
-            serde_json::json!({"type":"assistant","entrypoint":"claude-vscode","cwd":"D:\\workspace","uuid":uuid,"timestamp":"2026-12-20T11:41:05.000Z",
+            serde_json::json!({"type":"assistant","entrypoint":"claude-vscode","cwd":"D:\\Workspace","uuid":uuid,"timestamp":"2026-12-20T11:41:05.000Z",
                 "requestId":"req_011CabcDEF","message":{"id":"msg_01X","model":"claude-sonnet-5-5","role":"assistant",
                 "content":[{"type":"text","text":"SECRET ANSWER"}],
                 "usage":{"input_tokens":3,"cache_creation_input_tokens":1000,"cache_read_input_tokens":20000,"output_tokens":out}}})
             .to_string()
         };
         let lines = [
-            r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#.to_string(),
+            r#"{"type":"user","entrypoint":"claude-vscode","cwd":"D:\Workspace","timestamp":"2026-12-20T11:41:00.000Z","message":{"role":"user","content":"hi"}}"#.to_string(),
             a("u-1", 5),
             a("u-2", 420),
             r#"{"type":"assistant","requestId":"req_x","message":{"model":"<synthetic>","usage":"none"}}"#.to_string(),
