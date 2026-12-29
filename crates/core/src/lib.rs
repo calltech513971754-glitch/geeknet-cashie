@@ -1,4 +1,5 @@
 //! GeekNet_Cashier core library.
+pub mod accountwatch;
 pub mod anomaly;
 pub mod bankalert;
 pub mod biz;

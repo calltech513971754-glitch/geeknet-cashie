@@ -7,11 +7,15 @@
 //! (account oritu75), so none of those sessions, tokens, quotas or hooks reached the app.
 //!
 //! Found from: the default folder, `CLAUDE_CONFIG_DIR` of this process, and that VS Code setting
-//! (VS Code, VS Code Insiders, Cursor, Windsurf; default and named profiles). Read-only.
+//! (VS Code, VS Code Insiders, Cursor, Windsurf; default and named profiles, and the settings of the project
+//! folders opened in them), the same variable in the shell's start-up files, folders named `.claude…` in the home
+//! folder that hold a sign-in, and folders the app made for an account the owner added ([`set_added`]). Read-only.
 //! The account comes from the folder's `.claude.json` → `oauthAccount` (`accountUuid`, `emailAddress`,
 //! `organizationUuid` only). `.credentials.json` is never opened.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaudeDir {
@@ -62,8 +66,7 @@ pub fn config_dir_values(settings: &str) -> Vec<String> {
     out
 }
 
-/// Editor settings files that can carry the Claude Code extension's environment.
-fn editor_settings_files() -> Vec<PathBuf> {
+fn editor_user_folders() -> Vec<PathBuf> {
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
@@ -72,9 +75,13 @@ fn editor_settings_files() -> Vec<PathBuf> {
         std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| home().map(|h| h.join(".config")))
     };
     let Some(base) = base else { return vec![] };
+    ["Code", "Code - Insiders", "Cursor", "Windsurf"].iter().map(|app| base.join(app).join("User")).collect()
+}
+
+/// Editor settings files that can carry the Claude Code extension's environment.
+fn editor_settings_files() -> Vec<PathBuf> {
     let mut out = vec![];
-    for app in ["Code", "Code - Insiders", "Cursor", "Windsurf"] {
-        let user = base.join(app).join("User");
+    for user in editor_user_folders() {
         out.push(user.join("settings.json"));
         if let Ok(rd) = std::fs::read_dir(user.join("profiles")) {
             out.extend(rd.flatten().map(|e| e.path().join("settings.json")));
@@ -83,12 +90,30 @@ fn editor_settings_files() -> Vec<PathBuf> {
     out
 }
 
+static ADDED: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
+type Found = Option<(Instant, Vec<PathBuf>)>;
+static FOUND: Mutex<Found> = Mutex::new(None);
+/// Looking through the editor's projects takes many small files, so it is not done on every pass.
+const LOOK_EVERY: Duration = Duration::from_secs(300);
+const MAX_WORKSPACES: usize = 300;
+
+/// `~/.claude`, whether or not it exists yet.
+pub fn usual_dir() -> Option<ClaudeDir> {
+    Some(ClaudeDir { root: home()?.join(".claude"), is_default: true })
+}
+
+/// Folders of accounts the owner added in the app.
+pub fn set_added(dirs: Vec<PathBuf>) {
+    *ADDED.write().unwrap_or_else(|e| e.into_inner()) = dirs;
+}
+
 /// All Claude Code folders that exist, default first, each once.
 pub fn config_dirs() -> Vec<ClaudeDir> {
     let mut cands: Vec<(PathBuf, bool)> = vec![];
     if let Some(h) = home() {
         cands.push((h.join(".claude"), true));
     }
+    cands.extend(ADDED.read().unwrap_or_else(|e| e.into_inner()).iter().map(|d| (d.clone(), false)));
     if let Some(d) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         cands.push((PathBuf::from(d), false));
     }
@@ -97,7 +122,131 @@ pub fn config_dirs() -> Vec<ClaudeDir> {
             cands.extend(config_dir_values(&s).into_iter().map(|v| (PathBuf::from(v), false)));
         }
     }
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    if found.as_ref().is_none_or(|(at, _)| at.elapsed() > LOOK_EVERY) {
+        *found = Some((Instant::now(), look_further()));
+    }
+    cands.extend(found.iter().flat_map(|(_, v)| v).map(|d| (d.clone(), false)));
     dedupe(cands)
+}
+
+fn look_further() -> Vec<PathBuf> {
+    let mut out = vec![];
+    for f in editor_workspace_files() {
+        if let Ok(s) = std::fs::read_to_string(&f) {
+            out.extend(config_dir_values(&s).into_iter().map(PathBuf::from));
+        }
+    }
+    if let Some(h) = home() {
+        for f in shell_files(&h) {
+            if let Ok(s) = std::fs::read_to_string(&f) {
+                out.extend(shell_values(&s, &h));
+            }
+        }
+        out.extend(home_folders(&h));
+    }
+    out
+}
+
+/// `~/.claude-work` and the like: only a folder that Claude Code itself signed in from (its own `.claude.json` there
+/// names an account). A backup copy of `~/.claude` has none, because the default sign-in sits outside that folder.
+fn home_folders(home: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(home) else { return vec![] };
+    let mut v: Vec<PathBuf> = rd
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with(".claude") && e.file_name() != ".claude")
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && std::fs::read_to_string(p.join(".claude.json")).is_ok_and(|s| account_from_state(&s).is_some()))
+        .collect();
+    v.sort();
+    v
+}
+
+/// `file:///d%3A/Projects/x` (VS Code's workspace list) → a path on this computer. Remote folders give `None`.
+fn local_file_uri(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let mut bytes = Vec::with_capacity(rest.len());
+    let b = rest.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' => {
+                bytes.push(u8::from_str_radix(rest.get(i + 1..i + 3)?, 16).ok()?);
+                i += 3;
+            }
+            c => {
+                bytes.push(c);
+                i += 1;
+            }
+        }
+    }
+    let s = String::from_utf8(bytes).ok()?;
+    if !s.starts_with('/') {
+        return None; // file://server/share
+    }
+    let drive = s.as_bytes().get(2) == Some(&b':');
+    Some(PathBuf::from(if drive { &s[1..] } else { &s[..] }))
+}
+
+/// Settings files of the project folders that were opened in the editors, newest first.
+fn editor_workspace_files() -> Vec<PathBuf> {
+    let mut list: Vec<(std::time::SystemTime, PathBuf)> = vec![];
+    for user in editor_user_folders() {
+        let Ok(rd) = std::fs::read_dir(user.join("workspaceStorage")) else { continue };
+        for e in rd.flatten() {
+            let f = e.path().join("workspace.json");
+            let Ok(at) = std::fs::metadata(&f).and_then(|m| m.modified()) else { continue };
+            list.push((at, f));
+        }
+    }
+    list.sort_by_key(|x| std::cmp::Reverse(x.0));
+    let mut out = vec![];
+    for (_, f) in list.into_iter().take(MAX_WORKSPACES) {
+        let Some(v) = std::fs::read_to_string(&f).ok().and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { continue };
+        let uri = |k: &str| v.get(k).and_then(|x| x.as_str()).and_then(local_file_uri);
+        out.extend(uri("folder").map(|d| d.join(".vscode").join("settings.json")));
+        out.extend(uri("workspace")); // a .code-workspace file holds its settings itself
+    }
+    out
+}
+
+fn shell_files(home: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = [".bashrc", ".bash_profile", ".profile", ".zshrc", ".zprofile"].iter().map(|f| home.join(f)).collect();
+    for docs in [home.join("Documents"), home.join("OneDrive").join("Documents")] {
+        for shell in ["PowerShell", "WindowsPowerShell"] {
+            v.push(docs.join(shell).join("Microsoft.PowerShell_profile.ps1"));
+            v.push(docs.join(shell).join("profile.ps1"));
+        }
+    }
+    v
+}
+
+/// Folders given to `CLAUDE_CONFIG_DIR` in a shell start-up file. Only that one value is taken, and only a plain path
+/// (the home folder may be written as `~`, `$HOME`, `$env:USERPROFILE` or `%USERPROFILE%`).
+fn shell_values(text: &str, home: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for line in text.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
+        let mut rest = line;
+        while let Some(i) = rest.find("CLAUDE_CONFIG_DIR") {
+            rest = &rest[i + "CLAUDE_CONFIG_DIR".len()..];
+            let Some(v) = rest.trim_start().strip_prefix('=') else { continue };
+            let v = v.trim_start();
+            let raw = match v.chars().next() {
+                Some(q @ ('"' | '\'')) => v[1..].split(q).next(),
+                _ => v.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '"' | '\'')).next(),
+            };
+            let Some(raw) = raw.filter(|r| !r.is_empty() && r.len() < 500) else { continue };
+            let from_home = ["$env:USERPROFILE", "%USERPROFILE%", "${HOME}", "$HOME", "~"].iter().find_map(|p| raw.strip_prefix(p));
+            let path = match from_home {
+                Some(r) => home.join(r.trim_start_matches(['/', '\\'])),
+                None => PathBuf::from(raw),
+            };
+            if !path.to_string_lossy().contains(['$', '%', '`']) {
+                out.push(path);
+            }
+        }
+    }
+    out
 }
 
 fn dedupe(cands: Vec<(PathBuf, bool)>) -> Vec<ClaudeDir> {
@@ -176,6 +325,27 @@ mod tests {
         }"#;
         assert_eq!(config_dir_values(s), vec!["D:\\AgentSettings\\.claude-toby".to_string()]);
         assert!(config_dir_values(r#"{"a": "CLAUDE_CONFIG_DIR"}"#).is_empty());
+    }
+
+    #[test]
+    fn a_second_account_is_found_where_people_set_it() {
+        let d = tempfile::tempdir().unwrap();
+        let h = d.path();
+        let signed = r#"{"oauthAccount":{"accountUuid":"ee1eaf81-fb17-4c53-9f76-c23202568e4b","emailAddress":"b@b.co"}}"#;
+        for (dir, state) in [(".claude", Some(signed)), (".claude-work", Some(signed)), (".claude-backup", None)] {
+            std::fs::create_dir_all(h.join(dir).join("projects")).unwrap();
+            if let Some(s) = state {
+                std::fs::write(h.join(dir).join(".claude.json"), s).unwrap();
+            }
+        }
+        assert_eq!(home_folders(h), vec![h.join(".claude-work")]);
+        let text = "# export CLAUDE_CONFIG_DIR=/old\nalias work='CLAUDE_CONFIG_DIR=~/.claude-work claude'\nexport CLAUDE_CONFIG_DIR=\"$HOME/two words\"\nfunction w { $env:CLAUDE_CONFIG_DIR = \"D:\\cc\\b\"; claude }\nCLAUDE_CONFIG_DIR=$OTHER/x\necho $CLAUDE_CONFIG_DIR";
+        assert_eq!(shell_values(text, h), vec![h.join(".claude-work"), h.join("two words"), PathBuf::from("D:\\cc\\b")]);
+        assert_eq!(local_file_uri("file:///d%3A/My%20Work"), Some(PathBuf::from("d:/My Work")));
+        assert_eq!(local_file_uri("file:///home/x"), Some(PathBuf::from("/home/x")));
+        assert_eq!(local_file_uri("vscode-remote://ssh/x"), None);
+        assert_eq!(local_file_uri("file://server/share"), None);
+        assert_eq!(local_file_uri("file:///bad%zz"), None);
     }
 
     #[test]

@@ -501,21 +501,24 @@ impl Store {
                       CASE WHEN s.session_id LIKE 'codex-account:%' THEN substr(s.session_id, 15) END,
                       (SELECT account_id FROM requests q WHERE q.session_id = s.session_id AND q.account_id IS NOT NULL ORDER BY q.last_seen_at DESC LIMIT 1),
                       (SELECT l.account_id FROM plan_session_account h JOIN account_labels l ON lower(l.email) = lower(h.email)
-                        WHERE h.session_id = s.session_id ORDER BY l.last_seen_at DESC LIMIT 1))
+                        WHERE h.session_id = s.session_id ORDER BY l.last_seen_at DESC LIMIT 1)),
+                    (SELECT h.email FROM plan_session_account h WHERE h.session_id = s.session_id)
                FROM plan_limit_snapshots s
               WHERE s.id = (SELECT id FROM plan_limit_snapshots s2 WHERE s2.session_id = s.session_id AND s2.window = s.window ORDER BY s2.observed_at DESC, s2.id DESC LIMIT 1)",
         )?;
-        type Row = (String, String, String, f64, Option<String>, Option<String>, Option<String>, String, String, Option<String>);
+        type Row = (String, String, String, f64, Option<String>, Option<String>, Option<String>, String, String, Option<String>, Option<String>);
         let rows: Vec<Row> = st
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?)))?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?)))?
             .collect::<std::result::Result<_, _>>()?;
 
         use std::collections::BTreeMap;
-        // (provider, account) -> window -> best row ; plus sessions per account
-        let mut groups: BTreeMap<(String, Option<String>), BTreeMap<String, Row>> = BTreeMap::new();
-        let mut sessions: BTreeMap<(String, Option<String>), Vec<String>> = BTreeMap::new();
+        // (provider, account, e-mail while the account id is not known) -> window -> best row ; plus sessions per account.
+        // Two accounts without a known id must stay two: together, the newer quota hides the other account.
+        type Key = (String, Option<String>, Option<String>);
+        let mut groups: BTreeMap<Key, BTreeMap<String, Row>> = BTreeMap::new();
+        let mut sessions: BTreeMap<Key, Vec<String>> = BTreeMap::new();
         for row in rows {
-            let key = (row.0.clone(), row.9.clone());
+            let key = (row.0.clone(), row.9.clone(), row.10.as_ref().filter(|_| row.9.is_none()).map(|e| e.to_lowercase()));
             let ss = sessions.entry(key.clone()).or_default();
             if !ss.contains(&row.1) {
                 ss.push(row.1.clone());
@@ -532,8 +535,8 @@ impl Store {
         let week_start = (at - Duration::days(7)).to_rfc3339();
         let mut out = vec![];
         let mut listed: Vec<(String, String)> = vec![];
-        for ((provider, account), wins) in groups {
-            let sess = sessions.remove(&(provider.clone(), account.clone())).unwrap_or_default();
+        for ((provider, account, by_email), wins) in groups {
+            let sess = sessions.remove(&(provider.clone(), account.clone(), by_email.clone())).unwrap_or_default();
             let mut windows: Vec<PlanWindow> = vec![];
             let mut sources: Vec<String> = vec![];
             for (wname, r) in wins {
@@ -574,7 +577,7 @@ impl Store {
                     .query_row("SELECT email, organization_id FROM account_labels WHERE account_id=?1", [a], |x| Ok((x.get(0)?, x.get(1)?)))
                     .optional()?
                     .unwrap_or((None, None)),
-                None => (None, None),
+                None => (by_email, None),
             };
             let last_name: Option<String> = {
                 let mut q = String::from("SELECT session_name FROM session_meta WHERE session_name IS NOT NULL AND session_id IN (");
@@ -944,6 +947,23 @@ mod tests {
         assert_eq!(p.sessions, 1);
         let got: Vec<_> = p.windows.iter().map(|x| (x.window.as_str(), x.used_percentage)).collect();
         assert_eq!(got, vec![("five_hour", Some(30.0)), ("seven_day", Some(41.2)), ("seven_day:Fable", Some(12.0))]);
+    }
+
+    #[test]
+    fn two_signed_in_accounts_known_only_by_email_keep_their_own_quota() {
+        let mut s = Store::open_in_memory().unwrap();
+        let now = Utc::now();
+        let reset = (now + Duration::hours(2)).to_rfc3339();
+        let sign = |e: &str| crate::signin::SignIn { provider: "anthropic".into(), account_id: None, email: Some(e.into()), plan: None, seen_at: now, resets: None, month_tokens: None };
+        for (e, pct) in [("a@example.com", 80.0), ("b@example.com", 5.0)] {
+            let sid = usage_session_id(Some(e));
+            s.set_session_email(&sid, e).unwrap();
+            let w = WindowReport { window: "five_hour".into(), used_percentage: pct, resets_at: Some(reset.clone()), used_usd: None, limit_usd: None, observed_at: None };
+            s.record_status(&StatusReport { session_id: sid, session_name: None, model: None, client_version: None, windows: vec![w], observed_at: None }, "anthropic", "claude_usage_command").unwrap();
+        }
+        s.set_sign_ins("anthropic", &[sign("a@example.com"), sign("B@example.com")]).unwrap();
+        let got: Vec<_> = s.plan_usage(now).unwrap().into_iter().map(|p| (p.account_label.unwrap(), p.connected, p.windows[0].used_percentage)).collect();
+        assert_eq!(got, [("a@example.com".into(), Some(true), Some(80.0)), ("b@example.com".into(), Some(true), Some(5.0))]);
     }
 
     #[test]

@@ -637,3 +637,21 @@ dl.kv dd, .guard-ctx dd { margin: 0; overflow-wrap: anywhere; }
 .w-phone .home > .home-main { min-height: auto; flex: none; height: auto; }
 .w-phone .split > .split-pane { min-height: 22rem; height: auto; }
 .w-phone .split > .split-pane > * { height: 24rem; }
+
+/* a narrow subscription card: two accounts side by side also in a small window */
+.plans.narrow .plan-conv { display: none; }
+.plans.compact.narrow .plan-line { grid-template-columns: 5.4rem minmax(16px, 1fr) 2.4rem 5.7rem; gap: 5px; }
+.plans.narrow .plan-reset { font-size: var(--t-small); }
+.plans.narrow .plan-foot { gap: 6px; }
+.plans.narrow .plan-foot .plan-live, .plans.narrow .plan-foot .plan-stale { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.plans.narrow .plan-foot .plan-month { flex: 0 0 auto; max-width: 7.5rem; }
+
+/* accounts: the notice of a disconnected one, and the list of Claude accounts */
+.lost-popup .lost-row { display: flex; flex-direction: column; gap: 10px; }
+.lost-popup .lost-row + .lost-row { border-top: 1px solid var(--line2); padding-top: 14px; }
+.lost-popup .lost-row > p { margin: 0; }
+.lost-popup .offer-title { font-size: var(--t-read); overflow-wrap: anywhere; }
+.lost-msg { font-weight: 600; }
+.claude-accounts .claude-account { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
+.claude-accounts .who { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.claude-remove { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
