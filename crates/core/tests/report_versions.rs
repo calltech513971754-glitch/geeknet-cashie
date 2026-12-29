@@ -112,8 +112,9 @@ fn no_tool_model_account_or_ai_cost_can_reach_the_customer() {
     let seen = visible(&with_fonts(&customer));
     // the css has the words "main", "contain": look for AI as a word there, and for all the others anywhere
     let body = seen.split_once("</style>").unwrap();
+    let word = regex::Regex::new(r"(?-u:\b)ai(?-u:\b)").unwrap();
     for w in SECRET {
-        let found = if *w == "ai" { regex::Regex::new(r"(?-u:\b)ai(?-u:\b)").unwrap().is_match(body.1) } else { body.1.contains(w) || body.0.contains(w) };
+        let found = if *w == "ai" { word.is_match(body.1) } else { body.1.contains(w) || body.0.contains(w) };
         assert!(!found, "'{w}' is in the customer's version");
     }
     assert!(customer.contains("טופס Contact us, גרסה 2") && customer.contains("New form"), "his own texts are there");
@@ -178,7 +179,7 @@ fn the_customer_sees_tasks_hours_and_a_total_and_each_part_can_be_hidden() {
         render_html(&s.build_snapshot(&r).unwrap(), "summary")
     };
     let all = html(&|_| ());
-    for x in ["סיכום עבודה", "לקוח &lt;b&gt;לדוגמה&lt;/b&gt;", "<td>בוצע</td>", "<td>בביצוע</td>", ">03/12/2026<", ">4:00<", ">2,500.00 ₪<", "סך הכול לתשלום", "יתרה בבנק השעות", "תשלום תוך 30 יום", "אינו חשבונית מס"] {
+    for x in ["סיכום עבודה", "לקוח &lt;b&gt;לדוגמה&lt;/b&gt;", "<td>בוצע</td>", "<td>בביצוע</td>", ">03/12/2026<", ">4:00<", ">2,500.00 ₪<", "סך הכול לתשלום", "יתרה בבנק השעות: <bdi", "תשלום תוך 30 יום", "אינו חשבונית מס"] {
         assert!(all.contains(x), "{x}");
     }
     assert!(all.contains("New form"));
@@ -217,17 +218,19 @@ fn a_total_that_would_be_too_small_is_not_shown_and_the_reason_is_given() {
 fn everything_that_reads_from_left_to_right_is_isolated() {
     let (s, c, p, _) = setup();
     let snap = s.build_snapshot(&req(c, p)).unwrap();
+    let re = |x: &str| regex::Regex::new(x).unwrap();
+    let (iso_date, isolated, number) = (re(r"\d{4}-\d{2}-\d{2}"), re(r"<bdi[^>]*>[^<]*</bdi>|<[^>]*>"), re(r"\d[:/.]\d"));
     for kind in ["summary", "full"] {
         let html = render_html(&snap, kind);
         let body = html.split_once("</style>").unwrap().1;
         assert!(html.contains("<html lang=\"he\" dir=\"rtl\">") && !body.contains("<script"));
         assert!(body.contains("<bdi dir=\"ltr\">01/12/2026</bdi> עד <bdi dir=\"ltr\">31/12/2026</bdi>"), "{kind}");
         assert!(body.contains("<bdi>אתר Example Site (שלב ב)</bdi>") && body.contains("<bdi>טופס Contact us, גרסה 2</bdi>"), "{kind}");
-        assert!(!regex::Regex::new(r"\d{4}-\d{2}-\d{2}").unwrap().is_match(&visible(body)), "{kind}: no date like 2026-12-01");
+        assert!(!iso_date.is_match(&visible(body)), "{kind}: no date like 2026-12-01");
         // no number, amount or hour outside an isolate
-        let bare = regex::Regex::new(r"<bdi[^>]*>[^<]*</bdi>|<[^>]*>").unwrap().replace_all(body, " ").into_owned();
+        let bare = isolated.replace_all(body, " ").into_owned();
         assert!(!bare.contains('₪') && !bare.contains('$'), "{kind}");
-        assert!(!regex::Regex::new(r"\d[:/.]\d").unwrap().is_match(&bare), "{kind}: {bare}");
+        assert!(!number.is_match(&bare), "{kind}: {bare}");
     }
 }
 
