@@ -1203,6 +1203,7 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
             }
             store.watch_accounts("anthropic", &answers, true).map_err(err)?;
             let _ = app.emit("accounts-changed", ());
+            let _ = app.emit("data-changed", ()); // the cards say who is signed in
         }
         Ok(first)
     })();
