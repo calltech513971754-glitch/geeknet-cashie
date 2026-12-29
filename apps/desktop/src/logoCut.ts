@@ -39,7 +39,7 @@ export async function cutPicture(i: LogoInfo, p: LogoPlacement): Promise<string 
 }
 
 /** The same request, with the logos cut as they stand in this report. */
-export async function withCuts(q: ReportRequest): Promise<ReportRequest> {
+export async function withCuts<Q extends Pick<ReportRequest, "client_id" | "include_client_logo" | "logos" | "logo_cuts">>(q: Q): Promise<Q> {
   const info = await biz.reportLogos(q.client_id);
   const cut = (w: Which) => { const i = info[w], own = q.logos?.[w]; return i && (w === "business" || q.include_client_logo) ? cutPicture(i, own ? fit(own, i) : i.placement) : null; };
   const [business, client] = await Promise.all([cut("business"), cut("client")]);

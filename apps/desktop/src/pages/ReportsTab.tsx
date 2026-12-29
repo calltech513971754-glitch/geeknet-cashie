@@ -9,7 +9,7 @@ import { LogoEditor } from "../components/LogoEditor";
 import { checkHours, HoursDialog, HoursNote, type HoursQuestion } from "../components/ReportHours";
 import { ReportFileDialog } from "../components/ReportShare";
 import { withCuts } from "../logoCut";
-import type { LogoPair } from "../logoMath";
+import type { LogoCuts, LogoPair } from "../logoMath";
 
 const err = (e: unknown) => "שגיאה: " + String(e).replace(/^Error:\s*/, "").replace(/^invalid:\s*/, "");
 const defaults: CustomerOptions = { hours_per_task: true, dates: false, outcome: false, amounts: true, bank_balance: false, terms: true };
@@ -90,9 +90,12 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
   useEffect(() => { turn.current++; look.current++; setHours(undefined); setNotes([]); }, [client, projectId, r.from, r.to]);
   // a sum typed for one report, and places for one report, do not wander to another customer or period
   useEffect(() => { setTotal(null); }, [client, projectId, r.from, r.to]);
-  useEffect(() => { setLogos(null); }, [client]);
+  useEffect(() => { setLogos(null); seen.current++; setLoading(false); setHtml(null); }, [client]);
   const toTime = { label: "מעבר לרשומות השעות", run: openTime };
-  const reissue = (id: number) => ({ label: "הפקת גרסה מתוקנת", run: () => { setFileOf(null); setHtml(null); act(async () => { const x = await biz.reissueReport(id); setHours(undefined); return x; }, (x) => { const v = x as { number: string; version: number }; return `הופקה גרסה ${v.version} של דוח ${v.number}, עם השעות שאושרו עד עכשיו. ה־PDF שלה נמצא ברשימה. סכום ללקוח שהוקלד ביד נשאר כמו שהיה.`; }); } });
+  const reissue = (id: number) => ({ label: "הפקת גרסה מתוקנת", run: () => { setFileOf(null); setHtml(null); act(async () => {
+    const of = list.find((x) => x.id === id);
+    const cuts = of && (await withCuts({ client_id: of.client_id, include_client_logo: true, logos: null, logo_cuts: undefined as LogoCuts | undefined })).logo_cuts;
+    const x = await biz.reissueReport(id, cuts ?? null); setHours(undefined); return x; }, (x) => { const v = x as { number: string; version: number }; return `הופקה גרסה ${v.version} של דוח ${v.number}, עם השעות שאושרו עד עכשיו. ה־PDF שלה נמצא ברשימה. סכום ללקוח שהוקלד ביד נשאר כמו שהיה.`; }); } });
   const fixOf = (h: { check: HoursCheck | null; id?: number }) => (h.id == null ? toTime : h.check?.newer_version == null ? reissue(h.id) : undefined);
   /** Nothing goes out before the check. Different hours stop for a question; not known does not. */
   const checked = async (what: { id: number } | { request: ReportRequest }, label: string, go: () => void) => {
@@ -117,6 +120,15 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
     issuing.current = true;
     await act(async () => biz.issueReport(await withCuts(q)), (x) => `הופק דוח ${(x as { number: string }).number}: דוח פנימי וגרסת לקוח. שניהם ברשימה.`);
     issuing.current = false;
+  };
+  /** The customer's version is made in the same press, so what it says about AI is asked before and not after. */
+  const [words, setWords] = useState<{ q: ReportRequest; list: string[] } | null>(null);
+  const issueChecked = async (q: ReportRequest) => {
+    const mine = turn.current;
+    let list: string[] = [];
+    try { list = (await biz.previewReport(await withCuts(q), "summary")).customer.ai_words; } catch (e) { say(err(e)); return; }
+    if (mine !== turn.current) return;
+    if (list.length) setWords({ q, list }); else await issue(q);
   };
   /** The document, the hours check and the notes come together, from one reading. */
   const show = async (q: ReportRequest | null, k = kind) => {
@@ -152,7 +164,7 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
           <input aria-label="הערה לדוח הפנימי" placeholder="הערה פנימית (רשות)" value={r.note} onChange={(e) => setR({ ...r, note: e.target.value })} />
           {!html && versions}
           <button className="btn" disabled={client == null} title={client == null ? "קודם בוחרים לקוח" : undefined} aria-busy={loading} onClick={() => void show(req())}><Eye aria-hidden /> {loading ? "מכין תצוגה…" : "תצוגה מקדימה"}</button>
-          <button className="btn primary" disabled={client == null} title={client == null ? "קודם בוחרים לקוח" : undefined} onClick={() => { const q = req(); if (q) void checked({ request: q }, "הפקת הדוח בכל זאת", () => void issue(q)); }}>הפקת דוח</button>
+          <button className="btn primary" disabled={client == null} title={client == null ? "קודם בוחרים לקוח" : undefined} onClick={() => { const q = req(); if (q) void checked({ request: q }, "הפקת הדוח בכל זאת", () => void issueChecked(q)); }}>הפקת דוח</button>
         </div>
         {client == null && <p className="hint">בוחרים למעלה לקוח, ואפשר גם פרויקט.</p>}
         {total && <p className="hint">סכום ללקוח שהוקלד ביד: <Bidi>{total.amount} {signs[total.currency]}</Bidi></p>}
@@ -203,6 +215,16 @@ export function ReportsTab({ ov, clientId, projectId, say, openTime }: { ov: Biz
       {open === "options" && <CustomerOptionsDialog options={options} total={total} onClose={() => setOpen(null)} onSave={(o, t) => { setOptions(o); setTotal(t); biz.setCustomerOptions(o).catch((e) => say(err(e))); if (html) { setKind("summary"); void show(req(o, t), "summary"); } }} />}
       {open === "logos" && client != null && <LogoEditor clientId={client} start={logos} onClose={() => setOpen(null)} onSaved={(l) => { setLogos(l); if (html) void show(req(options, total, l)); }} />}
       {fileOf && <ReportFileDialog row={fileOf} onClose={() => setFileOf(null)} check={(go) => void checked({ id: fileOf.id }, "שיתוף בכל זאת", go)} />}
+      {words && (
+        <BizDialog title="הלקוח יראה שם של כלי AI" role="alertdialog" onClose={() => setWords(null)}>
+          <p>הטקסטים האלה מופיעים בגרסת הלקוח:</p>
+          <ul>{words.list.map((x) => <li key={x}><bdi>{x}</bdi></li>)}</ul>
+          <div className="actions">
+            <button className="btn primary" autoFocus onClick={() => setWords(null)}>חזרה לתיקון</button>
+            <button className="btn" onClick={() => { const { q } = words; setWords(null); void issue(q); }}>הפקת הדוח בכל זאת</button>
+          </div>
+        </BizDialog>
+      )}
       {ask && <HoursDialog q={ask} onClose={() => setAsk(null)} />}
     </>
   );
