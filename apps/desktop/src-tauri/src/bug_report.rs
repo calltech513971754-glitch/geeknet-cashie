@@ -1,26 +1,26 @@
-//! "Report a bug" (owner's request 2026-12-20).
+//! "Report a fault" (owner's requests 2026-12-20 and 2026-12-29).
 //!
-//! Destination, chosen so it needs no setup and no secret in the app: the report is saved in the app's data
-//! folder (`bug-reports/<time>/report.md` + `screenshot.png`), and the browser opens a pre-filled *new issue* page
-//! in the app's GitHub repository. The person signs in to GitHub in their own browser and presses "Submit";
-//! nothing is sent in the background. The screenshot cannot travel in a URL: the folder opens next to the
-//! browser so it can be dragged (or pasted) into the issue.
+//! A report goes straight from the app to a private inbox in the owner's own Cloudflare account
+//! (`cloud/reports/worker.js`): no GitHub page, no sign-in. The address only accepts reports; nobody can read one
+//! through it, so the app needs no key and carries none. A copy stays in the app's data folder
+//! (`bug-reports/<time>/`), also when sending fails, and the same report can then be sent again (`ref` keeps it one).
 //!
-//! Privacy: the repository is public. Technical details are limited to version, Windows version, data-schema
-//! version and recent app errors, all passed through `geeknet_core::redact` plus a local scrub of e-mail
-//! addresses, phone numbers and the Windows user name in paths. No message content, conversation names,
-//! client names or phone numbers from the app are included.
+//! Privacy: sent only on the owner's click. What the person wrote and the picture they chose go as they are; the
+//! technical details are limited to version, Windows version, data-schema version and recent app errors, all passed
+//! through `geeknet_core::redact` plus a local scrub of e-mail addresses, phone numbers and the Windows user name in
+//! paths. No message content, conversation names, client names or phone numbers from the app are included.
 
 use crate::{err, AppState, CmdResult};
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use tauri::{Manager, State};
 
-pub const ISSUE_BASE: &str = "https://github.com/calltech513971754-glitch/geeknet-cashie/issues/new";
-const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;
-/// GitHub rejects very long pre-fill URLs; keep the body well under that.
-const MAX_BODY_CHARS: usize = 5000;
+/// Accepts a report and answers its number. Write-only: there is no way to read reports here.
+pub const REPORT_URL: &str = "https://geeknet-cashier-reports.calltech513971754.workers.dev/report";
+const SETTING_SENT: &str = "bug_reports_sent";
+const MAX_IMAGE_BYTES: usize = 2_500_000;
 
 /// Remove secrets, e-mail addresses, phone numbers and the user's name in paths.
 pub fn scrub(input: &str) -> String {
@@ -36,17 +36,6 @@ pub fn scrub(input: &str) -> String {
     let mut out = geeknet_core::redact::redact(input);
     for (re, rep) in res {
         out = re.replace_all(&out, *rep).into_owned();
-    }
-    out
-}
-
-fn enc(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() * 3);
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
     }
     out
 }
@@ -84,48 +73,41 @@ pub fn tech_details(version: &str, os: &str, arch: &str, schema: i64, win: Optio
     s
 }
 
-pub fn issue_url(what: &str, details: Option<&str>, contact: Option<&str>, has_image: bool, folder_name: &str) -> String {
-    let what = scrub(what.trim());
-    let first = what.lines().next().unwrap_or("").trim();
-    let title = format!("דיווח על תקלה: {}", cut(if first.is_empty() { "ללא תיאור" } else { first }, 80));
-    let mut body = format!("### מה קרה?\n{}\n", cut(&what, 3000));
-    if has_image {
-        body.push_str(&format!("\n### צילום מסך\nנשמר במחשב ({folder_name}\\screenshot.png). גרור אותו לכאן לפני השליחה.\n"));
+/// Only what the server needs; empty fields stay out.
+fn body(version: &str, what: &str, details: Option<&str>, contact: Option<&str>, image: Option<&[u8]>, reference: &str) -> Value {
+    let mut v = json!({"app": "GeekNet_Cashier", "version": version, "what": cut(what.trim(), 4000), "ref": reference});
+    if let Some(d) = details {
+        v["details"] = json!(cut(d, 6000));
     }
     if let Some(c) = contact.map(str::trim).filter(|c| !c.is_empty()) {
-        body.push_str(&format!("\n### איך לחזור אליי\n{}\n", cut(c, 120)));
+        v["contact"] = json!(cut(c, 120));
     }
-    if let Some(d) = details {
-        body.push_str(&format!("\n### פרטים טכניים\n{d}"));
+    if let Some(i) = image {
+        v["image"] = json!(base64::engine::general_purpose::STANDARD.encode(i));
     }
-    format!("{ISSUE_BASE}?title={}&body={}&labels=bug", enc(&title), enc(&cut(&body, MAX_BODY_CHARS)))
+    v
 }
 
-fn open_path(p: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    std::process::Command::new("explorer").arg(p).spawn()?;
-    #[cfg(not(windows))]
-    std::process::Command::new("xdg-open").arg(p).spawn()?;
-    Ok(())
-}
-
-fn open_issue(url: &str) -> std::io::Result<()> {
-    debug_assert!(url.starts_with(ISSUE_BASE));
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).creation_flags(0x0800_0000).spawn()?;
+/// Post one report; the answer is its number.
+async fn post(url: &str, body: &Value) -> Result<String, String> {
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(45)).redirect(reqwest::redirect::Policy::none()).user_agent("GeekNet_Cashier").build().map_err(err)?;
+    let res = client.post(url).json(body).send().await.map_err(|_| "אין חיבור לשרת הדיווחים".to_string())?;
+    let status = res.status().as_u16();
+    if status == 429 {
+        return Err("נשלחו הרבה דיווחים ברצף. אפשר לנסות שוב בעוד דקה".into());
     }
-    #[cfg(not(windows))]
-    std::process::Command::new("xdg-open").arg(url).spawn()?;
-    Ok(())
+    if !(200..300).contains(&status) {
+        return Err(format!("שרת הדיווחים לא קיבל את הדיווח (HTTP {status})"));
+    }
+    let v: Value = res.json().await.map_err(err)?;
+    v["id"].as_str().filter(|s| (6..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).map(Into::into).ok_or_else(|| "לא התקבל מספר דיווח".into())
 }
 
 fn decode_png(b64: &str) -> Result<Vec<u8>, String> {
     let raw = b64.split_once("base64,").map(|x| x.1).unwrap_or(b64);
     let bytes = base64::engine::general_purpose::STANDARD.decode(raw.trim()).map_err(err)?;
     if bytes.len() > MAX_IMAGE_BYTES {
-        return Err("התמונה גדולה מדי (עד 12MB)".into());
+        return Err("התמונה גדולה מדי (עד 2.5MB)".into());
     }
     if !bytes.starts_with(&[0x89, b'P', b'N', b'G']) && !bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         return Err("התמונה חייבת להיות PNG או JPG".into());
@@ -148,44 +130,66 @@ pub fn bug_report_details(app: tauri::AppHandle, state: State<AppState>, errors:
     Ok(tech_details(&version, std::env::consts::OS, std::env::consts::ARCH, schema, windows_version().as_deref(), &errors))
 }
 
-/// Save the report locally, open the folder (when there is a screenshot) and the pre-filled GitHub issue.
+/// Save the report on this computer and send it to the private inbox. `reference` is the page's id of this report:
+/// sending the same one again after a failure never makes a second report.
 #[tauri::command]
-pub fn send_bug_report(
+#[allow(clippy::too_many_arguments)]
+pub async fn send_bug_report(
     app: tauri::AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     what: String,
     include_details: bool,
     errors: Vec<String>,
     contact: Option<String>,
     image: Option<String>,
+    reference: String,
 ) -> CmdResult<Value> {
     if what.trim().is_empty() {
         return Err("כתוב מה קרה".into());
     }
+    let reference = uuid::Uuid::parse_str(&reference).map_err(err)?.to_string();
     let (version, schema, data_dir) = app_facts(&app, &state)?;
     let details = include_details.then(|| tech_details(&version, std::env::consts::OS, std::env::consts::ARCH, schema, windows_version().as_deref(), &errors));
     let img = image.as_deref().filter(|s| !s.is_empty()).map(decode_png).transpose()?;
-    let name = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
-    let dir = data_dir.join("bug-reports").join(&name);
-    std::fs::create_dir_all(&dir).map_err(err)?;
-    let mut md = format!("# דיווח על תקלה {name}\n\n## מה קרה?\n{}\n", what.trim());
-    if let Some(c) = contact.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+    let dir = data_dir.join("bug-reports").join(&reference);
+    let copy = save_copy(&dir, &what, details.as_deref(), contact.as_deref(), img.as_deref());
+    let id = post(REPORT_URL, &body(&version, &what, details.as_deref(), contact.as_deref(), img.as_deref(), &reference)).await?;
+    if copy.is_ok() {
+        let _ = std::fs::write(dir.join("number.txt"), &id);
+    }
+    tracing::info!("bug report {id} sent");
+    let first: String = what.trim().lines().next().unwrap_or("").chars().take(100).collect();
+    let row = json!({"id": id, "at": chrono::Utc::now().to_rfc3339(), "what": first, "has_image": img.is_some()});
+    state.store(|s| {
+        let mut list: Vec<Value> = s.get_setting(SETTING_SENT)?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        list.retain(|r| r["id"] != row["id"]);
+        list.insert(0, row.clone());
+        list.truncate(50);
+        s.set_setting(SETTING_SENT, &serde_json::to_string(&list)?)
+    })?;
+    Ok(row)
+}
+
+/// Reports sent from this computer, newest first (number, time, first line).
+#[tauri::command]
+pub fn sent_bug_reports(state: State<AppState>) -> CmdResult<Value> {
+    Ok(state.store(|s| s.get_setting(SETTING_SENT))?.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!([])))
+}
+
+fn save_copy(dir: &Path, what: &str, details: Option<&str>, contact: Option<&str>, img: Option<&[u8]>) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut md = format!("# דיווח על תקלה\n\n## מה קרה?\n{}\n", what.trim());
+    if let Some(c) = contact.map(str::trim).filter(|c| !c.is_empty()) {
         md.push_str(&format!("\n## איך לחזור אליי\n{c}\n"));
     }
-    if let Some(d) = &details {
+    if let Some(d) = details {
         md.push_str(&format!("\n## פרטים טכניים\n{d}"));
     }
-    std::fs::write(dir.join("report.md"), md).map_err(err)?;
-    if let Some(b) = &img {
-        std::fs::write(dir.join("screenshot.png"), b).map_err(err)?;
+    std::fs::write(dir.join("report.md"), md)?;
+    if let Some(b) = img {
+        std::fs::write(dir.join(if b.starts_with(&[0xFF]) { "screenshot.jpg" } else { "screenshot.png" }), b)?;
     }
-    let url = issue_url(&what, details.as_deref(), contact.as_deref(), img.is_some(), &name);
-    open_issue(&url).map_err(err)?;
-    if img.is_some() {
-        let _ = open_path(&dir);
-    }
-    tracing::info!("bug report saved in bug-reports/{name}");
-    Ok(json!({ "folder": dir.to_string_lossy(), "url": url, "has_image": img.is_some() }))
+    Ok(())
 }
 
 /// Picture of the app window as it is on screen now (PNG, base64). Windows only: the screen area under the
@@ -245,12 +249,32 @@ mod tests {
     }
 
     #[test]
-    fn issue_url_is_prefilled_on_the_repo_and_encoded() {
-        let u = issue_url("הכפתור לא עובד\nפרטים", Some("- גרסה: 1"), Some(""), true, "2026-12-20_12-00-00");
-        assert!(u.starts_with(ISSUE_BASE));
-        assert!(!u.contains(' ') && !u.contains('\n') && u.contains("labels=bug"));
-        assert!(!u.contains("%D7%90%D7%99%D7%9A%20%D7%9C%D7%97%D7%96%D7%95%D7%A8"), "empty contact must not add a section");
-        assert!(u.len() < 8000 * 3);
+    fn the_body_holds_only_what_was_chosen() {
+        let b = body("0.1.66", " נתקע ", None, Some(" "), None, "r");
+        assert_eq!(b, json!({"app": "GeekNet_Cashier", "version": "0.1.66", "what": "נתקע", "ref": "r"}));
+        let b = body("1", "x", Some("- גרסה: 1"), Some("a@b.co"), Some(&[0xFF, 0xD8, 0xFF]), "r");
+        assert_eq!((b["details"].as_str(), b["contact"].as_str(), b["image"].as_str()), (Some("- גרסה: 1"), Some("a@b.co"), Some("/9j/")));
+    }
+
+    #[tokio::test]
+    async fn sends_and_reads_the_number_and_says_why_it_failed() {
+        use std::io::{Read, Write};
+        let serve = |answer: &'static str| {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/report", l.local_addr().unwrap());
+            std::thread::spawn(move || {
+                let (mut c, _) = l.accept().unwrap();
+                let mut buf = [0u8; 8192];
+                let _ = c.read(&mut buf).unwrap();
+                c.write_all(answer.as_bytes()).unwrap();
+            });
+            url
+        };
+        let ok = serve("HTTP/1.1 201 Created\r\ncontent-length: 27\r\nconnection: close\r\n\r\n{\"id\":\"GC-20261229-7F3KQ2\"}");
+        assert_eq!(post(&ok, &json!({})).await.unwrap(), "GC-20261229-7F3KQ2");
+        let busy = serve("HTTP/1.1 429 Too Many\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+        assert!(post(&busy, &json!({})).await.unwrap_err().contains("דקה"));
+        assert!(post("http://127.0.0.1:9/report", &json!({})).await.unwrap_err().contains("אין חיבור"));
     }
 
     #[test]

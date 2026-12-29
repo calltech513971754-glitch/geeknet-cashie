@@ -2,7 +2,6 @@ import { useState } from "react";
 import { api } from "../api";
 import { Card } from "../components/common";
 import type { AppInfo } from "../types";
-import { BugReportCard } from "../components/BugReport";
 import { autoUpdateOn, setAutoUpdate } from "../components/AutoUpdater";
 
 export function Updates({ info }: { info: AppInfo | null }) {
@@ -28,13 +27,11 @@ export function Updates({ info }: { info: AppInfo | null }) {
   };
   return (
     <>
-      <div className="page-head"><h2>GitHub ועדכונים</h2></div>
+      <div className="page-head"><h2>עדכונים</h2></div>
       <Card title="גרסה">
         <dl className="kv">
           <dt>גרסה מותקנת</dt><dd className="ltr">{info?.version ?? "—"}</dd>
-          <dt>מערכת</dt><dd className="ltr">{info ? `${info.os} / ${info.arch}` : "—"}</dd>
-          <dt>גרסת סכמת נתונים</dt><dd className="ltr">{info?.schema_version ?? "—"}</dd>
-          <dt>מאגר קוד</dt><dd className="ltr">github.com/calltech513971754-glitch/geeknet-cashie</dd>
+          <dt>מגיע מ־</dt><dd>המאגר של התוכנה ב־<bdi>GitHub</bdi>, רק גרסאות חתומות</dd>
         </dl>
       </Card>
       <Card title="עדכון אוטומטי">
@@ -54,7 +51,6 @@ export function Updates({ info }: { info: AppInfo | null }) {
           {" "}ה־installer אינו חתום ב־Authenticode עד שיתווסף תעודת חתימת קוד, ולכן Windows SmartScreen עשוי להזהיר.
         </p>
       </Card>
-      <BugReportCard />
     </>
   );
 }

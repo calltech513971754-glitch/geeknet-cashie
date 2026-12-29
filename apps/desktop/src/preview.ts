@@ -93,7 +93,8 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "antigravity_local_refresh": return { state: "not_running", on: true };
       case "notify_user": return null;
       case "bug_report_details": return `- גרסה: 0.1.0\n- מערכת: browser / -\n- Windows: לא ידוע\n- סכמת נתונים: 1\n- שגיאות אחרונות: ${(args.errors as string[] | undefined)?.length ?? 0}`;
-      case "send_bug_report": return { folder: "(תצוגת דפדפן: לא נשמר)", url: "", has_image: Boolean(args.image) };
+      case "send_bug_report": return { id: "GC-20261229-DEMO22", at: new Date().toISOString(), what: String(args.what), has_image: Boolean(args.image) };
+      case "sent_bug_reports": return [{ id: "GC-20261228-DEMO77", at: new Date(Date.now() - 86400_000).toISOString(), what: "דוגמה: הטבלה לא נטענה", has_image: true }];
       case "tool_status": return [
         { tool: "claude_code", state: "counted", observations: 12, last_at: new Date().toISOString() },
         { tool: "codex", state: "waiting", observations: 0, last_at: null },

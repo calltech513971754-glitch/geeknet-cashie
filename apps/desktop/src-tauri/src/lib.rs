@@ -14,6 +14,7 @@ mod agy_usage;
 mod antigravity_local;
 mod claude_app_window;
 mod claude_usage;
+mod codex_account;
 mod demo;
 mod env_probe;
 mod providers;
@@ -1059,8 +1060,10 @@ fn grok_telemetry_apply(state: State<AppState>, force: bool) -> CmdResult<Value>
 }
 
 /// One `/usage` check (for one Claude Code folder) → state; the windows are stored under the account's e-mail.
-fn claude_usage_one(store: &Store, app: &AppHandle, exe: Option<&str>, cwd: &std::path::Path, dir: Option<&std::path::Path>) -> Result<Value, String> {
-    Ok(match claude_usage::check_in(exe, cwd, dir) {
+fn claude_usage_one(store: &Store, app: &AppHandle, exe: Option<&str>, cwd: &std::path::Path, dir: Option<&std::path::Path>, who: &mut Vec<Option<claude_usage::Auth>>) -> Result<Value, String> {
+    let (auth, outcome) = claude_usage::check_who(exe, cwd, dir);
+    who.push(auth);
+    Ok(match outcome {
         claude_usage::Outcome::Report { windows, email } => {
             let sid = geeknet_core::plan::usage_session_id(email.as_deref());
             if let Some(e) = &email {
@@ -1085,6 +1088,37 @@ fn claude_usage_one(store: &Store, app: &AppHandle, exe: Option<&str>, cwd: &std
     })
 }
 
+/// The Claude accounts signed in on this computer: what `auth status` answered per folder, else the account that
+/// folder's own state file names. Saved only when every folder was asked, so an account is never dropped by a failure.
+fn save_claude_sign_ins(store: &Store, who: &[Option<claude_usage::Auth>], dirs: &[Option<geeknet_collector::claude_dirs::ClaudeDir>]) -> CmdResult<()> {
+    let now = chrono::Utc::now();
+    let mut list: Vec<geeknet_core::signin::SignIn> = vec![];
+    let mut asked = false;
+    for (auth, dir) in who.iter().zip(dirs) {
+        let file = dir.as_ref().map(|d| d.account()).unwrap_or_default();
+        if auth.as_ref().is_some_and(|a| !a.logged_in) {
+            asked = true;
+            continue;
+        }
+        let a = auth.clone().unwrap_or_default();
+        let email = a.email.or(file.email.clone());
+        if email.is_none() && file.account_id.is_none() {
+            asked |= auth.is_some();
+            continue;
+        }
+        asked = true;
+        let same = email.is_some() && email.as_deref().map(str::to_lowercase) == file.email.as_deref().map(str::to_lowercase);
+        let account_id = file.account_id.filter(|_| same);
+        if !list.iter().any(|s| s.email == email && s.account_id == account_id) {
+            list.push(geeknet_core::signin::SignIn { provider: "anthropic".into(), account_id, email, plan: a.plan, seen_at: now, resets: None, month_tokens: None });
+        }
+    }
+    if asked {
+        store.set_sign_ins("anthropic", &list).map_err(err)?;
+    }
+    Ok(())
+}
+
 /// Run Claude Code's `/usage` once and store the plan windows (incl. per model). `manual` = the
 /// user asked: clears a previous "charged" stop. Returns the new state.
 fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
@@ -1101,12 +1135,15 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
         }
         let exe = store.get_setting(claude_usage::SETTING_EXE).map_err(err)?;
         let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
-        let mut first = claude_usage_one(&store, app, exe.as_deref(), &cwd, None)?;
+        let mut who = vec![];
+        let mut dirs = vec![geeknet_collector::claude_dirs::config_dirs().into_iter().find(|d| d.is_default)];
+        let mut first = claude_usage_one(&store, app, exe.as_deref(), &cwd, None, &mut who)?;
         // Claude Code's other folders (a second account run with CLAUDE_CONFIG_DIR): each its own check
         if first["state"] != "charged" {
             let mut others = vec![];
             for d in geeknet_collector::claude_dirs::config_dirs().into_iter().filter(|d| !d.is_default) {
-                let r = claude_usage_one(&store, app, exe.as_deref(), &cwd, Some(&d.root))?;
+                let r = claude_usage_one(&store, app, exe.as_deref(), &cwd, Some(&d.root), &mut who)?;
+                dirs.push(Some(d.clone()));
                 let stop = r["state"] == "charged";
                 others.push(json!({"folder": d.root.to_string_lossy(), "state": r["state"]}));
                 if stop {
@@ -1116,6 +1153,7 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
             if !others.is_empty() {
                 first["others"] = json!(others);
             }
+            save_claude_sign_ins(&store, &who, &dirs)?;
         }
         Ok(first)
     })();
@@ -1140,6 +1178,7 @@ async fn antigravity_local_run(app: &AppHandle) -> Value {
                 let mut changed = false;
                 if let Some(e) = &email {
                     changed |= s.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
+                    s.note_sign_in(geeknet_collector::antigravity_sign_in(e, None))?;
                     s.set_session_email(&r.session_id, e)?;
                 }
                 changed |= s.record_status(&r, antigravity_cli::PROVIDER, antigravity_local::SOURCE)?;
@@ -1614,6 +1653,7 @@ pub fn run() {
             // loop guard deadlines, stop queue, heartbeat and exchange rates live in the background
             biz_cmds::spawn_background(handle.clone());
             offers_cmds::spawn(handle.clone());
+            codex_account::spawn(handle.clone());
             build_tray(app)?;
             set_main_title(app.handle(), None);
             autostart_first_run(app.handle());
@@ -1689,6 +1729,10 @@ pub fn run() {
             claude_usage_state,
             claude_usage_refresh,
             set_claude_usage_auto,
+            codex_account::codex_account_state,
+            codex_account::codex_account_refresh,
+            codex_account::set_codex_account_auto,
+            codex_account::codex_use_reset,
             probe_environment,
             provider_diagnostics,
             session_cmds::session_controls,
@@ -1714,6 +1758,10 @@ pub fn run() {
             biz_cmds::delete_subscription,
             biz_cmds::set_subscription_power,
             biz_cmds::list_conversations,
+            biz_cmds::conversation_sum,
+            biz_cmds::saved_sums,
+            biz_cmds::save_sum,
+            biz_cmds::delete_sum,
             biz_cmds::rename_conversation,
             biz_cmds::rename_session,
             biz_cmds::set_project_alias,
@@ -1767,6 +1815,7 @@ pub fn run() {
             biz_cmds::open_reports_folder,
             bug_report::bug_report_details,
             bug_report::send_bug_report,
+            bug_report::sent_bug_reports,
             bug_report::capture_app_window,
             offers_cmds::offers_state,
             offers_cmds::offers_refresh,

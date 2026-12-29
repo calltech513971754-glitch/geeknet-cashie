@@ -1,4 +1,4 @@
-import { BarChart3, Bell, Briefcase, LineChart, MessagesSquare, BookOpen, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, Tag, User, Users } from "lucide-react";
+import { BarChart3, Info, LifeBuoy, Bell, Briefcase, LineChart, MessagesSquare, BookOpen, ChevronsLeft, ChevronsRight, Database, FolderGit2, FolderKanban, Home as HomeIcon, Layers, Monitor, PieChart, RefreshCw, Search, Settings as SettingsIcon, ShieldAlert, Tag, User, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, onDataChanged } from "./api";
 import { ProviderGlyph } from "./components/common";
@@ -6,8 +6,10 @@ import { LoopGuard } from "./components/LoopGuard";
 import { FablePopupOpener } from "./components/FableAlarm";
 import { ResetAlerts } from "./components/ResetAlerts";
 import { AutoUpdater } from "./components/AutoUpdater";
+import { BugReportDialog } from "./components/BugReport";
 import { OfferPopup } from "./components/OfferPopup";
 import { dirOf, LangCtx, providerTab, tFor, type Key, type Lang } from "./i18n";
+import { About } from "./pages/About";
 import { Accounts } from "./pages/Accounts";
 import { Agents } from "./pages/Agents";
 import { Alerts } from "./pages/Alerts";
@@ -21,17 +23,18 @@ import { Offers } from "./pages/Offers";
 import { Computers, Projects } from "./pages/Inventory";
 import { Reports } from "./pages/Reports";
 import { Settings } from "./pages/Settings";
+import { Support } from "./pages/Support";
 import { Updates } from "./pages/Updates";
 import { useOffers } from "./offers";
 import type { AppInfo } from "./types";
 import logoUrl from "./assets/geeknet-logo.png";
 
-type Page = "home" | "accounts" | "conversations" | "clients" | "charts" | "agents" | "computers" | "projects" | "budgets" | "alerts" | "offers" | "reports" | "updates" | "settings" | "guide";
+type Page = "home" | "accounts" | "conversations" | "clients" | "charts" | "agents" | "computers" | "projects" | "budgets" | "alerts" | "offers" | "reports" | "updates" | "support" | "about" | "settings" | "guide";
 
 const nav: [Page, Key, typeof HomeIcon][] = [
   ["home", "nav_overview", HomeIcon], ["accounts", "nav_accounts", Database], ["conversations", "nav_conversations", MessagesSquare], ["clients", "nav_clients", Briefcase],
   ["charts", "nav_charts", LineChart], ["agents", "nav_agents", Users], ["computers", "nav_computers", Monitor], ["projects", "nav_projects", FolderKanban], ["budgets", "nav_budgets", PieChart], ["alerts", "nav_alerts", ShieldAlert], ["offers", "nav_offers", Tag], ["reports", "nav_reports", BarChart3],
-  ["updates", "nav_updates", RefreshCw], ["settings", "nav_settings", SettingsIcon], ["guide", "nav_guide", BookOpen],
+  ["updates", "nav_updates", RefreshCw], ["support", "nav_support", LifeBuoy], ["settings", "nav_settings", SettingsIcon], ["guide", "nav_guide", BookOpen], ["about", "nav_about", Info],
 ];
 
 export default function App() {
@@ -43,6 +46,8 @@ export default function App() {
   const [pendingUpdate, setPendingUpdate] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [q, setQ] = useState("");
+  const [reporting, setReporting] = useState(false);
+  const [reportsKey, setReportsKey] = useState(0);
 
   const reload = useCallback(() => { api.appInfo().then(setInfo).catch(() => {}); setRefreshKey((k) => k + 1); }, []);
   useEffect(() => { reload(); }, [reload]);
@@ -135,11 +140,14 @@ export default function App() {
           {page === "offers" && <Offers offers={offers} />}
           {page === "reports" && <Reports />}
           {page === "updates" && <Updates info={info} />}
+          {page === "support" && <Support onReport={() => setReporting(true)} refreshKey={reportsKey} />}
+          {page === "about" && <About info={info} />}
           {page === "settings" && <Settings info={info} reload={reload} />}
           {page === "guide" && <Guide />}
         </main>
 
         {(!info?.demo || info.preview) && <OfferPopup offers={offers} />}
+        {reporting && <BugReportDialog onClose={() => setReporting(false)} onSent={() => setReportsKey((k) => k + 1)} />}
         <LoopGuard />
         <ResetAlerts />
         <FablePopupOpener />

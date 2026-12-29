@@ -9,7 +9,8 @@
 //! * a result is accepted only when it carries `usage_report`;
 //! * if the run shows any model turn or cost, automatic checks stop until the user retries by hand.
 //!
-//! No credentials are read; `claude auth status` output is parsed for `loggedIn` and `email` only
+//! No credentials are read; `claude auth status` output is parsed for `loggedIn`, `email` and
+//! `subscriptionType` (the plan's name, to tell which offers concern this account) only
 //! and never logged.
 
 use geeknet_core::plan::{parse_usage_run, UsageRun, WindowReport};
@@ -155,13 +156,22 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// `claude auth status` → (logged in?, sign-in e-mail). Nothing else is kept.
-pub fn parse_auth_status(stdout: &str) -> Option<(bool, Option<String>)> {
+/// Who Claude Code is signed in as, by its own `auth status`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Auth {
+    pub logged_in: bool,
+    pub email: Option<String>,
+    pub plan: Option<String>,
+}
+
+/// `claude auth status` → signed in?, e-mail, plan name. Nothing else is kept.
+pub fn parse_auth_status(stdout: &str) -> Option<Auth> {
     let start = stdout.find('{')?;
     let v: Value = serde_json::from_str(stdout[start..].trim()).ok()?;
-    let logged = v.get("loggedIn")?.as_bool()?;
+    let logged_in = v.get("loggedIn")?.as_bool()?;
     let email = v.get("email").and_then(|e| e.as_str()).filter(|e| e.contains('@')).map(|e| e.chars().take(320).collect());
-    Some((logged, email))
+    let plan = v.get("subscriptionType").and_then(|p| p.as_str()).filter(|p| !p.is_empty() && p.len() <= 40 && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')).map(str::to_string);
+    Some(Auth { logged_in, email, plan })
 }
 
 // only the Unix end-to-end test calls it
@@ -170,27 +180,35 @@ pub fn check(configured_exe: Option<&str>, cwd: &Path) -> Outcome {
     check_in(configured_exe, cwd, None)
 }
 
-/// One check for the account of a Claude Code folder (`None` = Claude Code's usual one).
+#[cfg(all(test, unix))]
 pub fn check_in(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&Path>) -> Outcome {
-    let Some(exe) = find_claude(configured_exe) else { return Outcome::NotFound };
+    check_who(configured_exe, cwd, config_dir).1
+}
+
+/// One check for the account of a Claude Code folder (`None` = Claude Code's usual one).
+/// Also says who is signed in (`None` = Claude Code did not answer that).
+pub fn check_who(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&Path>) -> (Option<Auth>, Outcome) {
+    let Some(exe) = find_claude(configured_exe) else { return (None, Outcome::NotFound) };
     let auth = run_capture_in(&exe, &["auth", "status"], cwd, Duration::from_secs(30), config_dir).ok().and_then(|s| parse_auth_status(&s));
-    if let Some((false, _)) = auth {
-        return Outcome::LoginNeeded;
+    if auth.as_ref().is_some_and(|a| !a.logged_in) {
+        return (auth, Outcome::LoginNeeded);
     }
     let settings = match write_settings_file(cwd) {
         Ok(p) => p,
-        Err(e) => return Outcome::Failed(e.to_string()),
+        Err(e) => return (auth, Outcome::Failed(e.to_string())),
     };
     let out = match run_capture_in(&exe, &usage_args(&settings), cwd, Duration::from_secs(90), config_dir) {
         Ok(o) => o,
-        Err(e) => return Outcome::Failed(e),
+        Err(e) => return (auth, Outcome::Failed(e)),
     };
-    match parse_usage_run(&out) {
-        UsageRun::Report(windows) => Outcome::Report { windows, email: auth.and_then(|(_, e)| e) },
+    let email = auth.as_ref().and_then(|a| a.email.clone());
+    let outcome = match parse_usage_run(&out) {
+        UsageRun::Report(windows) => Outcome::Report { windows, email },
         UsageRun::NotLoggedIn => Outcome::LoginNeeded,
         UsageRun::Charged => Outcome::Charged,
         UsageRun::NoReport => Outcome::NoReport,
-    }
+    };
+    (auth, outcome)
 }
 
 #[cfg(test)]
@@ -210,10 +228,10 @@ mod tests {
     }
 
     #[test]
-    fn auth_status_keeps_only_login_and_email() {
+    fn auth_status_keeps_only_login_email_and_plan() {
         let s = r#"{"loggedIn":true,"authMethod":"claude.ai","email":"owner@example.com","orgId":"org-1","orgName":"X","subscriptionType":"max"}"#;
-        assert_eq!(parse_auth_status(s), Some((true, Some("owner@example.com".into()))));
-        assert_eq!(parse_auth_status(r#"{"loggedIn":false,"authMethod":"none"}"#), Some((false, None)));
+        assert_eq!(parse_auth_status(s), Some(Auth { logged_in: true, email: Some("owner@example.com".into()), plan: Some("max".into()) }));
+        assert_eq!(parse_auth_status(r#"{"loggedIn":false,"authMethod":"none"}"#), Some(Auth::default()));
         assert_eq!(parse_auth_status("not json"), None);
     }
 
