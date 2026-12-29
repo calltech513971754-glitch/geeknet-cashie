@@ -772,8 +772,12 @@ impl Store {
                 a.account_label = a.account_label.take().or_else(|| s.email.clone());
             }
         }
-        // what is signed in here comes first; the order inside each group stays
-        out.sort_by_key(|a| a.connected == Some(false));
+        // what is signed in here comes first, then what is not known; the order inside each group stays
+        out.sort_by_key(|a| match a.connected {
+            Some(true) => 0,
+            None => 1,
+            Some(false) => 2,
+        });
         Ok(())
     }
 

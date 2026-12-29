@@ -96,6 +96,13 @@ const he: Section[] = [
     "שינוי ביד: מסירים או מחזירים את הסימון ליד שיחה, או לוחצים \"הוספת שיחה אחרת\". \"חזרה לבחירה האוטומטית\" מבטלת את השינויים.",
     "ב\"מה מציגים\" בוחרים פירוטים, עמודות וסדר, והבחירה נשמרת. אפשר להעתיק את הסיכום כטקסט או לשמור אותו כקובץ CSV בתיקיית ההורדות.",
   ] },
+  { title: "15. כמה חשבונות, וחשבון שהתנתק", steps: [
+    "כל חשבונות Claude Code שנמצאו במחשב נבדקים יחד כל 10 דקות, וכל אחד מקבל כרטיס במסך הראשי.",
+    "חשבון נוסף: לוחצים על כפתור הפלוס בכרטיס \"מנויים ומכסות\" ואז \"הוספת חשבון Claude\". נפתח חלון של Claude Code, ומתחברים בו או בדפדפן. אם הדפדפן מחובר לחשבון אחר, עוברים קודם לחשבון הרצוי.",
+    "לכל חשבון שנוסף יש תיקייה נפרדת, ולכן האחרים נשארים מחוברים. כדי לעבוד איתו, מעתיקים את הפקודה שליד החשבון ומדביקים ב־PowerShell.",
+    "חשבון שהתנתק מקפיץ חלון. \"חיבור מחדש\" פותח את ההתחברות של הכלי עצמו. האפליקציה לא רואה את הסיסמה. \"לא לעקוב\" מפסיק את ההתראות על החשבון הזה.",
+    "ההתראה עובדת ב־Claude Code וב־Codex. ב־Antigravity היא מופיעה רק כשחשבון אחר תפס את המקום, ו־Grok לא מוסר מי מחובר.",
+  ] },
 ];
 
 // The buttons of screens that are only in Hebrew are named as they stand on the screen, with the meaning beside them.
@@ -190,6 +197,13 @@ const en: Section[] = [
     "Chats are chosen automatically: by the project of the chat, and without one, by its folder. Under \"תיקיות\" (folders) you assign a folder to the project. A folder is never assigned by itself.",
     "Changes by hand: untick or tick a chat, or press \"הוספת שיחה אחרת\" (add another chat). \"חזרה לבחירה האוטומטית\" (back to the automatic choice) undoes them.",
     "Under \"מה מציגים\" (what to show) choose break-downs, columns and order. The choice is kept. The summary can be copied as text or saved as a CSV file in the Downloads folder.",
+  ] },
+  { title: "15. Several accounts, and a disconnected one", steps: [
+    "All Claude Code accounts found on the computer are checked together every 10 minutes, and each has a card on the main screen.",
+    "One more account: press the plus button on the subscriptions card and then \"Add a Claude account\". A Claude Code window opens; sign in there or in the browser. If the browser is signed in to another account, switch to the right one first.",
+    "Each added account has a folder of its own, so the others stay connected. To work with it, copy the command beside the account and paste it in PowerShell.",
+    "A disconnected account opens a window. \"Connect again\" opens the tool's own sign-in. The app never sees the password. \"Stop following\" ends the notices about that account.",
+    "The notice works for Claude Code and Codex. For Antigravity it comes only when another account takes the place, and Grok does not say who is signed in.",
   ] },
 ];
 

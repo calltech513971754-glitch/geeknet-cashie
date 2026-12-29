@@ -1,3 +1,13 @@
+# Handoff — 2026-12-29 (several accounts, disconnected accounts)
+
+- `claude_dirs.rs` finds the folders (the owner's own settings only, no other computer's paths). `claude_usage_run` asks every folder
+  in one round; the usual folder is always asked without `CLAUDE_CONFIG_DIR`. `plan.rs::plan_usage` keeps accounts without an id apart by e-mail.
+- `accountwatch.rs`: `watch_accounts(provider, answers, whole)`. "Signed out" is asked twice before it counts, a missing folder counts
+  after two rounds, no answer changes nothing. `settings`: `account_watch`, `account_watch_ignored`.
+- `accounts.rs`: signs in with the tool's own program in a console window; added accounts live in `<data>/claude-accounts/account-*`
+  (`settings`: `claude_added_dirs`), are signed out by Claude Code itself, and only a folder made a moment ago is ever deleted.
+- Open: a real sign-in, `claude.cmd` and the console on Windows.
+
 # Handoff — 2026-12-29 (reports after QA)
 
 - A report reads the requests once (`Store::report_ai`). 200,000 requests, 20,000 conversations, 20 projects and 100 tasks: 0.16 s

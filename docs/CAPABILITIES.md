@@ -99,6 +99,8 @@ Other:
 | Fault report to the private inbox (text, picture with covered parts, number) | unit + UI tested, inbox tested; screenshot capture unverified on Windows | `bug_report.rs`, `BugReport.tsx`, `cloud/reports/` |
 | Account, quotas, month and saved resets from Codex itself | tested against a stand-in and a signed-out Codex; signed-in account unverified | `codex_account.rs` |
 | Use of a saved Codex reset | tested against a stand-in; a real reset unverified | `codex_account.rs`, `ResetDialog.tsx` |
+| Several Claude Code accounts at once, adding one, signing out of an added one | tested in the real app on Linux with a stand-in for Claude Code (three accounts, 2026-12-29); real sign-in and the Windows console **unverified** | `accounts.rs`, `claude_dirs.rs`, `claude_usage.rs`, `ClaudeAccounts.tsx` |
+| Notice of a disconnected account with "connect again" | Claude Code: tested as above. Codex: unit-tested. Antigravity: only when another account takes the place (it never says "signed out"). Grok: unsupported, it gives no sign | `accountwatch.rs`, `LostAccounts.tsx` |
 | Reset of Claude quotas from the app | unsupported by Anthropic for other programs: the button opens their page | `AccountLine.tsx` |
 | Reset of Google / Grok quotas from the app | unsupported by the makers | `AccountLine.tsx` |
 | Sum of several chats | tested | `convsum.rs`, `ConvSum.tsx` |
