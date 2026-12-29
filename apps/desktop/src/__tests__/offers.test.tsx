@@ -12,7 +12,7 @@ describe("offers pop-up", () => {
   it("stays on Esc and on a click outside, and closes only after every offer is answered", async () => {
     render(<App />);
     const box = await popup();
-    expect(box.textContent).toContain("1 מתוך 2");
+    expect(box.textContent).toContain("1 מתוך 3");
     fireEvent.keyDown(window, { key: "Escape" });
     fireEvent.keyDown(box, { key: "Escape" });
     fireEvent.click(box.parentElement!);
@@ -20,6 +20,8 @@ describe("offers pop-up", () => {
     fireEvent.click(within(box).getByText("אישור צפייה"));
     await waitFor(() => expect(screen.getByTestId("offer-popup").textContent).toContain("חודש חינם"));
     fireEvent.click(within(screen.getByTestId("offer-popup")).getByText("דחיית המבצע"));
+    await waitFor(() => expect(screen.getByTestId("offer-popup").textContent).toContain("איפוס שמור"));
+    fireEvent.click(within(screen.getByTestId("offer-popup")).getByText("אישור צפייה"));
     await waitFor(() => expect(screen.queryByTestId("offer-popup")).toBeNull());
     fireEvent.click(screen.getByTitle("חדשות ומבצעים"));
     expect((await screen.findByTestId("offer-demo-double")).textContent).toContain("נצפה");
@@ -27,7 +29,7 @@ describe("offers pop-up", () => {
   });
   it("does not come back for an answered offer", async () => {
     const first = render(<App />);
-    fireEvent.click(await screen.findByText("אישור צפייה לכולם (2)"));
+    fireEvent.click(await screen.findByText("אישור צפייה לכולם (3)"));
     await waitFor(() => expect(screen.queryByTestId("offer-popup")).toBeNull());
     first.unmount();
     render(<App />);

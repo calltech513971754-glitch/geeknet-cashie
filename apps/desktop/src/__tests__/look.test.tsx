@@ -321,7 +321,7 @@ describe("useDialog", () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
   it("every window of the app uses it", () => {
-    const later = ["components/OfferPopup.tsx", "pages/Clients.tsx"]; // changed in another branch at the same time; empty this list when they use the hook
+    const later: string[] = [];
     const boxes = Object.entries(sources).filter(([f]) => f.endsWith(".tsx") && !later.includes(f)).flatMap(([f, s]) => (s.match(/<div[^>]*role="(alert)?dialog"/g) ?? []).map((b) => ({ f, b })));
     expect(boxes.length).toBeGreaterThanOrEqual(9);
     expect(boxes.filter((x) => !x.b.includes("ref={")).map((x) => x.f)).toEqual([]);

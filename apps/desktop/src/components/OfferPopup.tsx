@@ -1,11 +1,13 @@
 // The pop-up of new offers (owner's request 2026-12-25): every offer waits for an answer, and the window closes only
 // by "seen" or "dismiss", never by itself, by Esc or by a click outside it. Several offers are pages of one window.
-import { BadgeCheck, ChevronLeft, ChevronRight, CircleHelp, ExternalLink, Tag } from "lucide-react";
-import { useContext, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { BadgeCheck, ChevronLeft, ChevronRight, CircleHelp, ExternalLink, RotateCcw, Tag, UserCheck, UserX } from "lucide-react";
+import { useContext, useState } from "react";
 import { createPortal } from "react-dom";
 import { dirOf, LangCtx } from "../i18n";
 import { ilDate, ilTime, leftText, offersApi, useOfferWords, type Offer, type OffersHook } from "../offers";
-import { ProviderGlyph } from "./common";
+import { useResetWords } from "../resets";
+import { ProviderGlyph, useDialog } from "./common";
+import { ResetDialog } from "./ResetDialog";
 
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, "");
 
@@ -27,9 +29,13 @@ export function OfferHead({ o }: { o: Offer }) {
 export function OfferBody({ o, onError }: { o: Offer; onError: (m: string) => void }) {
   const w = useOfferWords();
   const lang = useContext(LangCtx);
+  const rw = useResetWords();
+  const [ask, setAsk] = useState(false);
   const left = leftText(o, w);
+  const fit = o.fit && o.fit !== "other" ? o.fit : null;
   return (
     <>
+      {fit && <p className={`offer-fit ${fit}`} data-testid="offer-fit">{fit === "yes" ? <UserCheck size={15} aria-hidden /> : fit === "unknown" ? <CircleHelp size={15} aria-hidden /> : <UserX size={15} aria-hidden />} {w.fit[fit]}{fit === "yes" && o.fit_accounts?.length ? <>: <bdi className="ltr">{o.fit_accounts.join(", ")}</bdi></> : null}</p>}
       <dl className="offer-facts">
         <dt>{w.what}</dt><dd>{o.what[lang]}</dd>
         <dt>{w.who}</dt><dd>{o.who[lang]}</dd>
@@ -41,10 +47,12 @@ export function OfferBody({ o, onError }: { o: Offer; onError: (m: string) => vo
       </dl>
       <div className="offer-source">
         <span className={`badge nodot ${o.confirmed ? "ok" : "warn"}`}>{o.confirmed ? <BadgeCheck size={14} aria-hidden /> : <CircleHelp size={14} aria-hidden />}{o.confirmed ? w.confirmed : w.unconfirmed}</span>
+        {o.saved_reset && !o.ended && <button className="btn primary" onClick={() => setAsk(true)} data-testid="offer-reset"><RotateCcw size={15} aria-hidden /> {rw.use}</button>}
         <button className="btn" onClick={() => offersApi.open(o.id).catch((e) => onError(errText(e)))}>
           <ExternalLink size={15} aria-hidden /> {o.confirmed ? w.openMaker : w.openNews} <bdi className="ltr hint">{o.host}</bdi>
         </button>
       </div>
+      {ask && o.saved_reset && <ResetDialog target={{ accountId: o.saved_reset.account_id, creditId: o.saved_reset.credit_id, who: o.fit_accounts?.[0] ?? null, expiresAt: o.ends_at }} onClose={() => setAsk(false)} />}
     </>
   );
 }
@@ -55,19 +63,11 @@ export function OfferPopup({ offers }: { offers: OffersHook }) {
   const [at, setAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const back = useRef<Element | null>(null);
+  // it waits for an answer: Esc does nothing, and the window itself takes the focus, not a button
+  const box = useDialog(null);
   const waiting = offers.state?.popup_on ? offers.state.offers.filter((o) => o.pending) : [];
-  const open = waiting.length > 0;
   const i = Math.min(at, waiting.length - 1);
   const o = waiting[i];
-  // the window itself takes the focus, not a button: a key pressed while it comes up answers nothing
-  useEffect(() => {
-    if (!open) return;
-    back.current = document.activeElement;
-    box.current?.focus();
-    return () => { if (back.current instanceof HTMLElement) back.current.focus(); };
-  }, [open]);
   if (!o) return null;
 
   const reply = async (ids: string[], a: "seen" | "dismissed") => {
@@ -76,19 +76,12 @@ export function OfferPopup({ offers }: { offers: OffersHook }) {
     try { await offers.answer(ids, a); box.current?.focus(); } catch (e) { setMsg(errText(e)); }
     setBusy(false);
   };
-  const keepFocus = (e: KeyboardEvent) => {
-    if (e.key !== "Tab" || !box.current) return;
-    const all = [...box.current.querySelectorAll<HTMLElement>("button:not(:disabled)")];
-    const now = document.activeElement;
-    if (e.shiftKey && (now === all[0] || now === box.current)) { e.preventDefault(); all[all.length - 1].focus(); }
-    else if (!e.shiftKey && now === all[all.length - 1]) { e.preventDefault(); all[0].focus(); }
-  };
   const rtl = dirOf(lang) === "rtl";
   const Prev = rtl ? ChevronRight : ChevronLeft;
   const Next = rtl ? ChevronLeft : ChevronRight;
   return createPortal(
     <div className="drawer-bg offer-bg">
-      <div ref={box} className="card drawer more-dialog offer-popup" role="dialog" aria-modal="true" aria-label={`${w.newOffer}: ${o.title[lang]}`} tabIndex={-1} dir={dirOf(lang)} onKeyDown={keepFocus} data-testid="offer-popup">
+      <div ref={box} className="card drawer more-dialog offer-popup" role="dialog" aria-modal="true" aria-label={`${w.newOffer}: ${o.title[lang]}`} tabIndex={-1} dir={dirOf(lang)} data-testid="offer-popup">
         <div className="offer-top">
           <span className="offer-new"><Tag size={15} aria-hidden /> {w.newOffer}</span>
           {waiting.length > 1 && (

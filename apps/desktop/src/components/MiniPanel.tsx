@@ -49,7 +49,7 @@ export function MiniPanel() {
   const [now, setNow] = useState(Date.now());
   const load = useCallback(async () => {
     const [p, s, r] = await Promise.all([api.planUsage().catch(() => []), api.summary(startOfTodayIso()), api.listRuns()]);
-    setPlans(p); setSum(s); setRuns(r); setNow(Date.now());
+    setPlans(p.filter((a) => a.connected !== false)); setSum(s); setRuns(r); setNow(Date.now());
   }, []);
   useEffect(() => {
     load().catch((e) => setMsg(String(e)));

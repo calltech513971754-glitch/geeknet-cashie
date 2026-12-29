@@ -9,6 +9,8 @@ export type Offer = {
   id: string; maker: string; provider: string | null; kind: "reset" | "bonus" | "free" | "discount" | "news";
   published_at: string; ends_at: string | null; ends_exact: boolean; confirmed: boolean; url: string; host: string;
   title: OfferText; what: OfferText; who: OfferText; todo: OfferText;
+  /** does it concern an account signed in on this computer */
+  fit?: "yes" | "unknown" | "no" | "not_here" | "other"; fit_accounts?: string[]; saved_reset?: { account_id: string | null; credit_id: string | null } | null;
   ended: boolean; answer: OfferAnswer | null; pending: boolean;
 };
 export type OffersState = { offers: Offer[]; updated_at: string; last_check: string | null; last_error: string | null; popup_on: boolean };
@@ -36,6 +38,7 @@ const he = {
   check: "בדיקה עכשיו", checking: "בודק…", lastCheck: "נבדק", never: "עוד לא נבדק", updated: "הרשימה עודכנה",
   failed: "הבדיקה האחרונה לא הצליחה. מוצגת הרשימה האחרונה שהתקבלה, והבדיקה הבאה תהיה לבד בעוד חצי שעה.",
   popup: "חלון קופץ לכל מבצע חדש במחשב הזה",
+  fit: { yes: "מתאים למנוי שמחובר כאן", unknown: "לא ידוע אם המנוי שלך כלול", no: "לא למנוי שמחובר כאן", not_here: "הכלי הזה לא בשימוש במחשב הזה" },
   kind: { reset: "איפוס מכסה", bonus: "בונוס שימוש", free: "חינם", discount: "הנחה", news: "חדשות" },
 };
 type Words = typeof he;
@@ -53,6 +56,7 @@ const en: Words = {
   check: "Check now", checking: "Checking…", lastCheck: "Checked", never: "Not checked yet", updated: "List updated",
   failed: "The last check did not work. This is the last list received; the next check runs by itself in half an hour.",
   popup: "Pop-up for every new offer on this computer",
+  fit: { yes: "Fits the subscription signed in here", unknown: "Not known if your subscription is included", no: "Not for the subscription signed in here", not_here: "This tool is not used on this computer" },
   kind: { reset: "Quota reset", bonus: "Bonus usage", free: "Free", discount: "Discount", news: "News" },
 };
 const ar: Words = {
@@ -69,6 +73,7 @@ const ar: Words = {
   check: "فحص الآن", checking: "جارٍ الفحص…", lastCheck: "آخر فحص", never: "لم يتم الفحص بعد", updated: "تم تحديث القائمة",
   failed: "لم ينجح الفحص الأخير. تُعرض آخر قائمة وصلت، والفحص التالي تلقائي بعد نصف ساعة.",
   popup: "نافذة منبثقة لكل عرض جديد على هذا الحاسوب",
+  fit: { yes: "يناسب الاشتراك المتصل هنا", unknown: "غير معروف إن كان اشتراكك مشمولًا", no: "ليس للاشتراك المتصل هنا", not_here: "هذه الأداة غير مستخدمة على هذا الحاسوب" },
   kind: { reset: "إعادة ضبط الحصة", bonus: "استخدام إضافي", free: "مجاني", discount: "خصم", news: "أخبار" },
 };
 export const offerWords: Record<Lang, Words> = { he, en, ar };
