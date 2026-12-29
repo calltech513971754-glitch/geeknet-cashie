@@ -44,7 +44,7 @@ pub struct HoursCheck {
 impl Store {
     /// The check for a report that is about to be issued now.
     pub fn check_new_report(&self, req: &ReportRequest) -> Result<HoursCheck> {
-        self.compare_hours(&self.build_snapshot(req)?)
+        self.compare_hours(&self.snapshot_without_ai(req)?)
     }
 
     /// The check for a report that was already issued, against the hours approved today.
@@ -74,7 +74,7 @@ impl Store {
         self.issue_report(&request, actor, Some(&snap.number))
     }
 
-    fn compare_hours(&self, snap: &Snapshot) -> Result<HoursCheck> {
+    pub(crate) fn compare_hours(&self, snap: &Snapshot) -> Result<HoursCheck> {
         let r = &snap.request;
         let mut st = self.conn.prepare(
             "SELECT t.id, t.work_date, p.name, t.description, t.minutes, t.state FROM time_entries t JOIN biz_projects p ON p.id=t.project_id

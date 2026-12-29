@@ -1,18 +1,18 @@
 //! What a project cost in AI work, from every account and every tool together (owner's request 2026-12-29).
 //!
 //! Which requests belong to a project: the conversation's own project first, then the approved mapping of its folder
-//! (the same rule as `timeline::daily_series`), then the owner's own changes for that project ([`ProjectRules`]):
-//! conversations he added or took out by hand. A request is counted once, however many projects are asked for.
+//! then the owner's own changes for that project ([`ProjectRules`]): conversations he added or took out by hand.
+//! [`Belongs`] is that rule. The summary, the reports, the daily series and the list filters all ask it, so they agree.
+//! A request is counted once, however many projects are asked for.
 //! Real API money and the estimate for subscription work are never added to one number here (see `convsum::Sum`).
 
-use crate::biz::local_date;
 use crate::convsum::{Acc, Sum};
 use crate::store::{Result, Store, StoreError};
 use crate::subs::{resolve_title, AccountNames};
 use rusqlite::OptionalExtension;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// The owner's changes to the automatic choice, kept per project in `settings` (`project_rules:<id>`). Ids of `conversations`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -116,6 +116,71 @@ impl Default for ProjectView {
     }
 }
 
+/// A conversation as the counting needs it.
+pub(crate) struct Conv {
+    pub id: String,
+    pub project: Option<i64>,
+    pub tool: Option<String>,
+    pub task: Option<i64>,
+}
+
+/// Which work belongs to the chosen projects.
+pub(crate) struct Belongs {
+    /// By maker and then session: a session id alone is not unique across makers.
+    convs: HashMap<Option<String>, HashMap<String, Conv>>,
+    folders: HashMap<String, i64>,
+    /// (project, added by hand, taken out by hand)
+    rules: Vec<(i64, HashSet<String>, HashSet<String>)>,
+}
+
+impl Belongs {
+    pub fn conv(&self, provider: &Option<String>, session: Option<&str>) -> Option<&Conv> {
+        self.convs.get(provider)?.get(session?)
+    }
+
+    /// None = it is not the work of these projects.
+    pub fn choice(&self, conv: Option<&Conv>, folder: Option<&str>) -> Option<Choice> {
+        let project = conv.and_then(|c| c.project).or_else(|| folder.and_then(|f| self.folders.get(f).copied()));
+        let (mut added, mut removed) = (false, false);
+        for (p, inc, exc) in &self.rules {
+            match conv {
+                Some(c) if exc.contains(&c.id) => removed = true,
+                Some(c) if inc.contains(&c.id) => added = true,
+                _ if project == Some(*p) => return Some(Choice::Auto),
+                _ => {}
+            }
+        }
+        added.then_some(Choice::Added).or(removed.then_some(Choice::Removed))
+    }
+}
+
+/// The dollar rate of a day, looked up once for each day.
+#[derive(Default)]
+struct Rates(HashMap<chrono::NaiveDate, Option<Decimal>>);
+
+/// The AI work of one task in a report.
+#[derive(Default)]
+pub(crate) struct TaskAi {
+    /// Real API money and the estimate together. None = no request with a known price.
+    pub usd: Option<Decimal>,
+    pub models: BTreeSet<String>,
+}
+
+/// The AI work of a report, all of it from one reading of the same requests: the table by tool, the tasks and the time.
+#[derive(Default)]
+pub(crate) struct ReportAi {
+    /// Total and by tool only: no accounts and no conversations.
+    pub costs: ProjectCosts,
+    pub usd: Option<Decimal>,
+    /// None = no cost, or a day without a rate.
+    pub ils: Option<Decimal>,
+    /// None = no request with a known duration.
+    pub cumulative_secs: Option<i64>,
+    /// Without overlaps, also between projects.
+    pub wall_secs: Option<i64>,
+    pub tasks: HashMap<i64, TaskAi>,
+}
+
 /// One request that belongs to the scope, or would if its conversation had not been taken out by hand.
 struct Req {
     day: chrono::NaiveDate,
@@ -129,6 +194,24 @@ struct Req {
     tokens: Option<i64>,
     cost: Option<Decimal>,
     api: bool,
+    /// Start and end in ms. None = the duration is not known.
+    span: Option<(i64, i64)>,
+}
+
+/// (maker, name)
+type Key = (Option<String>, Option<String>);
+
+fn two((a, b): &Key) -> String {
+    format!("{}|{}", a.as_deref().unwrap_or(""), b.as_deref().unwrap_or(""))
+}
+
+fn busiest(mut v: Vec<CostRow>) -> Vec<CostRow> {
+    v.sort_by_key(|r| std::cmp::Reverse(r.sum.requests));
+    v
+}
+
+fn tool_rows(tools: BTreeMap<Key, Line>) -> Vec<CostRow> {
+    busiest(tools.into_iter().map(|(k, l)| l.row(two(&k), k.1, k.0)).collect())
 }
 
 #[derive(Default)]
@@ -149,6 +232,12 @@ impl Line {
             }
         }
     }
+    /// Dollars and shekels, real API money and the estimate together. No shekels when a day had no rate.
+    fn worth(&self) -> (Option<Decimal>, Option<Decimal>) {
+        let sum = |a: Option<Decimal>, b: Option<Decimal>| a.map_or(b, |a| Some(a + b.unwrap_or_default()));
+        let [(a, a_missing), (b, b_missing)] = self.ils;
+        (self.acc.worth(), sum(a, b).filter(|_| !a_missing && !b_missing))
+    }
     fn used(&self) -> bool {
         self.acc.count() > 0
     }
@@ -158,13 +247,60 @@ impl Line {
     }
 }
 
+/// Start and end of a request in ms, by its end or else by its measured duration.
+pub(crate) fn span_ms(start: &chrono::DateTime<chrono::FixedOffset>, ended: Option<&str>, latency_ms: Option<i64>) -> Option<(i64, i64)> {
+    let s = start.timestamp_millis();
+    let by_end = ended.and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok()).map(|e| e.timestamp_millis()).filter(|e| *e >= s);
+    by_end.or_else(|| latency_ms.filter(|l| *l >= 0).map(|l| s + l)).map(|e| (s, e))
+}
+
+const RULES: &str = "project_rules:";
+
 pub fn rules_key(project_id: i64) -> String {
-    format!("project_rules:{project_id}")
+    format!("{RULES}{project_id}")
 }
 
 impl Store {
     pub fn project_rules(&self, project_id: i64) -> Result<ProjectRules> {
         Ok(self.get_setting(&rules_key(project_id))?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+    }
+
+    /// The choices by hand of every project that has some.
+    pub(crate) fn all_project_rules(&self) -> Result<Vec<(i64, ProjectRules)>> {
+        let mut st = self.conn.prepare_cached("SELECT key, value FROM settings WHERE key>='project_rules:' AND key<'project_rules;'")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut out = vec![];
+        for r in rows {
+            let (key, value) = r?;
+            if let (Some(p), Ok(rules)) = (key.strip_prefix(RULES).and_then(|p| p.parse().ok()), serde_json::from_str::<ProjectRules>(&value)) {
+                if rules != ProjectRules::default() {
+                    out.push((p, rules));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Call it after conversations were assigned to `project` (None = to no project). An older choice by hand would
+    /// quietly win over the new place, so it goes: "taken out" of the project it was assigned to now, and "added" to a
+    /// project it was moved away from. `ids`: each conversation, and whether its project changed.
+    pub(crate) fn forget_choices(&self, ids: &HashMap<&str, bool>, project: Option<i64>) -> Result<()> {
+        for (p, old) in self.all_project_rules()? {
+            let mut new = old.clone();
+            new.include.retain(|x| ids.get(x.as_str()).is_none_or(|moved| !moved && project.is_some_and(|q| q != p)));
+            let mut exclude = vec![];
+            for x in new.exclude {
+                // with no project of its own, its folder can still bring it back to `p`
+                if !ids.contains_key(x.as_str()) || (project.is_none() && self.automatic_projects(&x)?.contains(&p)) {
+                    exclude.push(x);
+                }
+            }
+            new.exclude = exclude;
+            if new != old {
+                self.set_setting(&rules_key(p), &serde_json::to_string(&new)?)?;
+            }
+        }
+        Ok(())
     }
 
     /// Keep the choices made by hand for one project. Empty lists = back to the automatic choice.
@@ -280,6 +416,24 @@ impl Store {
         self.set_setting(VIEW_KEY, &serde_json::to_string(v)?)
     }
 
+    pub(crate) fn belongs(&self, projects: &[i64]) -> Result<Belongs> {
+        self.sync_conversations()?;
+        let mut convs: HashMap<Option<String>, HashMap<String, Conv>> = HashMap::new();
+        let mut st = self.conn.prepare("SELECT provider, source_session_id, id, project_id, tool, work_item_id FROM conversations")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            convs.entry(r.get(0)?).or_default().insert(r.get(1)?, Conv { id: r.get(2)?, project: r.get(3)?, tool: r.get(4)?, task: r.get(5)? });
+        }
+        let mut st = self.conn.prepare("SELECT match_value, project_id FROM project_mappings WHERE match_kind='folder'")?;
+        let folders = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<std::result::Result<_, _>>()?;
+        let mut rules = vec![];
+        for p in projects.iter().collect::<BTreeSet<_>>() {
+            let r = self.project_rules(*p)?;
+            rules.push((*p, r.include.into_iter().collect(), r.exclude.into_iter().collect()));
+        }
+        Ok(Belongs { convs, folders, rules })
+    }
+
     fn project_requests(&self, scope: &ProjectScope) -> Result<Vec<Req>> {
         let date = |s: &Option<String>| match s {
             None => Ok(None),
@@ -292,59 +446,28 @@ impl Store {
         if scope.project_ids.is_empty() || scope.project_ids.len() > 100 {
             return Err(StoreError::Invalid("choose 1-100 projects".into()));
         }
-        self.sync_conversations()?;
         let tz = self.report_tz()?;
-        let want: HashSet<i64> = scope.project_ids.iter().copied().collect();
-        // (provider, session) -> (conversation id, project, tool, task); a session id alone is not unique across makers
-        type Conv = (String, Option<i64>, Option<String>, Option<i64>);
-        let mut convs: HashMap<(Option<String>, String), Conv> = HashMap::new();
-        let mut st = self.conn.prepare("SELECT provider, source_session_id, id, project_id, tool, work_item_id FROM conversations")?;
-        for r in st.query_map([], |r| Ok(((r.get(0)?, r.get(1)?), (r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?))))? {
-            let (k, v): ((Option<String>, String), Conv) = r?;
-            convs.insert(k, v);
-        }
-        let mut folders: HashMap<String, i64> = HashMap::new();
-        let mut st = self.conn.prepare("SELECT match_value, project_id FROM project_mappings WHERE match_kind='folder'")?;
-        for r in st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))? {
-            let (f, p): (String, i64) = r?;
-            folders.insert(f, p);
-        }
-        let mut rules = vec![];
-        for p in &want {
-            let r = self.project_rules(*p)?;
-            rules.push((*p, r.include.into_iter().collect::<HashSet<_>>(), r.exclude.into_iter().collect::<HashSet<_>>()));
-        }
+        let belongs = self.belongs(&scope.project_ids)?;
         let lo = from.map(|d| (d - chrono::Days::new(1)).to_string()).unwrap_or_default();
         let hi = to.map(|d| (d + chrono::Days::new(2)).to_string()).unwrap_or_else(|| "9999".into());
         let mut st = self.conn.prepare(
             "SELECT COALESCE(started_at, first_seen_at), provider, session_id, project, agent, channel, cost_state,
                     CASE WHEN input_total IS NOT NULL AND output_total IS NOT NULL THEN input_total+output_total END, cost_amount, cost_currency,
-                    account_id, COALESCE(model_reported, model_requested, model_displayed)
+                    account_id, COALESCE(model_reported, model_requested, model_displayed), ended_at, latency_ms
                FROM requests WHERE demo=0 AND status IS NOT 'observed' AND COALESCE(started_at, first_seen_at)>=?1 AND COALESCE(started_at, first_seen_at)<?2",
         )?;
         let mut rows = st.query([&lo, &hi])?;
         let mut out = vec![];
         while let Some(r) = rows.next()? {
-            let start: String = r.get(0)?;
             let provider: Option<String> = r.get(1)?;
-            let session: Option<String> = r.get(2)?;
-            let folder: Option<String> = r.get(3)?;
-            let conv = session.and_then(|s| convs.get(&(provider.clone(), s)));
-            let project = conv.and_then(|c| c.1).or_else(|| folder.and_then(|f| folders.get(&f).copied()));
-            let (mut found, mut removed) = (None, false);
-            for (p, inc, exc) in &rules {
-                match conv {
-                    Some(c) if exc.contains(&c.0) => removed = true,
-                    Some(c) if inc.contains(&c.0) => found = Some(Choice::Added),
-                    _ if project == Some(*p) => {
-                        found = Some(Choice::Auto);
-                        break;
-                    }
-                    _ => {}
-                }
+            let conv = belongs.conv(&provider, r.get_ref(2)?.as_str_or_null().unwrap_or(None));
+            let Some(choice) = belongs.choice(conv, r.get_ref(3)?.as_str_or_null().unwrap_or(None)) else { continue };
+            let Some(start) = r.get_ref(0)?.as_str_or_null().ok().flatten().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()) else { continue };
+            let day = start.with_timezone(&tz).date_naive();
+            if from.is_some_and(|f| day < f) || to.is_some_and(|t| day > t) {
+                continue;
             }
-            let Some(choice) = found.or(removed.then_some(Choice::Removed)) else { continue };
-            let Some(day) = local_date(&start, tz).filter(|d| from.is_none_or(|f| *d >= f) && to.is_none_or(|t| *d <= t)) else { continue };
+            let ended: Option<String> = r.get(12)?;
             let agent: Option<String> = r.get(4)?;
             let channel: Option<String> = r.get(5)?;
             let state: Option<String> = r.get(6)?;
@@ -353,27 +476,67 @@ impl Store {
             out.push(Req {
                 day,
                 provider,
-                tool: conv.and_then(|c| c.2.clone()).or(agent),
+                tool: conv.and_then(|c| c.tool.clone()).or(agent),
                 account: r.get(10)?,
                 model: r.get(11)?,
-                conv: conv.map(|c| c.0.clone()),
-                task: conv.and_then(|c| c.3),
+                conv: conv.map(|c| c.id.clone()),
+                task: conv.and_then(|c| c.task),
                 choice,
                 tokens: r.get(7)?,
                 cost: amount.filter(|_| currency.as_deref().unwrap_or("USD") == "USD").and_then(|a| Decimal::from_str_exact(&a).ok()),
                 api: channel.as_deref() == Some("api") || state.as_deref() == Some("reported_billing"),
+                span: span_ms(&start, ended.as_deref(), r.get(13)?),
             });
         }
+        Ok(out)
+    }
+
+    fn rate_on(&self, rates: &mut Rates, day: chrono::NaiveDate) -> Result<Option<Decimal>> {
+        if let Some(x) = rates.0.get(&day) {
+            return Ok(*x);
+        }
+        let x = self.rate_for(&day.to_string())?.and_then(|x| Decimal::from_str_exact(&x.rate).ok());
+        rates.0.insert(day, x);
+        Ok(x)
+    }
+
+    /// The AI work of the projects in the period, as a report shows it.
+    pub(crate) fn report_ai(&self, scope: &ProjectScope) -> Result<ReportAi> {
+        let mut rates = Rates::default();
+        let mut total = Line::default();
+        let mut tools: BTreeMap<Key, Line> = BTreeMap::new();
+        let mut out = ReportAi::default();
+        let mut spans = vec![];
+        for r in self.project_requests(scope)?.iter().filter(|r| r.choice != Choice::Removed) {
+            let rate = self.rate_on(&mut rates, r.day)?;
+            total.add(r, rate);
+            tools.entry((r.provider.clone(), r.tool.clone())).or_default().add(r, rate);
+            spans.extend(r.span);
+            if let Some(id) = r.task {
+                let t = out.tasks.entry(id).or_default();
+                if let Some(c) = r.cost {
+                    t.usd = Some(t.usd.unwrap_or_default() + c);
+                }
+                if let Some(m) = r.model.as_ref().filter(|m| !t.models.contains(*m)) {
+                    t.models.insert(m.clone());
+                }
+            }
+        }
+        if !spans.is_empty() {
+            out.cumulative_secs = Some(spans.iter().map(|(s, e)| e - s).sum::<i64>() / 1000);
+            out.wall_secs = Some(crate::timeline::union_ms(&spans) / 1000);
+        }
+        (out.usd, out.ils) = total.worth();
+        out.costs = ProjectCosts { total: total.used().then(|| total.row("total".into(), None, None)), by_tool: tool_rows(tools), ..Default::default() };
         Ok(out)
     }
 
     /// The AI work of the projects in the period: together, and by tool, account, model, month, task and conversation.
     pub fn project_costs(&self, scope: &ProjectScope) -> Result<ProjectCosts> {
         let reqs = self.project_requests(scope)?;
-        let mut rates: HashMap<chrono::NaiveDate, Option<Decimal>> = HashMap::new();
+        let mut rates = Rates::default();
         let mut names = AccountNames::default();
         let mut total = Line::default();
-        type Key = (Option<String>, Option<String>);
         let mut tools: BTreeMap<Key, Line> = BTreeMap::new();
         let mut accounts: BTreeMap<Key, (Option<String>, Line)> = BTreeMap::new();
         let mut models: BTreeMap<Key, Line> = BTreeMap::new();
@@ -381,14 +544,7 @@ impl Store {
         let mut tasks: BTreeMap<Option<i64>, Line> = BTreeMap::new();
         let mut convs: BTreeMap<Option<String>, ConvLine> = BTreeMap::new();
         for r in &reqs {
-            let rate = match rates.get(&r.day) {
-                Some(x) => *x,
-                None => {
-                    let x = self.rate_for(&r.day.to_string())?.and_then(|x| Decimal::from_str_exact(&x.rate).ok());
-                    rates.insert(r.day, x);
-                    x
-                }
-            };
+            let rate = self.rate_on(&mut rates, r.day)?;
             let (_, account) = self.account_name(&mut names, r.provider.as_deref(), r.account.as_deref())?;
             // one e-mail written in two ways is one account
             let account_key = (r.provider.clone(), account.as_deref().map(str::to_lowercase));
@@ -424,11 +580,6 @@ impl Store {
                 }
             }
         }
-        let busiest = |mut v: Vec<CostRow>| {
-            v.sort_by_key(|r| std::cmp::Reverse(r.sum.requests));
-            v
-        };
-        let two = |(a, b): &Key| format!("{}|{}", a.as_deref().unwrap_or(""), b.as_deref().unwrap_or(""));
         let mut by_task = vec![];
         for (id, line) in tasks {
             let label = match id {
@@ -469,7 +620,7 @@ impl Store {
         by_conversation.sort_by_key(|c| (c.choice == Choice::Removed, std::cmp::Reverse(c.row.sum.requests)));
         Ok(ProjectCosts {
             total: total.used().then(|| total.row("total".into(), None, None)),
-            by_tool: busiest(tools.into_iter().map(|(k, l)| l.row(two(&k), k.1, k.0)).collect()),
+            by_tool: tool_rows(tools),
             by_account: busiest(accounts.into_iter().map(|(k, (label, l))| l.row(two(&k), label, k.0)).collect()),
             by_model: busiest(models.into_iter().map(|(k, l)| l.row(two(&k), k.1, k.0)).collect()),
             by_month: months.into_iter().map(|(m, l)| l.row(m.clone(), Some(m), None)).collect(),

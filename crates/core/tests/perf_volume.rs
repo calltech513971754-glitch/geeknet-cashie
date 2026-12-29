@@ -140,6 +140,12 @@ fn a_year_of_work() {
     time("list_conversations, no filter", || page(Default::default()));
     println!("  {} of the project", page(ConversationQuery { project_ids: projects[..3].to_vec(), ..Default::default() }));
     time("list_conversations, 3 projects", || page(ConversationQuery { project_ids: projects[..3].to_vec(), ..Default::default() }));
+    // with many choices by hand
+    let far = s.list_conversations(&ConversationQuery { project_ids: vec![0], limit: Some(500), ..Default::default() }).unwrap().0;
+    s.choose_project_conversations(&projects[..1], &far.into_iter().map(|c| c.id).collect::<Vec<_>>(), true, "owner").unwrap();
+    time("list_conversations, 3 projects, 500 by hand", || page(ConversationQuery { project_ids: projects[..3].to_vec(), ..Default::default() }));
+    time("list_requests, 3 projects, 500 by hand", || s.list_requests(&Filter { project_ids: projects[..3].to_vec(), ..newest.clone() }).unwrap());
+    s.save_project_rules(projects[0], &Default::default(), "owner").unwrap();
     time("list_conversations, account + dates", || page(ConversationQuery { accounts: vec!["a@b.c".into(), "".into()], from: Some(day_of(20)), to: Some(day_of(10)), ..Default::default() }));
     time("list_conversations, search", || page(ConversationQuery { q: Some("conversation 19".into()), ..Default::default() }));
     time("conversation_filters", || s.conversation_filters().unwrap());
@@ -172,6 +178,40 @@ fn a_year_of_work() {
     plan(&c, "bank alert row", "SELECT id, evidence FROM alerts WHERE rule=?1 LIMIT 1");
     plan(&c, "bank purchases", "SELECT COALESCE(MAX(id),0) FROM bank_ledger WHERE contract_id=?1 AND time_entry_id IS NULL AND minutes>0");
     plan(&c, "provider used", "SELECT EXISTS(SELECT 1 FROM requests WHERE provider=?1 AND demo=0 AND first_seen_at>=?2) OR EXISTS(SELECT 1 FROM plan_limit_snapshots WHERE provider=?1 AND observed_at>=?2)");
+}
+
+/// One report over the whole volume: half of the 40 folders belong to one client, with 100 tasks.
+#[test]
+#[ignore = "builds a database of a few hundred MB; run by hand"]
+fn a_report_over_a_year_of_work() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("cashier.sqlite");
+    match std::env::var_os("PERF_DB").map(PathBuf::from).filter(|p| p.exists()) {
+        Some(p) => { Store::open(&p).unwrap().backup_to(&path).unwrap(); }
+        None => build(&path),
+    }
+    let s = Store::open(&path).unwrap();
+    let client = s.add_client("Own", "client", None, None).unwrap();
+    let projects: Vec<i64> = (0..20).map(|i| s.add_project(client, &format!("P{i}"), "adhoc").unwrap()).collect();
+    for (i, p) in projects.iter().enumerate() {
+        s.map_project(*p, "folder", &format!("project-{i}"), "owner").unwrap();
+    }
+    let ids: Vec<String> = s.list_conversations(&ConversationQuery { limit: Some(500), ..Default::default() }).unwrap().0.into_iter().map(|c| c.id).collect();
+    for (i, id) in ids.iter().enumerate() {
+        let p = projects[i % projects.len()];
+        let w = geeknet_core::biz::WorkItem { project_id: p, kind: "development".into(), title: format!("Task {i}"), weight: "1".into(), ..Default::default() };
+        if i < 100 {
+            let w = s.add_work_item(&w, "owner").unwrap();
+            s.assign_conversation(id, Some(p), Some(w), "owner").unwrap();
+        }
+    }
+    let req = ReportRequest { client_id: client, project_id: None, period_start: day_of(200), period_end: day_of(0), ai_exposure: "detailed".into(), show_internal_cost: true, ..Default::default() };
+    let snap = s.build_snapshot(&req).unwrap();
+    println!("tasks {}, requests {:?}", snap.items.len(), snap.ai.as_ref().and_then(|a| a.total.as_ref()).map(|t| t.sum.requests));
+    time("build_snapshot, 20 projects, 100 tasks", || s.build_snapshot(&req).unwrap());
+    time("check_new_report", || s.check_new_report(&req).unwrap());
+    let one = ReportRequest { project_id: Some(projects[0]), ..req };
+    time("build_snapshot, one project", || s.build_snapshot(&one).unwrap());
 }
 
 /// The start of the app with a restore waiting: what the person waits for with no window on screen.

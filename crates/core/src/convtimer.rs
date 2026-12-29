@@ -234,10 +234,18 @@ impl Store {
             "UPDATE conversation_timers SET project_id=?2, work_item_id=?3, end_reason=CASE WHEN end_reason='anonymous' THEN NULL ELSE end_reason END WHERE id=?1",
             params![id, project_id, work_item_id],
         )?;
-        self.conn.execute(
-            "UPDATE conversations SET project_id=?3, work_item_id=?4 WHERE provider IS ?1 AND source_session_id=?2 AND project_id IS NULL",
-            params![if cur.provider.is_empty() { None } else { Some(cur.provider.as_str()) }, cur.session_id, project_id, work_item_id],
-        )?;
+        let free: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM conversations WHERE provider IS ?1 AND source_session_id=?2 AND project_id IS NULL",
+                params![if cur.provider.is_empty() { None } else { Some(cur.provider.as_str()) }, cur.session_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(conv) = free {
+            self.conn.execute("UPDATE conversations SET project_id=?2, work_item_id=?3 WHERE id=?1", params![conv, project_id, work_item_id])?;
+            self.forget_choices(&std::collections::HashMap::from([(conv.as_str(), true)]), Some(project_id))?;
+        }
         self.audit(actor, "conv_timer_assign", &id.to_string(), "ok", Some(&format!("project={project_id} item={work_item_id:?}")))?;
         self.settle_conv_timer(id)?;
         self.get_conv_timer(id)?.ok_or_else(|| StoreError::Invalid("vanished".into()))
