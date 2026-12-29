@@ -72,6 +72,9 @@ impl Acc {
             None => self.s.requests_without_cost += 1,
         }
     }
+    pub(crate) fn count(&self) -> i64 {
+        self.s.requests
+    }
     pub(crate) fn done(mut self) -> Sum {
         self.s.api_usd = self.api.map(|d| d.round_dp(4).to_string());
         self.s.estimate_usd = self.est.map(|d| d.round_dp(4).to_string());
