@@ -1,3 +1,14 @@
+# Handoff — 2026-12-29 (GeekNet look, bars, accessibility, languages of the frame)
+
+`tokens.css` holds the GeekNet colours of the four themes and the two accessibility palettes; `styles.css` uses names only
+(a test fails on a colour written in a screen, on text under 12 px and on a pair under 4.5 / 3). Choices live in
+`appearance.ts` (localStorage `appearance`, v2, older choices are converted) and `bars.ts` (localStorage `bars`); neither is
+part of the database backup. Layouts follow classes on `<html>` (`w-narrow`, `w-tablet`, `w-phone`, `h-short`, `h-shorter`),
+because media queries don't know the display size; heights that JavaScript counts are in rem and `useSize` answers in
+units of 100%. Every window (dialog) uses `useDialog` from `components/common.tsx`.
+All texts of the frame are in `i18n.ts` as [Hebrew, Arabic, English]. Pages marked `hebrewOnly` in `screens.ts` are not
+translated yet. Open: a person who reads Arabic, NVDA, real Windows at 125% and 150%, screenshots in the guide.
+
 # Handoff — 2026-12-25 (news and offers)
 
 New tab "חדשות ומבצעים" and a pop-up per offer. `crates/core/src/offers.rs` holds the list format, its validation, the answers

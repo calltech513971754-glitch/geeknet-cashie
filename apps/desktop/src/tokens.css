@@ -1,0 +1,37 @@
+/* GeekNet design values (GeekNet design rules, version 1). Themes: <html data-theme="geeknet|light|clean|dark">.
+   Never write a colour in a screen: use these names. __tests__/contrast.test.ts measures them. */
+:root,[data-theme=geeknet]{color-scheme:dark;--bg:#0d0920;--surface:#1d1341;--bar:#120c2c;--input:#281b58;--text:#f4f1ff;--text2:#d4cbf6;--muted:#aba6be;--accent:#9557ff;--button:#7746cc;--on-button:#ffffff;--link:#a076ff;--focus:#a0d7ff;--ok:#2fd36f;--warn:#fb8c00;--red:#ff4f6a;--line:#352b56;--line2:#463d65;--field:#938daa;--hover:#2c234e;--selected:#352b56;--soft:#261c49;--p-claude:#e08a6a;--p-gemini:#7aa7ff}
+[data-theme=light]{color-scheme:light;--bg:#e9edf6;--surface:#ffffff;--bar:#f6f8fd;--input:#ffffff;--text:#14172b;--text2:#363c5c;--muted:#646673;--accent:#16a34a;--button:#12823b;--on-button:#ffffff;--link:#146c33;--focus:#2563eb;--ok:#146c33;--warn:#8a5a0c;--red:#c91f3d;--line:#e5e5e8;--line2:#d2d3d7;--field:#7e7f8a;--hover:#efeff0;--selected:#e5e5e8;--soft:#f6f6f7;--p-claude:#b4532f;--p-gemini:#2563eb}
+[data-theme=clean]{color-scheme:light;--bg:#f9f9fb;--surface:#ffffff;--bar:#ffffff;--input:#ffffff;--text:#18181b;--text2:#3f3f46;--muted:#626264;--accent:#2b2b2e;--button:#2b2b2e;--on-button:#ffffff;--link:#2b2b2e;--focus:#2b2b2e;--ok:#2c7a34;--warn:#9a5410;--red:#c02637;--line:#e6e6e6;--line2:#d3d3d4;--field:#808082;--hover:#efefef;--selected:#e6e6e6;--soft:#f6f6f6;--p-claude:#b4532f;--p-gemini:#2563eb}
+[data-theme=dark]{color-scheme:dark;--bg:#07071a;--surface:#101024;--bar:#0c0c1c;--input:#1a1a34;--text:#eeeef8;--text2:#b0b0d0;--muted:#a3a3b0;--accent:#25d366;--button:#25d366;--on-button:#101014;--link:#25d366;--focus:#25d366;--ok:#25d366;--warn:#fb8c00;--red:#ff4f6a;--line:#28283b;--line2:#3a3a4c;--field:#8a8a99;--hover:#202033;--selected:#28283b;--soft:#19192c;--p-claude:#e08a6a;--p-gemini:#7aa7ff}
+
+/* colours for colour blindness: good is blue, attention is yellow, error is orange (never green against red) */
+:root.a-cb{--ok:#56b4e9;--warn:#f0e442;--red:#ff9d5c}
+[data-theme=light].a-cb,[data-theme=clean].a-cb{--ok:#005a8c;--warn:#665800;--red:#a34700}
+/* high contrast: black, white and yellow, over any theme */
+:root.a-contrast{color-scheme:dark;--bg:#000000;--surface:#000000;--bar:#000000;--input:#000000;--text:#ffffff;--text2:#ffffff;--muted:#e6e6e6;--accent:#ffff00;--button:#ffff00;--on-button:#000000;--link:#ffff00;--focus:#00ffff;--ok:#7dff9b;--warn:#ffb84d;--red:#ff8a8a;--line:#ffffff;--line2:#ffffff;--field:#ffffff;--hover:#222222;--selected:#333333;--soft:#000000;--p-claude:#ffb38a;--p-gemini:#a8c7ff}
+:root.a-contrast.a-cb{--ok:#8fd0ff;--warn:#f0e442;--red:#ffb27a}
+
+:root{
+  /* the accent where it stands on a "selected" ground: the line of the current item, the filled part of a meter */
+  --mark:color-mix(in srgb,var(--accent) 80%,var(--text));
+  /* tints behind a status word */
+  --ok-soft:color-mix(in srgb,var(--ok) 8%,var(--surface));
+  --warn-soft:color-mix(in srgb,var(--warn) 8%,var(--surface));
+  --red-soft:color-mix(in srgb,var(--red) 8%,var(--surface));
+  --on-red:var(--surface);
+  --shade:rgb(0 0 0/.6);
+  --logo-plate:#ffffff;
+  /* names that the pages used before the GeekNet values; each one points to a value above */
+  --card:var(--surface);--card-border:var(--line);--border:var(--line2);--ink:var(--text);--ink-2:var(--text2);
+  --primary:var(--accent);--primary-2:color-mix(in srgb,var(--accent) 60%,var(--text));--primary-soft:var(--selected);
+  --danger:var(--red);--danger-soft:var(--red-soft);--bad:var(--red);
+  --font:Heebo,"Noto Sans Arabic","Segoe UI",sans-serif;
+  --t-small:.75rem;--t-work:.875rem;--t-read:1rem;--t-title:1.125rem;--t-big:1.5rem;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s6:24px;--s8:32px;--s12:48px;
+  --r-control:8px;--r-panel:12px;--r-window:14px;--r-dock:16px;--radius:var(--r-panel);
+  --h-control:2.25rem;--h-field:2.375rem;--h-touch:2.75rem;
+  --rail:max(68px,4.5rem);--page:1240px;--icon:1.125rem;--icon-stroke:1.7;
+  --shadow-dock:0 8px 28px rgb(0 0 0/.26);--shadow-menu:0 12px 32px rgb(0 0 0/.34);--shadow-window:0 24px 64px rgb(0 0 0/.42);--shadow:none;
+}
+@media(pointer:coarse){:root{--h-control:2.75rem;--h-field:2.75rem}}

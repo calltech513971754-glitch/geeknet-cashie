@@ -62,6 +62,15 @@ const he: Section[] = [
     "הרשימה מתעדכנת לבד כל חצי שעה. בלי אינטרנט מוצגת הרשימה האחרונה.",
     "לא רוצים חלון קופץ במחשב מסוים? מבטלים את הסימון \"חלון קופץ לכל מבצע חדש במחשב הזה\" למעלה בלשונית.",
   ] },
+  { title: "11. סידור המסך, מראה ונגישות", steps: [
+    "הגדרות ← \"מראה ונגישות\": ערכת נושא, צבע אישי, גופן, גודל תצוגה מ־80% עד 160%, צפיפות ושפה. כל בחירה נשמרת מייד.",
+    "הסרגל התחתון: גוררים אותו לכל מקום, וליד קצה המסך הוא נצמד. בלי גרירה: לוחצים על הידית שבקצה הסרגל, או קליק ימני עליו, ובוחרים מקום, גודל, נעילה או הסתרה כשלא משתמשים.",
+    "סרגל הצד: גוררים כפתור כדי לשנות סדר. קליק ימני על כפתור מזיז אותו, מסתיר אותו או מעביר את הסרגל לצד השני. במקלדת: Alt עם חץ למעלה או למטה.",
+    "כפתור שהוסתר חוזר דרך הגדרות ← \"מראה ונגישות\" ← \"סרגל צד\".",
+    "בחלק \"נגישות\" יש שבע אפשרויות: ניגודיות גבוהה, בלי תנועה, קו לקישורים, מסגרת בולטת, טקסט מרווח, כפתורים גדולים וצבעים לעיוורון צבעים.",
+    "במקלדת: Tab עובר בין פריטים, Esc סוגר חלון או תפריט, F1 פותח את המדריך מכל מסך.",
+    "\"חזרה לברירת המחדל\" מחזירה רק את החלק שפתוח עכשיו.",
+  ] },
 ];
 
 const en: Section[] = [
@@ -120,6 +129,15 @@ const en: Section[] = [
     "\"Confirmed on the maker's page\" means it was read at the maker. \"Not confirmed\" means it comes from a news site; check before you rely on it.",
     "The list updates by itself every half hour. Offline, the last list is shown.",
     "No pop-ups on one computer? Clear \"Pop-up for every new offer on this computer\" at the top of the tab.",
+  ] },
+  { title: "11. Arranging the screen, look and accessibility", steps: [
+    "Settings → \"Look and accessibility\": theme, your own colour, font, display size from 80% to 160%, density and language. Every choice is saved at once.",
+    "The bottom bar: drag it anywhere, and near an edge it sticks. Without dragging: press the handle at the end of the bar, or right-click the bar, and choose a place, a size, a lock, or hiding when unused.",
+    "The side bar: drag a button to change the order. A right click on a button moves it, hides it, or moves the whole bar to the other side. On the keyboard: Alt with the up or down arrow.",
+    "A hidden button comes back through Settings → \"Look and accessibility\" → \"Side bar\".",
+    "The \"Accessibility\" part has seven choices: high contrast, no motion, underlined links, a bold frame, spaced text, large buttons and colours for colour blindness.",
+    "On the keyboard: Tab moves between items, Esc closes a window or menu, F1 opens the guide from every screen.",
+    "\"Back to default\" resets only the part that is open now.",
   ] },
 ];
 

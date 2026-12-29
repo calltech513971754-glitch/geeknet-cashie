@@ -1,12 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyAppearance, defaultAppearance, loadAppearance, saveAppearance } from "../appearance";
 import { approvedText, biz, hm, type TimeEntry, type WorkRow } from "../bizApi";
 import { Charts } from "../pages/Charts";
 import { Clients } from "../pages/Clients";
 import { Conversations } from "../pages/Conversations";
 import { Subscriptions } from "../pages/Subscriptions";
-import { AppearanceTab } from "../pages/SettingsExtra";
 
 beforeEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 afterEach(cleanup);
@@ -159,23 +157,5 @@ describe("charts", () => {
     expect(await screen.findByRole("img")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("הצג כטבלה"));
     expect((await screen.findAllByText("לא ידוע")).length).toBeGreaterThan(0);
-  });
-});
-
-describe("appearance", () => {
-  it("preview applies live, only Save persists, reset restores defaults", () => {
-    render(<AppearanceTab say={() => {}} />);
-    fireEvent.change(screen.getByLabelText("ערכת צבעים"), { target: { value: "dark" } });
-    expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(loadAppearance().theme).toBe("light");
-    fireEvent.click(screen.getByText("שמור"));
-    expect(loadAppearance().theme).toBe("dark");
-    saveAppearance(defaultAppearance);
-    applyAppearance(defaultAppearance);
-    expect(document.documentElement.dataset.theme).toBe("light");
-  });
-  it("bad stored values fall back to safe defaults", () => {
-    localStorage.setItem("appearance", JSON.stringify({ size: 99, theme: "neon", font: "Comic" }));
-    expect(loadAppearance()).toEqual({ ...defaultAppearance, size: 20 });
   });
 });

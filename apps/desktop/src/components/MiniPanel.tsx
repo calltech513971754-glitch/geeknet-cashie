@@ -30,7 +30,7 @@ function Accounts({ list, now }: { list: PlanAccountUsage[]; now: number }) {
             {a.windows.map((w) => (
               <div key={w.window} className="mini-row">
                 <span>{windowLabel(w.window, true, w)}</span>
-                <span className="mini-bar"><span style={{ width: `${Math.min(100, w.used_percentage ?? 0)}%`, background: (w.used_percentage ?? 0) >= 90 ? "#e11d48" : (w.used_percentage ?? 0) >= 70 ? "#f59e0b" : undefined }} /></span>
+                <span className="mini-bar"><span style={{ width: `${Math.min(100, w.used_percentage ?? 0)}%`, background: (w.used_percentage ?? 0) >= 90 ? "var(--red)" : (w.used_percentage ?? 0) >= 70 ? "var(--warn)" : undefined }} /></span>
                 <strong className="ltr">{w.used_percentage == null ? "לא ידוע" : `${Math.round(w.used_percentage)}%`}</strong>
                 <span className="hint">{w.resets_at ? (w.reset_since_report ? "התאפס" : `${resetAt(w.resets_at)} · ${untilText(w.resets_at, now)}`) : ""}</span>
               </div>
