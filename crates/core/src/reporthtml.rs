@@ -72,7 +72,7 @@ fn period(s: &Snapshot, tz: chrono_tz::Tz) -> String {
 fn grouped(digits: &str) -> String {
     let mut o = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             o.push(',');
         }
         o.push(c);
@@ -228,7 +228,7 @@ th { background: #e8e9f1; font-weight: 600; }
 .small { margin-top: 6mm; padding-top: 2mm; border-top: 0.25mm solid #cdd0da; color: #5b6070; font-size: 9pt; }
 .keep { break-inside: avoid; }
 .figures { display: flex; gap: 4mm; margin: 0 0 3mm; }
-.figures div { flex: 1; border: 0.25mm solid #cdd0da; padding: 2mm 3mm; }
+.figures > div { flex: 1; border: 0.25mm solid #cdd0da; padding: 2mm 3mm; }
 .figures b { display: block; font-size: 14pt; color: #2a2356; }
 .mark { text-align: center; font-weight: 700; border: 0.5mm solid #a3182f; color: #a3182f; background: #fff; padding: 1.5mm; margin: 0 0 3mm; }
 .total { display: flex; justify-content: space-between; align-items: baseline; gap: 6mm; border: 0.25mm solid #cdd0da; border-right: 1.5mm solid; padding: 3mm 4mm; margin: 4mm 0; break-inside: avoid; }
@@ -376,7 +376,12 @@ impl From<&Snapshot> for CustomerDoc {
             .map(|i| CustomerRow {
                 title: if i.no_task { "עבודה כללית בפרויקט".into() } else { i.title.clone() },
                 project: i.project.clone(),
-                state: if i.no_task { "—" } else { customer_state(&i.status) },
+                state: match customer_state(&i.status) {
+                    _ if i.no_task => "—",
+                    // work was already done on it
+                    "מתוכנן" if i.worked_minutes > 0 => "בביצוע",
+                    x => x,
+                },
                 done_on: i.delivered_at.as_deref().or(i.completed_at.as_deref()).map(|d| day(Some(d), tz)),
                 outcome: i.outcome.clone().filter(|x| o.outcome && !x.trim().is_empty()),
                 minutes: i.worked_minutes,
@@ -491,7 +496,8 @@ fn customer_html(d: &CustomerDoc) -> String {
         let _ = write!(h, "<div class=\"total\"><span>סך הכול לתשלום</span><b>{}</b></div>", amount(*v, c));
     }
     for (name, left) in &d.banks {
-        let _ = write!(h, "<p>יתרה בבנק השעות {}: {} שעות</p>", bdi(name), hours(*left));
+        let which = if d.banks.len() > 1 { format!(" ({})", bdi(name)) } else { String::new() };
+        let _ = write!(h, "<p>יתרה בבנק השעות{which}: {} שעות</p>", hours(*left));
     }
     if let Some(t) = &d.terms {
         let _ = write!(h, "<div class=\"keep\"><h2>הערות ותנאים</h2>{}</div>", text(t));

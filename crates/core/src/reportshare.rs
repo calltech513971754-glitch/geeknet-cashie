@@ -247,7 +247,7 @@ fn wrapped(b: &[u8]) -> String {
     let t = b64(b);
     let mut o = String::with_capacity(t.len() + t.len() / 38 + 2);
     for (i, c) in t.chars().enumerate() {
-        if i > 0 && i % 76 == 0 {
+        if i > 0 && i.is_multiple_of(76) {
             o.push_str("\r\n");
         }
         o.push(c);
