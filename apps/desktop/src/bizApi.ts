@@ -25,7 +25,11 @@ export type Client = { id: number; name: string; kind: "client" | "internal"; co
 export type BizProject = { id: number; client_id: number; client_name: string; name: string; kind: "retainer" | "adhoc" | "internal"; archived: boolean; mappings: [string, string][] };
 export type Progress = { items: number; completed: number; delivered: number; client_approved: number; blocked: number; percent: string | null; method: string };
 export type Contract = { id: number; client_id: number; project_id: number | null; name: string; period_start: string; period_end: string | null; expiry_policy: string; alert_percent: number | null; overage_policy: string; hourly_rate: string | null; rate_currency: string | null; archived: boolean };
-export type Balance = { contract_id: number; purchased_minutes: number; added_minutes: number; deducted_minutes: number; adjusted_minutes: number; overage_minutes: number; pending_minutes: number; balance_minutes: number; alert: boolean };
+export type Balance = { contract_id: number; purchased_minutes: number; added_minutes: number; deducted_minutes: number; adjusted_minutes: number; overage_minutes: number; pending_minutes: number; balance_minutes: number; alert: boolean;
+  /** whole percent of the bought hours; null = no hours were bought */
+  left_percent?: number | null;
+  /** null = enough is left, or the client no longer works on this bank */
+  level?: "low" | "empty" | null };
 export type BizOverview = { clients: Client[]; projects: BizProject[]; progress: Record<string, Progress>; contracts: Contract[]; balances: Record<string, Balance>; unmapped_folders: [string, number][] };
 
 export type WorkItem = {
@@ -48,6 +52,16 @@ export type SeriesFilter = { from: string; to: string; provider?: string | null;
 export type Branding = { business_name: string; contact: string | null; address: string | null; business_id: string | null; color: string; header: string | null; footer: string | null; terms: string | null; language: string; currency_display: string };
 export type ReportRequest = { client_id: number; project_id: number | null; period_start: string; period_end: string; ai_exposure: "none" | "summary" | "detailed"; show_internal_cost: boolean; include_client_logo: boolean; note: string | null };
 export type ReportRow = { id: number; number: string; version: number; kind: "summary" | "full"; client_id: number; project_id: number | null; period_start: string; period_end: string; created_at: string; created_by: string; pdf_path: string | null; note: string | null };
+export type CheckEntry = { id: number; work_date: string; project: string; description: string | null; minutes: number | null; state: string };
+/** The hours in a report against the hours approved today. missing / extra null = the report kept no list of its entries. */
+export type HoursCheck = {
+  state: "match" | "differ" | "unknown"; approved_minutes: number | null; report_minutes: number; difference_minutes: number | null;
+  missing: CheckEntry[] | null; extra: CheckEntry[] | null; pending_minutes: number; newer_version: number | null;
+};
+export type BackupInfo = { file: string; kind: "manual" | "before_update" | "before_restore" | "other"; created_at: string | null; size_bytes: number };
+export type BackupContents = { schema_version: number; requests: number | null; clients: number | null; time_entries: number | null; last_activity_at: string | null };
+export type BackupCheck = { info: BackupInfo; backup: BackupContents; now: BackupContents | null };
+export type RestoreResult = { ok: boolean; file: string; created_at: string | null; at: string; safety_backup: string | null; error: string | null };
 export type GuardConfig = { mode: "enforce" | "monitor"; response_secs: number; stop_timeout_secs: number; sound: boolean; quiet_from: string | null; quiet_to: string | null; burn_tokens: number; continue_minutes: number };
 export type GuardAlert = {
   id: number; run_id: string; subscription_id: string | null; reason: string; mode: string; created_at: string; deadline_at: string; state: string; decided_by: string | null; continue_until: string | null; outcome: string | null; seconds_left: number;
@@ -145,10 +159,21 @@ export const biz = {
   setBrandLogo: (dataUrl: string | null) => call<void>("set_brand_logo", { dataUrl }),
   previewReport: (request: ReportRequest, kind: "summary" | "full") => call<string>("preview_report", { request, kind }),
   issueReport: (request: ReportRequest, correctNumber?: string) => call<{ number: string; version: number }>("issue_report", { request, correctNumber: correctNumber ?? null }),
+  /** Before a report goes out: an issued report by its id, or the report that would be issued now. */
+  checkReportHours: (what: { id: number } | { request: ReportRequest }) => call<HoursCheck>("check_report_hours", { id: "id" in what ? what.id : null, request: "request" in what ? what.request : null }),
+  /** The same report with today's hours: a new version of its number. */
+  reissueReport: (id: number) => call<{ number: string; version: number }>("reissue_report", { id }),
   reports: (clientId: number | null) => call<ReportRow[]>("list_reports", { clientId }),
   reportHtml: (id: number) => call<string>("report_html", { id }),
   exportReportPdf: (id: number) => call<string>("export_report_pdf", { id }),
   openReportsFolder: () => call<void>("open_reports_folder"),
+  backups: () => call<BackupInfo[]>("list_backups"),
+  checkBackup: (file: string) => call<BackupCheck>("check_backup", { file }),
+  /** Leaves the backup ready for the next start and restarts the app. */
+  restoreBackup: (file: string) => call<void>("restore_backup", { file }),
+  restoreResult: () => call<RestoreResult | null>("restore_result"),
+  dismissRestoreResult: () => call<void>("dismiss_restore_result"),
+  openBackupsFolder: () => call<void>("open_backups_folder"),
   guardAlerts: (activeOnly: boolean) => call<GuardAlert[]>("guard_alerts", { activeOnly }),
   guardDecide: (id: number, decision: "continue" | "stop_now" | "dismiss", continueMinutes?: number) => call<string>("guard_decide", { id, decision, continueMinutes: continueMinutes ?? null }),
   getGuardConfig: (scope?: string) => call<GuardConfig>("get_guard_config", { scope: scope ?? null }),

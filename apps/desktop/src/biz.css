@@ -1,0 +1,18 @@
+/* Report hours check, hour bank notices, and backup restore. */
+.biz-dialog { width: min(620px, 92vw); display: flex; flex-direction: column; gap: 10px; }
+.biz-dialog h3 { margin: 0; }
+.biz-dialog p, .biz-dialog ul { margin: 0; line-height: 1.5; }
+.biz-dialog ul { padding-inline-start: 20px; }
+.biz-dialog .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.biz-dialog textarea { width: 100%; min-height: 200px; box-sizing: border-box; resize: vertical; line-height: 1.5; background: var(--card); border-color: var(--muted); }
+.biz-figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.biz-figures > div { border: 1px solid var(--card-border); border-radius: 12px; padding: 8px 12px; }
+.biz-figures dt { color: var(--muted); font-size: 13px; }
+.biz-figures dd { margin: 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.biz-entries { max-height: 200px; overflow: auto; }
+.biz-entries table, .biz-backups table { font-variant-numeric: tabular-nums; }
+.hours-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.hours-note .badge { white-space: normal; }
+.bank-notice { display: inline-flex; align-items: center; gap: 6px; }
+.bank-notice .btn { padding: 2px 10px; }
+.biz-backups { margin-top: 12px; }

@@ -18,6 +18,7 @@ mod codex_account;
 mod demo;
 mod env_probe;
 mod providers;
+mod restore_cmds;
 mod session_cmds;
 mod sound;
 
@@ -1498,6 +1499,8 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
             let live = data_dir.join("cashier.sqlite");
+            // a restore the user asked for: the files are swapped here, before anything opens them
+            restore_cmds::on_start(app.handle(), &data_dir)?;
             let store = Store::open(&live).map_err(|e| Box::<dyn std::error::Error>::from(err(e)))?;
             // Runs from a previous session are no longer owned: never restart them.
             store.recover_after_restart().ok();
@@ -1680,6 +1683,12 @@ pub fn run() {
             list_requests,
             export_csv,
             backup_now,
+            restore_cmds::list_backups,
+            restore_cmds::check_backup,
+            restore_cmds::restore_backup,
+            restore_cmds::restore_result,
+            restore_cmds::dismiss_restore_result,
+            restore_cmds::open_backups_folder,
             purge_older_than_days,
             audit_log,
             list_accounts,
@@ -1809,6 +1818,8 @@ pub fn run() {
             biz_cmds::set_brand_logo,
             biz_cmds::preview_report,
             biz_cmds::issue_report,
+            biz_cmds::check_report_hours,
+            biz_cmds::reissue_report,
             biz_cmds::list_reports,
             biz_cmds::report_html,
             biz_cmds::export_report_pdf,

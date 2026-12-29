@@ -6,6 +6,7 @@ import { LangCtx, useT, type Key } from "../i18n";
 import { BrandTab, GuardTab } from "./SettingsExtra";
 import { SettingsLook, type LookPart } from "./SettingsLook";
 import type { AppInfo } from "../types";
+import { BackupRestore } from "../components/BackupRestore";
 
 type Plan = Awaited<ReturnType<typeof api.claudeTelemetryPlan>>;
 type CodexPlan = Awaited<ReturnType<typeof api.codexTelemetryPlan>>;
@@ -285,6 +286,7 @@ export function Settings({ info, reload, look = null }: { info: AppInfo | null; 
         )}
         <p className="hint">הנתונים נשמרים מקומית בלבד ({info?.data_dir}). גיבוי אינו כולל מפתחות — הם במאגר האישורים של מערכת ההפעלה. סגירת החלון מסתירה אותו למגש; הניטור ממשיך עד "יציאה מלאה" בתפריט המגש.</p>
       </Card>}
+      {tab === "data" && <BackupRestore refresh={msg} />}
     </>
   );
 }
