@@ -7,8 +7,8 @@ import { biz, type ConvSum as Sum, type SavedSum, type SumResult } from "../bizA
 import { tokens } from "../format";
 import { Loading, ProviderGlyph, useDialog } from "./common";
 
-const usd = (v: string | null) => (v == null ? null : `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-const Cost = ({ v, none }: { v: string | null; none: string }) => (v == null ? <span className="muted">{none}</span> : <bdi className="ltr">{usd(v)}</bdi>);
+const usd = (v: string | null) => (v == null ? null : Number(v) > 0 && Number(v) < 0.01 ? "<$0.01" : `$${Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const Cost = ({ v, none, about = "" }: { v: string | null; none: string; about?: string }) => (v == null ? <span className="muted">{none}</span> : <bdi className="ltr">{about}{usd(v)}</bdi>);
 
 /** `api` none = there was no API use; `estimate` none = there was none, or nothing had a known price. */
 const estNone = (s: Sum) => (s.requests_without_cost > 0 ? "לא ידוע" : "אין");
@@ -65,7 +65,7 @@ export function ConvSumDialog({ ids: first, onClose, onIds }: { ids: string[]; o
           <>
             <div className="sum-totals">
               <div><span className="hint">עלות API אמיתית</span><strong><Cost v={t.api_usd} none="אין" /></strong></div>
-              <div><span className="hint">אומדן לשימוש במנוי</span><strong>{t.estimate_usd != null && "≈"}<Cost v={t.estimate_usd} none={estNone(t)} /></strong></div>
+              <div><span className="hint">אומדן לשימוש במנוי</span><strong><Cost v={t.estimate_usd} none={estNone(t)} about="≈" /></strong></div>
               <div><span className="hint">טוקנים</span><strong>{t.tokens == null ? <span className="muted">לא ידוע</span> : <bdi>{tokens(t.tokens)}</bdi>}</strong></div>
               <div><span className="hint">בקשות</span><strong>{t.requests.toLocaleString("en-US")}</strong></div>
             </div>
@@ -81,7 +81,7 @@ export function ConvSumDialog({ ids: first, onClose, onIds }: { ids: string[]; o
                     <td>{r.sum.requests.toLocaleString("en-US")}</td>
                     <td>{r.sum.tokens == null ? <span className="muted">לא ידוע</span> : <bdi>{tokens(r.sum.tokens)}</bdi>}</td>
                     <td><Cost v={r.sum.api_usd} none="אין" /></td>
-                    <td><Cost v={r.sum.estimate_usd} none={estNone(r.sum)} /></td>
+                    <td><Cost v={r.sum.estimate_usd} none={estNone(r.sum)} about="≈" /></td>
                     <td><button className="btn icon-only" aria-label={`הסרת ${r.title} מהסכום`} title="הסרה מהסכום" onClick={() => change(ids.filter((x) => x !== r.id))}><Trash2 size={13} aria-hidden /></button></td>
                   </tr>
                 ))}</tbody>
@@ -96,7 +96,7 @@ export function ConvSumDialog({ ids: first, onClose, onIds }: { ids: string[]; o
         )}
         {msg && <p role="status">{msg}</p>}
         {err && <div className="err" role="alert">{err}</div>}
-        <button className="btn primary" onClick={onClose}>סגירה</button>
+        <button className="btn primary" style={{ marginTop: 12 }} onClick={onClose}>סגירה</button>
       </div>
     </div>,
     document.body,
