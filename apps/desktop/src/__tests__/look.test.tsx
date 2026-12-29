@@ -127,6 +127,20 @@ describe("side bar", () => {
     fireEvent.click(screen.getByTitle("אודות"));
     expect(screen.getByTitle("אודות").getAttribute("aria-current")).toBe("page");
   });
+  it("shows no version and has no scroll buttons; a low window drops the mark, then the names, and room brings them back", async () => {
+    let need = 0;
+    const high = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return this.classList.contains("rail-item") ? need : 0; });
+    render(<App />);
+    const bar = await screen.findByRole("navigation", { name: "סרגל צד" });
+    expect(bar.querySelector(".rail-ver, .rail-more")).toBeNull();
+    expect(bar.className).toBe("rail");
+    need = 50; fireEvent(window, new Event("resize"));
+    expect(bar.className).toBe("rail low lowest");
+    expect(within(bar).getByRole("button", { name: "הגדרות" })).toBeTruthy(); // the name stays for a screen reader
+    need = 0; fireEvent(window, new Event("resize"));
+    expect(bar.className).toBe("rail");
+    high.mockRestore();
+  });
   it("order changes with the keyboard and the right-click menu, hiding works, and all of it is saved", async () => {
     render(<App />);
     const acc = await screen.findByTitle("חשבונות");
