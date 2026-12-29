@@ -5,12 +5,11 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { accountsApi, onAccountsChanged, resultText, useAccountWords, type LostAccount } from "../accounts";
 import { api } from "../api";
-import { dirOf, LangCtx } from "../i18n";
+import { dirOf, LangCtx, localeOf } from "../i18n";
 import { ProviderGlyph, useDialog } from "./common";
 
 const TOOL: Record<string, string> = { anthropic: "Claude Code", openai: "Codex", google: "Antigravity", xai: "Grok" };
 const errText = (e: unknown) => String(e).replace(/^Error:\s*/, "");
-const localeOf = { he: "he-IL", en: "en-GB", ar: "ar" } as const;
 
 function LostRow({ a, busy, setBusy, onDone }: { a: LostAccount; busy: boolean; setBusy: (b: boolean) => void; onDone: () => void }) {
   const w = useAccountWords();
@@ -30,7 +29,7 @@ function LostRow({ a, busy, setBusy, onDone }: { a: LostAccount; busy: boolean; 
       <div className="offer-head">
         <span className="offer-glyph" aria-hidden><ProviderGlyph p={a.provider} size={22} /></span>
         <div>
-          <div className="offer-meta"><bdi>{tool}</bdi>{a.lost_at && <> · {w.since} <bdi>{new Date(a.lost_at).toLocaleString(localeOf[lang], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</bdi></>}</div>
+          <div className="offer-meta"><bdi>{tool}</bdi>{a.lost_at && <> · {w.since} <bdi>{new Date(a.lost_at).toLocaleString(localeOf(lang), { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}</bdi></>}</div>
           <h3 className="offer-title"><bdi>{a.email ?? w.unknownAccount}</bdi></h3>
         </div>
       </div>

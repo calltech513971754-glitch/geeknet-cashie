@@ -56,6 +56,8 @@ label.btn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .total-by-hand .hint { grid-column: 1 / -1; }
 .reports-table .c-kind { width: 5rem; } .reports-table .c-made { width: 7rem; } .reports-table .c-do { width: 15.5rem; }
 @container (max-width: 44rem) { .reports-table .c-made, .reports-table td:nth-child(4), .reports-table .share-word { display: none; } .reports-table .c-do { width: 13rem; } }
+/* the buttons are what the row is for: in a narrow window the period gives way to them */
+@container (max-width: 30rem) { .w-phone .fit-card:not(.activity) .fit .reports-table { min-width: 0; } .reports-table th:nth-child(3), .reports-table td:nth-child(3) { display: none; } .reports-table .c-kind { width: 3.25rem; } .reports-table .c-do { width: 9.5rem; } .fit-card .fit .reports-table :is(td, th) { padding-inline: 4px; } }
 .reports-table .row-actions { display: flex; align-items: center; gap: 6px; }
 /* a document that is looked at gets the whole window: a page can't be judged through a slot */
 .biz-dialog.report-view { width: min(70rem, 96vw); height: 94vh; max-height: 94vh; }

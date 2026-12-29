@@ -1,5 +1,5 @@
 // In-app how-to guide, in Hebrew and English (switchable here, independent of the UI language).
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { Card } from "../components/common";
 import { LangCtx } from "../i18n";
 
@@ -196,6 +196,8 @@ const en: Section[] = [
 export function Guide() {
   const ui = useContext(LangCtx);
   const [g, setG] = useState<"he" | "en">(ui === "en" ? "en" : "he");
+  // another language of the app while the guide is open: the guide follows it
+  useEffect(() => { setG(ui === "en" ? "en" : "he"); }, [ui]);
   const sections = g === "he" ? he : en;
   const [sel, setSel] = useState(0);
   return (
