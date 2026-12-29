@@ -12,6 +12,7 @@ import { useSingleClick } from "../clickDelay";
 import { useConvMenu } from "../components/ConvMenu";
 import { RequestDetails } from "./RequestDetails";
 import { FableWatch } from "../components/FableWatch";
+import { RestoreNotice } from "../components/BackupRestore";
 import { CTL_LABEL, controllable } from "../components/SessionControl";
 import { convKey, groupBySession, groupModels, groupTotals, headRow, rowTokens, type ActivityGroup, type ConvInfo } from "../activityGroups";
 
@@ -155,6 +156,7 @@ export function Home({ provider, refreshKey, go }: { provider: string | null; re
 
   return (
     <div className="home">
+      <RestoreNotice />
       {telemetryErr && !telemetryErr.includes("זמין רק באפליקציית") && (!provider || provider === "anthropic") && (
         <div className="banner demo" role="alert"><Activity /> לא ניתן לבדוק את הגדרות Claude Code: {telemetryErr}<span style={{ flex: 1 }} /><button className="btn" onClick={() => go("settings")}>להגדרות</button></div>
       )}
