@@ -10,6 +10,7 @@ mod browser_ext;
 pub fn native_host_main(origin: &str) -> i32 {
     browser_ext::native_host_main(origin)
 }
+mod accounts;
 mod agy_usage;
 mod antigravity_local;
 mod claude_app_window;
@@ -1111,6 +1112,10 @@ fn save_claude_sign_ins(store: &Store, who: &[Option<claude_usage::Auth>], dirs:
         asked = true;
         let same = email.is_some() && email.as_deref().map(str::to_lowercase) == file.email.as_deref().map(str::to_lowercase);
         let account_id = file.account_id.filter(|_| same);
+        // the id and the e-mail belong together: without this the quota of an account with no conversation yet has no owner
+        if let (Some(id), Some(e)) = (&account_id, &email) {
+            store.set_account_label(id, Some(e), file.organization_id.as_deref()).map_err(err)?;
+        }
         if !list.iter().any(|s| s.email == email && s.account_id == account_id) {
             list.push(geeknet_core::signin::SignIn { provider: "anthropic".into(), account_id, email, plan: a.plan, seen_at: now, resets: None, month_tokens: None });
         }
@@ -1119,6 +1124,25 @@ fn save_claude_sign_ins(store: &Store, who: &[Option<claude_usage::Auth>], dirs:
         store.set_sign_ins("anthropic", &list).map_err(err)?;
     }
     Ok(())
+}
+
+/// One word for the header: a working account anywhere beats a folder without a sign-in.
+fn claude_state(accounts: &[Value]) -> &'static str {
+    let any = |w: &str| accounts.iter().any(|a| a["state"] == w);
+    ["charged", "ok", "error", "no_report", "login_needed", "not_found"].into_iter().find(|w| any(w)).unwrap_or("not_found")
+}
+
+/// What one folder says about its account. No answer from `auth status` = not known, never "signed out".
+fn claude_answer(auth: Option<&claude_usage::Auth>, file: &geeknet_collector::claude_dirs::DirAccount) -> geeknet_core::accountwatch::Answer {
+    use geeknet_core::accountwatch::Answer;
+    match auth {
+        None => Answer::Unknown,
+        Some(a) if !a.logged_in => Answer::SignedOut,
+        Some(a) => {
+            let same = a.email.is_none() || matches!((&a.email, &file.email), (Some(x), Some(y)) if x.eq_ignore_ascii_case(y));
+            Answer::SignedIn { account_id: file.account_id.clone().filter(|_| same), email: a.email.clone().or(file.email.clone()) }
+        }
+    }
 }
 
 /// Run Claude Code's `/usage` once and store the plan windows (incl. per model). `manual` = the
@@ -1137,25 +1161,48 @@ fn claude_usage_run(state: &AppState, app: &AppHandle, manual: bool) -> Value {
         }
         let exe: Option<String> = None;
         let cwd = state.inner.lock().map_err(err)?.data_dir.clone();
-        let mut who = vec![];
-        let mut dirs = vec![geeknet_collector::claude_dirs::config_dirs().into_iter().find(|d| d.is_default)];
-        let mut first = claude_usage_one(&store, app, exe.as_deref(), &cwd, None, &mut who)?;
-        // Claude Code's other folders (a second account run with CLAUDE_CONFIG_DIR): each its own check
-        if first["state"] != "charged" {
-            let mut others = vec![];
-            for d in geeknet_collector::claude_dirs::config_dirs().into_iter().filter(|d| !d.is_default) {
-                let r = claude_usage_one(&store, app, exe.as_deref(), &cwd, Some(&d.root), &mut who)?;
-                dirs.push(Some(d.clone()));
-                let stop = r["state"] == "charged";
-                others.push(json!({"folder": d.root.to_string_lossy(), "state": r["state"]}));
-                if stop {
-                    break;
+        let mut places = geeknet_collector::claude_dirs::config_dirs();
+        // Claude Code's usual folder is asked also before it exists, unless he only works from others
+        if places.is_empty() {
+            places.push(geeknet_collector::claude_dirs::usual_dir().ok_or("home directory not found")?);
+        }
+        let known = store.watched_accounts().map_err(err)?;
+        let (mut who, mut dirs, mut accounts, mut answers) = (vec![], vec![], vec![], vec![]);
+        for d in places {
+            let place = accounts::place_of(&d);
+            let dir = (!d.is_default).then_some(d.root.as_path());
+            let mut one = vec![];
+            let mut r = claude_usage_one(&store, app, exe.as_deref(), &cwd, dir, &mut one)?;
+            // an account that was signed in here and suddenly is not: asked once more before anything is said
+            if r["state"] == "login_needed" && known.iter().any(|w| w.connected && w.provider == "anthropic" && w.place == place) {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                one.clear();
+                r = claude_usage_one(&store, app, exe.as_deref(), &cwd, dir, &mut one)?;
+            }
+            let mut auth = one.pop().flatten();
+            // the sign-in is there, but Claude Code says that it has to be done again
+            if r["state"] == "login_needed" {
+                if let Some(a) = auth.as_mut() {
+                    a.logged_in = false;
                 }
             }
-            if !others.is_empty() {
-                first["others"] = json!(others);
+            let email = auth.as_ref().and_then(|a| a.email.clone()).or_else(|| d.account().email);
+            accounts.push(json!({"place": place, "folder": d.root.to_string_lossy(), "usual": d.is_default, "added": accounts::is_added(&store, &d.root), "email": email, "state": r["state"]}));
+            who.push(auth);
+            dirs.push(Some(d));
+            if r["state"] == "charged" {
+                break;
             }
+        }
+        let first = json!({"state": claude_state(&accounts), "accounts": accounts});
+        if first["state"] != "charged" {
             save_claude_sign_ins(&store, &who, &dirs)?;
+            for (auth, dir) in who.iter().zip(&dirs) {
+                let Some(d) = dir else { continue };
+                answers.push((accounts::place_of(d), claude_answer(auth.as_ref(), &d.account())));
+            }
+            store.watch_accounts("anthropic", &answers).map_err(err)?;
+            let _ = app.emit("accounts-changed", ());
         }
         Ok(first)
     })();
@@ -1181,6 +1228,8 @@ async fn antigravity_local_run(app: &AppHandle) -> Value {
                 if let Some(e) = &email {
                     changed |= s.set_account_label(&antigravity_cli::account_id(e), Some(e), None)?;
                     s.note_sign_in(geeknet_collector::antigravity_sign_in(e, None))?;
+                    let who = geeknet_core::accountwatch::Answer::SignedIn { account_id: None, email: Some(e.clone()) };
+                    s.watch_accounts("google", &[("antigravity".into(), who)])?;
                     s.set_session_email(&r.session_id, e)?;
                 }
                 changed |= s.record_status(&r, antigravity_cli::PROVIDER, antigravity_local::SOURCE)?;
@@ -1507,6 +1556,7 @@ pub fn run() {
             store.recover_after_restart().ok();
             // Bundled dated official prices (never overwrites user edits).
             store.seed_prices().ok();
+            accounts::load(&store, &data_dir);
             let (token, persisted) = collector_token();
             let runs: Arc<Mutex<HashMap<String, ManagedProcess>>> = Default::default();
             app.manage(AppState {
@@ -1739,6 +1789,10 @@ pub fn run() {
             claude_usage_state,
             claude_usage_refresh,
             set_claude_usage_auto,
+            accounts::lost_accounts,
+            accounts::lost_account_seen,
+            accounts::connect_account,
+            accounts::remove_added_account,
             codex_account::codex_account_state,
             codex_account::codex_account_refresh,
             codex_account::set_codex_account_auto,

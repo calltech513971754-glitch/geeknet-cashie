@@ -99,12 +99,15 @@ pub fn run_capture<S: AsRef<std::ffi::OsStr>>(exe: &Path, args: &[S], cwd: &Path
     run_capture_in(exe, args, cwd, timeout, None)
 }
 
-/// [`run_capture`] with `CLAUDE_CONFIG_DIR` set: Claude Code then uses that folder's sign-in.
+/// [`run_capture`] with `CLAUDE_CONFIG_DIR` set: Claude Code then uses that folder's sign-in. Without a folder the
+/// variable is taken out of the child's environment: on a computer that sets it for everyone, the usual folder would
+/// otherwise never be asked, and the other one would be asked twice.
 pub fn run_capture_in<S: AsRef<std::ffi::OsStr>>(exe: &Path, args: &[S], cwd: &Path, timeout: Duration, config_dir: Option<&Path>) -> Result<String, String> {
     let mut c = Command::new(exe);
-    if let Some(d) = config_dir {
-        c.env("CLAUDE_CONFIG_DIR", d);
-    }
+    match config_dir {
+        Some(d) => c.env("CLAUDE_CONFIG_DIR", d),
+        None => c.env_remove("CLAUDE_CONFIG_DIR"),
+    };
     c.args(args).current_dir(cwd).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
     {
@@ -173,6 +176,11 @@ pub fn parse_auth_status(stdout: &str) -> Option<Auth> {
     Some(Auth { logged_in, email, plan })
 }
 
+/// Who a folder is signed in as. `None` = no answer.
+pub fn auth_of(exe: &Path, cwd: &Path, config_dir: Option<&Path>) -> Option<Auth> {
+    run_capture_in(exe, &["auth", "status"], cwd, Duration::from_secs(30), config_dir).ok().and_then(|s| parse_auth_status(&s))
+}
+
 // only the Unix end-to-end test calls it
 #[cfg(all(test, unix))]
 pub fn check(configured_exe: Option<&str>, cwd: &Path) -> Outcome {
@@ -188,7 +196,7 @@ pub fn check_in(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&Pa
 /// Also says who is signed in (`None` = Claude Code did not answer that).
 pub fn check_who(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&Path>) -> (Option<Auth>, Outcome) {
     let Some(exe) = find_claude(configured_exe) else { return (None, Outcome::NotFound) };
-    let auth = run_capture_in(&exe, &["auth", "status"], cwd, Duration::from_secs(30), config_dir).ok().and_then(|s| parse_auth_status(&s));
+    let auth = auth_of(&exe, cwd, config_dir);
     if auth.as_ref().is_some_and(|a| !a.logged_in) {
         return (auth, Outcome::LoginNeeded);
     }
@@ -232,6 +240,23 @@ mod tests {
         assert_eq!(parse_auth_status(s), Some(Auth { logged_in: true, email: Some("owner@example.com".into()), plan: Some("max".into()) }));
         assert_eq!(parse_auth_status(r#"{"loggedIn":false,"authMethod":"none"}"#), Some(Auth::default()));
         assert_eq!(parse_auth_status("not json"), None);
+    }
+
+    /// Two accounts, and `CLAUDE_CONFIG_DIR` set for the whole computer: the usual folder is asked as itself.
+    #[cfg(unix)]
+    #[test]
+    fn the_usual_folder_is_not_answered_by_the_other_account() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("claude");
+        std::fs::write(&exe, "#!/bin/sh\nprintf '{\"loggedIn\":true,\"email\":\"%s@example.com\"}' \"$(basename \"${CLAUDE_CONFIG_DIR:-usual}\")\"\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // a folder that does not exist, so no other test here follows it
+        std::env::set_var("CLAUDE_CONFIG_DIR", "/nonexistent-geeknet-test/second");
+        let ask = |dir: Option<&Path>| auth_of(&exe, d.path(), dir).and_then(|a| a.email);
+        let got = (ask(None), ask(Some(Path::new("/nonexistent-geeknet-test/second"))));
+        std::env::remove_var("CLAUDE_CONFIG_DIR");
+        assert_eq!(got, (Some("usual@example.com".into()), Some("second@example.com".into())));
     }
 
     #[cfg(unix)]

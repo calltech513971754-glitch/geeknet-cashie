@@ -128,7 +128,7 @@ export function More({ title, children, iconOnly = false, label, className = "" 
   const box = useDialog(() => setOpen(false));
   return (
     <>
-      <button className={`btn ${iconOnly ? "icon-only" : ""} ${className}`} aria-haspopup="dialog" onClick={() => setOpen(true)} aria-label={label ? undefined : `${t("more_info")}: ${title}`} title={t("more_info")}>{label ?? <><Info size={16} aria-hidden />{iconOnly ? null : ` ${t("more_info")}`}</>}</button>
+      <button className={`btn ${iconOnly ? "icon-only" : ""} ${className}`} aria-haspopup="dialog" onClick={() => setOpen(true)} aria-label={label ? undefined : `${t("more_info")}: ${title}`} title={label ? title : t("more_info")}>{label ?? <><Info size={16} aria-hidden />{iconOnly ? null : ` ${t("more_info")}`}</>}</button>
       {open && createPortal(
         <div className="drawer-bg" onClick={() => setOpen(false)}>
           <div ref={box} className="card drawer more-dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>

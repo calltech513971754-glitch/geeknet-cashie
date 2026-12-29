@@ -25,7 +25,7 @@ export function dueAlerts(plans: PlanAccountUsage[], now: number, seen: Seen): R
     for (const w of a.windows) {
       const used = w.used_percentage;
       if (used == null || w.reset_since_report) continue; // no reading since the reset: nothing is known yet
-      const id = `${a.provider}:${a.account_id ?? "?"}:${w.window}`;
+      const id = `${a.provider}:${a.account_id ?? a.account_label ?? "?"}:${w.window}`;
       const who = `${accountTitle(a)} · ${windowLabel(w.window, true, w)}`;
       const t = w.resets_at ? new Date(w.resets_at).getTime() : NaN;
       if (used >= MIN_USED && t - now <= SOON_MS && t > now && !seen.shown[`${id}:${w.resets_at}:soon`]) {

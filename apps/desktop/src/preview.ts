@@ -95,7 +95,14 @@ export async function previewInvoke<T>(cmd: string, args: Record<string, unknown
       case "set_codex_account_auto": return null;
       case "codex_use_reset": return "reset";
       case "claude_usage_state":
-      case "claude_usage_refresh": return { state: "never", auto: true };
+      case "claude_usage_refresh": return { state: "never", auto: true, accounts: [
+        { place: "claude", folder: null, usual: true, added: false, email: "demo-a@example.com", state: "ok" },
+        { place: "claude:2", folder: "C:\\Users\\USER\\claude-accounts\\account-2", usual: false, added: true, email: "demo-b@example.com", state: "login_needed" },
+      ] };
+      case "lost_accounts": return [];
+      case "lost_account_seen":
+      case "remove_added_account": return null;
+      case "connect_account": return { state: "ok", email: args.email ?? "demo-b@example.com" };
       case "set_claude_usage_auto": return null;
       case "set_plan_extra": return null;
       case "antigravity_local_state": return { state: "never", on: false };

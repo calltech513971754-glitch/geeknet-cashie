@@ -64,7 +64,7 @@ describe("fits without scrolling", () => {
     expect(fitAccounts(list, { w: 500, h: 460 }).pages).toHaveLength(1);
     const small = fitAccounts(list, { w: 300, h: 150 });
     expect(small.pages.map((p) => p.map((a) => a.account_id))).toEqual([["a"], ["b"], ["c"]]);
-    expect(fitAccounts(list, { w: 1000, h: 250 }).cols).toBe(2);
+    expect(fitAccounts(list, { w: 1000, h: 250 })).toMatchObject({ cols: 3, pages: [{ length: 3 }] }); // all three at once instead of a second page
     expect(fitAccounts(list, null).pages).toEqual([list]);
   });
 });
@@ -82,7 +82,7 @@ describe("weekly percent per model", () => {
     render(<ModelUsageLine />);
     // the header names the problem; the full instruction opens on click
     fireEvent.click(await screen.findByRole("button", { name: /נדרשת התחברות/ }));
-    expect(screen.getByRole("dialog").textContent).toContain("claude auth login");
+    expect(screen.getByRole("dialog").textContent).toContain("הוספת חשבון Claude");
     fireEvent.click(screen.getByRole("button", { name: /רענן/ }));
     await waitFor(() => expect(refresh).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByTestId("model-usage").textContent).toContain("מעודכן"));
