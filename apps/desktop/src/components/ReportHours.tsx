@@ -56,19 +56,19 @@ export function HoursDialog({ q, onClose }: { q: HoursQuestion; onClose: () => v
         <div><dt>שעות בדוח</dt><dd>{hm(c.report_minutes)}</dd></div>
         <div><dt>{d == null || d === 0 ? "הפרש" : d < 0 ? "חסרות בדוח" : "עודפות בדוח"}</dt><dd>{d == null ? "לא ידוע" : hm(Math.abs(d))}</dd></div>
       </dl>
-      {d === 0 && <p>הסך שווה, אבל הרשומות עצמן שונות.</p>}
+      {d === 0 && <p>סך השעות שווה, אבל הרשומות עצמן שונות.</p>}
       {c.missing == null || c.extra == null
         ? <p>לא ידוע אילו רשומות שונות: הדוח הופק לפני שנשמרה בו רשימת הרשומות.</p>
         : <>
             <Entries title="רשומות שאושרו ולא נמצאות בדוח" rows={c.missing} why={() => "אושרה, ולא נספרה בדוח"} />
-            <Entries title="רשומות שנספרו בדוח ולא מאושרות היום" rows={c.extra} why={(e) => extraWhy[e.state] ?? "לא ידוע"} />
+            <Entries title="רשומות שנספרו בדוח ולא מאושרות עכשיו" rows={c.extra} why={(e) => extraWhy[e.state] ?? "לא ידוע"} />
           </>}
       {c.pending_minutes > 0 && <p className="hint">עוד {hm(c.pending_minutes)} בתקופה הזאת ממתינות לאישור ולא נספרו.</p>}
       {c.newer_version != null && <p>כבר הופקה גרסה {c.newer_version} של הדוח הזה. ייתכן שזו הגרסה שצריך לשלוח.</p>}
       <div className="actions">
         {fix && <button className="btn primary" autoFocus onClick={then(fix.run)}>{fix.label}</button>}
         {go && <button className="btn" onClick={then(go.run)}>{go.label}</button>}
-        <button className="btn" onClick={onClose}>{go || fix ? "ביטול" : "סגור"}</button>
+        <button className="btn" onClick={onClose}>{go || fix ? "ביטול" : "סגירה"}</button>
       </div>
     </BizDialog>
   );
@@ -81,7 +81,7 @@ export function HoursNote({ check, fix }: { check: HoursCheck | null; fix?: Hour
   return (
     <div className="hours-note" role="status">
       <span className="badge warn">{hoursLine(check)}</span>
-      <button className="btn" onClick={() => setOpen(true)}>הצג את ההבדלים</button>
+      <button className="btn" onClick={() => setOpen(true)}>הצגת ההבדלים</button>
       {open && <HoursDialog q={{ check, fix }} onClose={() => setOpen(false)} />}
     </div>
   );

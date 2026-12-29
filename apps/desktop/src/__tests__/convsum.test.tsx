@@ -35,6 +35,6 @@ describe("the sum of several conversations", () => {
     const box = screen.getByTestId("conv-sum");
     await waitFor(() => expect(within(box).getAllByRole("row")).toHaveLength(2));
     expect(box.querySelector(".sum-totals")!.textContent).toContain("אומדן לשימוש במנוילא ידוע");
-    expect(box.textContent).toContain("המחיר לא ידוע");
+    expect(box.textContent).toContain("בלי מחיר ידוע");
   });
 });

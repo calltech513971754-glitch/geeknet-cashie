@@ -15,7 +15,7 @@ describe("bug report", () => {
     fireEvent.click(screen.getByRole("button", { name: "מה נשלח?" }));
     const box = await screen.findByRole("dialog", { name: "מה נשלח" });
     expect(box.textContent).toContain("Windows: לא ידוע");
-    fireEvent.click(within(box).getByRole("button", { name: "סגור" }));
+    fireEvent.click(within(box).getByRole("button", { name: "סגירה" }));
     fireEvent.change(screen.getByLabelText("מה קרה?"), { target: { value: "הכפתור לא עובד" } });
     fireEvent.click(screen.getByRole("button", { name: /שליחת הדיווח/ }));
     await waitFor(() => expect(screen.getByTestId("bug-sent").textContent).toContain("GC-20261229-DEMO22"));

@@ -41,11 +41,11 @@ const en: Words = {
   title: "Reset the Codex quota",
   account: "Account", what: "This resets the Codex quota of this account now and uses one reset saved in it.",
   noUndo: "It can't be undone, and the reset can't be returned.",
-  expires: "The reset is valid until", noDate: "Expiry date unknown",
+  expires: "The reset can be used until", noDate: "Expiry date unknown",
   go: "Use the reset now", busy: "Resetting…", keep: "Not now", close: "Close",
   reset: "The quota was reset. The percentages on screen are updating.",
-  nothing_to_reset: "Codex answered that there is nothing to reset now. The reset was not used and stays saved. It can usually be used when less than 80% of the quota is left.",
-  no_credit: "Codex answered that the account has no reset available. It may have been used already, or expired.",
+  nothing_to_reset: "Codex says there is nothing to reset now. The reset was not used and stays saved. It can usually be used when less than 80% of the quota is left.",
+  no_credit: "Codex says the account has no reset available. It may have been used already, or expired.",
   other_account: "Codex is now signed in to another account, so nothing was done.",
   unknown: "Codex gave no clear answer, and it is not known whether the reset was done. You can press again: another try does not use a second reset.",
   failed: "The reset was not done", use: "Reset now",
@@ -60,7 +60,7 @@ const ar: Words = {
   nothing_to_reset: "أجاب Codex بأنه لا يوجد ما يُعاد ضبطه الآن. لم تُستخدم إعادة الضبط وبقيت محفوظة. يمكن استخدامها عادةً عندما يتبقى أقل من 80% من الحصة.",
   no_credit: "أجاب Codex بأنه لا توجد إعادة ضبط متاحة في الحساب. ربما استُخدمت أو انتهت صلاحيتها.",
   other_account: "Codex متصل الآن بحساب آخر، لذلك لم يُنفَّذ شيء.",
-  unknown: "لم تصل إجابة واضحة من Codex، ولا يُعرف إن تمت إعادة الضبط. يمكن الضغط مرة أخرى: المحاولة الثانية لا تستهلك إعادة ضبط إضافية.",
+  unknown: "لم تصل إجابة واضحة من Codex، ولا يُعرف إن كانت إعادة الضبط قد تمت. يمكن الضغط مرة أخرى: المحاولة الثانية لا تستهلك إعادة ضبط إضافية.",
   failed: "لم تتم إعادة الضبط", use: "إعادة الضبط الآن",
 };
 export const resetWords: Record<Lang, Words> = { he, en, ar };

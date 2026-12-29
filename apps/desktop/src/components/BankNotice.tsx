@@ -11,7 +11,7 @@ export function bankMessage(client: Pick<Client, "name" | "contact">, bank: Pick
   // the contact field may hold a phone or an e-mail: those are not a name to greet
   const who = client.contact && !/[\d@]/.test(client.contact) ? client.contact : client.name;
   const state = b.level === "empty"
-    ? `${hm(total(b))} השעות של "${bank.name}" נוצלו במלואן.${b.overage_minutes > 0 ? ` מעבר להן נרשמו עוד ${hm(b.overage_minutes)} שעות עבודה.` : ""}`
+    ? `כל ${hm(total(b))} השעות של "${bank.name}" נוצלו.${b.overage_minutes > 0 ? ` מעבר להן נרשמו עוד ${hm(b.overage_minutes)} שעות עבודה.` : ""}`
     : `ב"${bank.name}" נותרו ${hm(b.balance_minutes)} שעות מתוך ${hm(total(b))}.`;
   return [`שלום ${who},`, "", `עדכון על בנק השעות: ${state}`, "כדי שהעבודה תימשך בלי הפסקה, אפשר לחדש את הבנק או להוסיף לו שעות.", "כמה שעות להוסיף?", "", "תודה,", ...(business ? [business] : [])].join("\n");
 }
@@ -40,8 +40,8 @@ function Draft({ client, bank, balance, onClose }: { client: Client; bank: Contr
     return () => { live = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text ?? ""); setNote("ההודעה הועתקה. הדבק אותה בוואטסאפ או במייל."); }
-    catch { setNote("ההעתקה לא הצליחה. סמן את הטקסט והעתק עם Ctrl+C."); }
+    try { await navigator.clipboard.writeText(text ?? ""); setNote("ההודעה הועתקה. אפשר להדביק אותה בוואטסאפ או במייל."); }
+    catch { setNote("ההעתקה לא הצליחה. אפשר לסמן את הטקסט ולהעתיק עם Ctrl+C."); }
   };
   return (
     <BizDialog title={`טיוטת הודעה ל${client.name}`} onClose={onClose}>
@@ -49,8 +49,8 @@ function Draft({ client, bank, balance, onClose }: { client: Client; bank: Contr
       <textarea aria-label="טקסט ההודעה" dir="rtl" disabled={text == null} value={text ?? "טוען…"} onChange={(e) => { setText(e.target.value); setNote(null); }} />
       {note && <p className="hint" role="status">{note}</p>}
       <div className="actions">
-        <button className="btn primary" disabled={!text?.trim()} onClick={copy}>העתק את ההודעה</button>
-        <button className="btn" onClick={onClose}>סגור</button>
+        <button className="btn primary" disabled={!text?.trim()} onClick={copy}>העתקת ההודעה</button>
+        <button className="btn" onClick={onClose}>סגירה</button>
       </div>
     </BizDialog>
   );

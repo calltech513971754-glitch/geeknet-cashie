@@ -95,7 +95,7 @@ export function Rail({ page, go, counts, version, waiting, onSettings }: { page:
       <button key={p} type="button" className="rail-item" data-page={p} aria-current={page === p ? "page" : undefined} title={p === "guide" ? t("guide_key") : t(s.name)} onClick={() => go(p)}
         {...(movable ? { onPointerDown: down(p as RailPage), onKeyDown: key(p as RailPage), onContextMenu: rightClick(p as RailPage) } : {})}>
         <s.icon size={18} aria-hidden /><span>{t(s.short)}</span>
-        {c && c.n > 0 && <b className="nav-count" aria-label={`${c.n} ${c.label}`}>{c.n > 99 ? "99+" : c.n}</b>}
+        {c && c.n > 0 && <b className="nav-count" aria-label={`${c.label}: ${c.n}`}>{c.n > 99 ? "99+" : c.n}</b>}
       </button>
     );
   };

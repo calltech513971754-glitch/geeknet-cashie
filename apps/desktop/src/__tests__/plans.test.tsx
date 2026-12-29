@@ -112,7 +112,7 @@ describe("auto-update indicator", () => {
     await act(async () => { vi.advanceTimersByTime(20); });
     expect(screen.getByTestId("update-chip").textContent).toContain("בודק עדכונים");
     await act(async () => { resolve({ configured: true, available: false }); });
-    expect(screen.getByTestId("update-chip").textContent).toMatch(/נבדק ב.* · הבאה ב/);
+    expect(screen.getByTestId("update-chip").textContent).toMatch(/נבדק ב.* · שוב ב/);
     await act(async () => { vi.advanceTimersByTime(1800_000); });
     expect(spy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
@@ -135,7 +135,7 @@ describe("compact quota panel", () => {
     expect(screen.getByText("47%")).toBeTruthy();
     expect(screen.getByText(/בעוד 30 דק׳|בעוד 29 דק׳/)).toBeTruthy();
     expect(screen.getAllByText(/^מכסת מנוי: לא ידוע/)).toHaveLength(3);
-    expect((screen.getByRole("button", { name: /עצור את כל הפעילות/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /עצירת כל הפעילות/ }) as HTMLButtonElement).disabled).toBe(true);
     vi.restoreAllMocks();
   });
 });

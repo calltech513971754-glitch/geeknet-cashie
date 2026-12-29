@@ -1378,10 +1378,10 @@ fn collector_token() -> (String, bool) {
 }
 
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "פתח את GeekNet_Cashier", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "פתיחת GeekNet_Cashier", true, None::<&str>)?;
     let mini = MenuItem::with_id(app, "mini", "חלון מכסות קטן", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", "ניטור: פעיל כל עוד האפליקציה רצה", false, None::<&str>)?;
-    let stop = MenuItem::with_id(app, "stop_all", "עצור את כל הפעילויות המנוהלות", true, None::<&str>)?;
+    let stop = MenuItem::with_id(app, "stop_all", "עצירת כל הפעילות המנוהלת", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "יציאה מלאה (עוצר את הניטור)", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&open, &mini, &status, &sep, &stop, &sep, &quit])?;
@@ -1466,7 +1466,7 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Cm
     }
     let active = state.runs.lock().map_err(err)?.len();
     if active > 0 {
-        return Err(format!("יש {active} ריצות מנוהלות פעילות. עצור אותן או המתן לסיומן לפני עדכון"));
+        return Err(format!("ריצות מנוהלות פעילות עכשיו: {active}. לפני העדכון צריך לעצור הכל במסך סוכנים, או להמתין לסיום"));
     }
     use tauri_plugin_updater::UpdaterExt;
     let u = app.updater().map_err(err)?;
@@ -1474,7 +1474,7 @@ async fn install_update(app: tauri::AppHandle, state: State<'_, AppState>) -> Cm
     let v = up.version.clone();
     up.download_and_install(|_, _| {}, || {}).await.map_err(|e| format!("העדכון נכשל ולא הותקן (החתימה או ההורדה לא תקינות): {}", err(e)))?;
     state.store(|s| s.audit("user", "update_installed", &v, "ok", None))?;
-    Ok(format!("גרסה {v} הותקנה. סגור ופתח את האפליקציה מחדש כדי להשלים"))
+    Ok(format!("גרסה {v} הותקנה. כדי להשלים צריך לסגור את האפליקציה ולפתוח אותה מחדש"))
 }
 
 pub fn run() {

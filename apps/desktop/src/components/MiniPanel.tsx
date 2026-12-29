@@ -60,7 +60,7 @@ export function MiniPanel() {
   }, [load]);
   const active = runs.filter((r) => r.state === "running").length;
   const stopAll = async () => {
-    try { setMsg(`נעצרו ${await api.stopAllManaged()} פעילויות מנוהלות (מקומית)`); } catch (e) { setMsg(String(e)); }
+    try { setMsg(`פעילויות מנוהלות שנעצרו (מקומית): ${await api.stopAllManaged()}`); } catch (e) { setMsg(String(e)); }
     load().catch(() => {});
   };
   const claude = plans.filter((p) => p.provider === "anthropic");
@@ -68,10 +68,10 @@ export function MiniPanel() {
     <div className="mini" dir="rtl" data-testid="mini-panel">
       <div className="mini-head">
         <strong>GeekNet_Cashier · מכסות</strong>
-        <button className="icon-btn" title="פתח את האפליקציה" aria-label="פתח את האפליקציה" onClick={() => api.focusMainWindow().catch(() => {})}><Maximize2 size={15} /></button>
+        <button className="icon-btn" title="פתיחת האפליקציה" aria-label="פתיחת האפליקציה" onClick={() => api.focusMainWindow().catch(() => {})}><Maximize2 size={15} /></button>
       </div>
       <button className="btn danger mini-stop" onClick={stopAll} disabled={active === 0} title={active === 0 ? "אין פעילות מנוהלת פעילה" : undefined}>
-        <Square size={14} /> עצור את כל הפעילות המנוהלת{active ? ` (${active})` : ""}
+        <Square size={14} /> עצירת כל הפעילות המנוהלת{active ? ` (${active})` : ""}
       </button>
       {msg && <div className="hint">{msg}</div>}
       <FableWatch compact />

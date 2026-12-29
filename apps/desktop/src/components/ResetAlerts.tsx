@@ -29,7 +29,7 @@ export function dueAlerts(plans: PlanAccountUsage[], now: number, seen: Seen): R
       const who = `${accountTitle(a)} · ${windowLabel(w.window, true, w)}`;
       const t = w.resets_at ? new Date(w.resets_at).getTime() : NaN;
       if (used >= MIN_USED && t - now <= SOON_MS && t > now && !seen.shown[`${id}:${w.resets_at}:soon`]) {
-        out.push({ key: `${id}:${w.resets_at}:soon`, title: "איפוס מכסה בקרוב", body: `${who}: נוצלו ${Math.round(used)}%, מתאפס בשעה ${hm(w.resets_at!)}` });
+        out.push({ key: `${id}:${w.resets_at}:soon`, title: "איפוס מכסה בקרוב", body: `${who}: נוצלו ${Math.round(used)}%, האיפוס בשעה ${hm(w.resets_at!)}` });
       }
       const old = seen.last[id];
       const at = Date.parse(w.observed_at);
@@ -39,7 +39,7 @@ export function dueAlerts(plans: PlanAccountUsage[], now: number, seen: Seen): R
         const early = !planned && old.used - used >= EARLY_DROP;
         const key = `${id}:${old.at}:done`;
         if ((planned || early) && now - at < 6 * 3600_000 && !seen.shown[key]) {
-          out.push({ key, title: early ? "המכסה התאפסה לפני הזמן" : "המכסה התאפסה", body: `${who}: ירדה מ־${Math.round(old.used)}% ל־${Math.round(used)}%. אפשר להמשיך לעבוד.` });
+          out.push({ key, title: early ? "המכסה התאפסה לפני הזמן" : "המכסה התאפסה", body: `${who}: הניצול ירד מ־${Math.round(old.used)}% ל־${Math.round(used)}%. אפשר להמשיך לעבוד.` });
         }
       }
       if (!old || newer) seen.last[id] = { used, resets_at: w.resets_at, at: w.observed_at };

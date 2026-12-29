@@ -64,9 +64,9 @@ export function ConvSumDialog({ ids: first, onClose, onIds }: { ids: string[]; o
               <div><span className="hint">טוקנים</span><strong>{t.tokens == null ? <span className="muted">לא ידוע</span> : <bdi>{tokens(t.tokens)}</bdi>}</strong></div>
               <div><span className="hint">בקשות</span><strong>{t.requests.toLocaleString("en-US")}</strong></div>
             </div>
-            <p className="hint">האומדן הוא מה שאותו שימוש היה עולה במחירי API. במנוי חודשי הוא כלול במחיר המנוי, ולכן הוא לא חיוב ולא מתחבר לעלות האמיתית.</p>
-            {(t.requests_without_cost > 0 || t.requests_without_tokens > 0) && <p className="hint">{[t.requests_without_cost > 0 ? `ב־${t.requests_without_cost.toLocaleString("en-US")} בקשות המחיר לא ידוע` : null, t.requests_without_tokens > 0 ? `ב־${t.requests_without_tokens.toLocaleString("en-US")} בקשות אין ספירת טוקנים` : null].filter(Boolean).join(", ")}, והן לא נכללות בסכום.</p>}
-            {gone > 0 && <p className="hint">{gone === 1 ? "שיחה אחת כבר לא קיימת" : `${gone} שיחות כבר לא קיימות`} באפליקציה, ולא נכללות.</p>}
+            <p className="hint">האומדן הוא מה שאותו שימוש היה עולה במחירי API. במנוי חודשי הוא כלול במחיר המנוי, ולכן הוא לא חיוב נוסף ולא מתווסף לעלות האמיתית.</p>
+            {(t.requests_without_cost > 0 || t.requests_without_tokens > 0) && <p className="hint">{[t.requests_without_cost > 0 ? `בקשות בלי מחיר ידוע: ${t.requests_without_cost.toLocaleString("en-US")}` : null, t.requests_without_tokens > 0 ? `בקשות בלי ספירת טוקנים: ${t.requests_without_tokens.toLocaleString("en-US")}` : null].filter(Boolean).join(" · ")}. הנתון החסר לא נכלל בסכום.</p>}
+            {gone > 0 && <p className="hint">{gone === 1 ? "שיחה אחת כבר לא קיימת באפליקציה, ולא נכללת" : `${gone} שיחות כבר לא קיימות באפליקציה, ולא נכללות`} בסכום.</p>}
             <div className="sum-scroll">
               <table>
                 <thead><tr><th>שיחה</th><th style={{ width: "5rem" }}>בקשות</th><th style={{ width: "5.5rem" }}>טוקנים</th><th style={{ width: "6.5rem" }}>API אמיתי</th><th style={{ width: "6.5rem" }}>אומדן</th><th style={{ width: "3rem" }}><span className="sr-only">הסרה</span></th></tr></thead>

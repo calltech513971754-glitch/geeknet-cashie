@@ -268,23 +268,23 @@ export function Settings({ info, reload, look = null }: { info: AppInfo | null; 
       </Card>}
       {tab === "data" && <Card title="פרטיות, שמירה וגיבוי">
         <div className="row">
-          <button className="btn" onClick={() => run(() => api.backupNow(), (p) => `גיבוי נשמר: ${p}`)} disabled={info?.preview}>גבה עכשיו</button>
-          <label className="row">מחק היסטוריה ישנה מ־<input style={{ width: 80 }} className="ltr" value={days} onChange={(e) => { setDays(e.target.value); setConfirmPurge(false); }} /> ימים</label>
-          <button className="btn danger" disabled={info?.preview || !/^\d+$/.test(days)} onClick={() => setConfirmPurge(true)}>מחק…</button>
+          <button className="btn" onClick={() => run(() => api.backupNow(), (p) => `גיבוי נשמר: ${p}`)} disabled={info?.preview}>גיבוי עכשיו</button>
+          <label className="row">מחיקת היסטוריה מלפני יותר מ־<input style={{ width: 80 }} className="ltr" value={days} onChange={(e) => { setDays(e.target.value); setConfirmPurge(false); }} /> ימים</label>
+          <button className="btn danger" disabled={info?.preview || !/^\d+$/.test(days)} onClick={() => setConfirmPurge(true)}>מחיקה…</button>
         </div>
         {confirmPurge && (
           <div className="drawer-bg" onClick={() => setConfirmPurge(false)}>
             <div ref={purgeBox} className="card drawer small-window" role="alertdialog" aria-modal="true" aria-label="אישור מחיקת היסטוריה" onClick={(e) => e.stopPropagation()}>
-              <h3>למחוק לצמיתות את כל הרשומות שישנות מ־{days} ימים?</h3>
-              <p>אי אפשר להחזיר רשומות שנמחקו. אפשר לשמור קודם גיבוי, בלחיצה על "גבה עכשיו".</p>
+              <h3>למחוק לצמיתות את כל הרשומות מלפני יותר מ־{days} ימים?</h3>
+              <p>אי אפשר להחזיר רשומות שנמחקו. אפשר לשמור קודם גיבוי, בלחיצה על "גיבוי עכשיו".</p>
               <div className="row">
-                <button className="btn danger solid" onClick={() => { setConfirmPurge(false); void run(() => api.purge(Number(days)), (n) => `נמחקו ${n} רשומות`); }}>כן, מחק לצמיתות</button>
+                <button className="btn danger solid" onClick={() => { setConfirmPurge(false); void run(() => api.purge(Number(days)), (n) => `רשומות שנמחקו: ${n}`); }}>מחיקה לצמיתות</button>
                 <button className="btn" onClick={() => setConfirmPurge(false)}>ביטול</button>
               </div>
             </div>
           </div>
         )}
-        <p className="hint">הנתונים נשמרים מקומית בלבד ({info?.data_dir}). גיבוי אינו כולל מפתחות — הם במאגר האישורים של מערכת ההפעלה. סגירת החלון מסתירה אותו למגש; הניטור ממשיך עד "יציאה מלאה" בתפריט המגש.</p>
+        <p className="hint">הנתונים נשמרים מקומית בלבד ({info?.data_dir}). הגיבוי לא כולל מפתחות: הם נשמרים במאגר האישורים של מערכת ההפעלה. סגירת החלון מסתירה אותו למגש; הניטור ממשיך עד "יציאה מלאה" בתפריט המגש.</p>
       </Card>}
       {tab === "data" && <BackupRestore refresh={msg} />}
     </>
