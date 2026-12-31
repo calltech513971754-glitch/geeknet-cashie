@@ -10,7 +10,7 @@ import { providerTab } from "../i18n";
 import type { Account } from "../types";
 
 const providers = Object.keys(providerTab);
-const planKinds = ["Free", "Pro", "Plus", "Max", "Team", "Business", "Enterprise", "API"];
+const planKinds = ["Free", "Pro", "Plus", "Max", "Ultra", "Team", "Business", "Enterprise", "API"];
 const fmtTok = (n: number | null) => (n == null ? "לא ידוע" : n.toLocaleString("en-US"));
 /** An identity as the user reads it. `unnamed:<provider>` = that provider's activity without any account name. */
 export function linkText(kind: string, value: string): string {

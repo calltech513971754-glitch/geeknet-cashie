@@ -9,7 +9,7 @@ import { More } from "./common";
 import { windowLabel } from "./PlanUsage";
 import { ResetDialog, type ResetTarget } from "./ResetDialog";
 
-const PLAN: Record<string, string> = { max: "Max", pro: "Pro", plus: "Plus", go: "Go", free: "Free", team: "Team", business: "Business", enterprise: "Enterprise" };
+const PLAN: Record<string, string> = { max: "Max", ultra: "Ultra", pro: "Pro", plus: "Plus", go: "Go", free: "Free", team: "Team", business: "Business", enterprise: "Enterprise" };
 export const planName = (p: string) => PLAN[p.toLowerCase()] ?? p;
 const usd = (v: string | null | undefined) => (v == null ? null : `$${Number(v).toFixed(2)}`);
 const full = (iso: string) => new Date(iso).toLocaleString("he-IL", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });

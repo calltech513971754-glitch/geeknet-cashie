@@ -164,6 +164,16 @@ pub struct Auth {
     pub logged_in: bool,
     pub email: Option<String>,
     pub plan: Option<String>,
+    /// This check also read the account's limits, so `plan` tells Max and Ultra apart.
+    pub limits_read: bool,
+}
+
+/// `auth status` calls Ultra (the former Max 20x) "max" too. The limits tell them apart: Max has a five-hour limit,
+/// a verified Ultra account has none (support.claude.com 11049741 and 17728952, read 2026-12-31). An Ultra account
+/// that Anthropic has not verified yet still has one, and stays "max" here until then.
+fn plan_by_limits(plan: Option<String>, windows: &[geeknet_core::plan::WindowReport]) -> Option<String> {
+    let has = |w: &str| windows.iter().any(|x| x.window == w);
+    if plan.as_deref() == Some("max") && has("seven_day") && !has("five_hour") { Some("ultra".into()) } else { plan }
 }
 
 /// `claude auth status` → signed in?, e-mail, plan name. Nothing else is kept.
@@ -173,7 +183,7 @@ pub fn parse_auth_status(stdout: &str) -> Option<Auth> {
     let logged_in = v.get("loggedIn")?.as_bool()?;
     let email = v.get("email").and_then(|e| e.as_str()).filter(|e| e.contains('@')).map(|e| e.chars().take(320).collect());
     let plan = v.get("subscriptionType").and_then(|p| p.as_str()).filter(|p| !p.is_empty() && p.len() <= 40 && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')).map(str::to_string);
-    Some(Auth { logged_in, email, plan })
+    Some(Auth { logged_in, email, plan, limits_read: false })
 }
 
 /// Who a folder is signed in as. `None` = no answer.
@@ -196,7 +206,7 @@ pub fn check_in(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&Pa
 /// Also says who is signed in (`None` = Claude Code did not answer that).
 pub fn check_who(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&Path>) -> (Option<Auth>, Outcome) {
     let Some(exe) = find_claude(configured_exe) else { return (None, Outcome::NotFound) };
-    let auth = auth_of(&exe, cwd, config_dir);
+    let mut auth = auth_of(&exe, cwd, config_dir);
     if auth.as_ref().is_some_and(|a| !a.logged_in) {
         return (auth, Outcome::LoginNeeded);
     }
@@ -210,7 +220,13 @@ pub fn check_who(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&P
     };
     let email = auth.as_ref().and_then(|a| a.email.clone());
     let outcome = match parse_usage_run(&out) {
-        UsageRun::Report(windows) => Outcome::Report { windows, email },
+        UsageRun::Report(windows) => {
+            if let Some(a) = auth.as_mut() {
+                a.plan = plan_by_limits(a.plan.take(), &windows);
+                a.limits_read = true;
+            }
+            Outcome::Report { windows, email }
+        }
         UsageRun::NotLoggedIn => Outcome::LoginNeeded,
         UsageRun::Charged => Outcome::Charged,
         UsageRun::NoReport => Outcome::NoReport,
@@ -221,6 +237,25 @@ pub fn check_who(configured_exe: Option<&str>, cwd: &Path, config_dir: Option<&P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ultra_is_max_without_a_five_hour_limit() {
+        let run = |kinds: &[&str]| {
+            let limits: Vec<String> = kinds.iter().map(|k| format!(r#"{{"kind":"{k}","percent":0}}"#)).collect();
+            let line = format!(r#"{{"type":"assistant","usage_report":{{"rate_limits":{{"limits":[{}]}}}}}}"#, limits.join(","));
+            match parse_usage_run(&line) {
+                UsageRun::Report(w) => w,
+                _ => vec![],
+            }
+        };
+        let plan = |p: &str, kinds: &[&str]| plan_by_limits(Some(p.into()), &run(kinds)).unwrap();
+        assert_eq!(plan("max", &["weekly_all"]), "ultra");
+        assert_eq!(plan("max", &["session", "weekly_all"]), "max", "an idle five-hour limit is still reported, at 0");
+        assert_eq!(plan("max", &["weekly_scoped"]), "max", "an incomplete answer proves nothing");
+        assert_eq!(plan("max", &[]), "max");
+        assert_eq!(plan("team", &["weekly_all"]), "team");
+        assert_eq!(plan_by_limits(None, &run(&["weekly_all"])), None);
+    }
 
     #[test]
     fn usage_is_one_plain_argument() {
@@ -237,7 +272,7 @@ mod tests {
     #[test]
     fn auth_status_keeps_only_login_email_and_plan() {
         let s = r#"{"loggedIn":true,"authMethod":"claude.ai","email":"owner@example.com","orgId":"org-1","orgName":"X","subscriptionType":"max"}"#;
-        assert_eq!(parse_auth_status(s), Some(Auth { logged_in: true, email: Some("owner@example.com".into()), plan: Some("max".into()) }));
+        assert_eq!(parse_auth_status(s), Some(Auth { logged_in: true, email: Some("owner@example.com".into()), plan: Some("max".into()), limits_read: false }));
         assert_eq!(parse_auth_status(r#"{"loggedIn":false,"authMethod":"none"}"#), Some(Auth::default()));
         assert_eq!(parse_auth_status("not json"), None);
     }
