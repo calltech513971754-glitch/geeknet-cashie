@@ -193,8 +193,8 @@ describe("Duet and Dot", () => {
   });
   it("Duet's own meter: a row, the dollars and its own read time; a week that passed is not shown", () => {
     const at = new Date().toISOString(), later = new Date(Date.now() + 86400_000).toISOString();
-    const duet = { ...win(DUET_WEEK), used_percentage: 60.584, used_usd: "302.92", limit_usd: "500.00", observed_at: at, resets_at: later };
-    const day = { ...duet, window: DUET_DAY, used_percentage: 6.1, used_usd: "4.55", limit_usd: "75.00" };
+    const duet = { ...win(DUET_WEEK), used_percentage: 61.1, used_usd: "305.50", limit_usd: "500.00", observed_at: at, resets_at: later };
+    const day = { ...duet, window: DUET_DAY, used_percentage: 6.1, used_usd: "4.50", limit_usd: "75.00" };
     const old = { ...win("seven_day"), observed_at: "2026-12-01T10:00:00Z" };
     const a = tidyPlan(base({ windows: [day, duet, old] }));
     expect(a.windows.map((w) => w.window)).toEqual(["seven_day", DUET_WEEK]);
@@ -202,9 +202,9 @@ describe("Duet and Dot", () => {
     render(<PlanUsage provider={null} plans={[base({ windows: [day, duet, old] })]} />);
     expect(screen.getByTestId(`plan-${DUET_WEEK}`).textContent).toContain("61%");
     const line = screen.getByRole("button", { name: /Duet/ });
-    expect(line.textContent).toContain("$302.92 מתוך $500 · נקרא");
+    expect(line.textContent).toContain("$305.50 מתוך $500 · נקרא");
     fireEvent.click(line);
-    expect(screen.getByRole("dialog").textContent).toContain("$4.55 / $75");
+    expect(screen.getByRole("dialog").textContent).toContain("$4.50 / $75");
     const passed = tidyPlan(base({ windows: [old, { ...duet, used_percentage: null, reset_since_report: true }] }));
     expect(passed.windows).toHaveLength(1);
     expect(agentQuota(passed, DUET_CREDIT_END - 1)?.text).toContain("לא ידוע");

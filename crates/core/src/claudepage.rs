@@ -104,8 +104,8 @@ mod tests {
         ClaudePage {
             week_percentage: pct,
             week_resets_at: reset.to_rfc3339(),
-            duet: Meter { used_usd: 302.92, limit_usd: 500.0, resets_at: Some(reset.to_rfc3339()) },
-            duet_day: Some(Meter { used_usd: 4.55, limit_usd: 75.0, resets_at: Some((reset - Duration::hours(30)).to_rfc3339()) }),
+            duet: Meter { used_usd: 305.5, limit_usd: 500.0, resets_at: Some(reset.to_rfc3339()) },
+            duet_day: Some(Meter { used_usd: 4.5, limit_usd: 75.0, resets_at: Some((reset - Duration::hours(30)).to_rfc3339()) }),
         }
     }
 
@@ -124,8 +124,8 @@ mod tests {
         assert_eq!(plans.len(), 2, "no card of its own");
         let one = plans.iter().find(|a| a.account_label.as_deref() == Some("one@example.com")).unwrap();
         let duet = one.windows.iter().find(|w| w.window == WEEK).unwrap();
-        assert!((duet.used_percentage.unwrap() - 60.584).abs() < 0.001);
-        assert_eq!((duet.used_usd.as_deref(), duet.limit_usd.as_deref()), (Some("302.92"), Some("500.00")));
+        assert!((duet.used_percentage.unwrap() - 61.1).abs() < 0.001);
+        assert_eq!((duet.used_usd.as_deref(), duet.limit_usd.as_deref()), (Some("305.50"), Some("500.00")));
         assert!(one.windows.iter().any(|w| w.window == DAY));
         assert_eq!(one.windows.iter().find(|w| w.window == "seven_day").unwrap().used_percentage, Some(36.0), "the plan's own week is untouched");
         assert_eq!(one.sessions, 0, "not a conversation");

@@ -295,8 +295,8 @@ mod tests {
     fn claude_usage_numbers_and_times_only() {
         let m = |host: &str, used: f64, reset: &str| json!({"host": host, "usage": {"week_percentage": 36, "week_resets_at": "2027-01-02T10:00:00Z", "email": "x@example.com",
             "duet": {"used_usd": used, "limit_usd": 500, "resets_at": reset}, "duet_day": null}});
-        let b = claude_usage(&m("claude.ai", 302.92, "2027-01-02T10:00:00Z")).unwrap();
-        assert_eq!(b["duet"]["used_usd"], json!(302.92));
+        let b = claude_usage(&m("claude.ai", 305.50, "2027-01-02T10:00:00Z")).unwrap();
+        assert_eq!(b["duet"]["used_usd"], json!(305.5));
         assert!(b.get("email").is_none(), "unknown fields are dropped");
         assert!(claude_usage(&m("grok.com", 1.0, "2027-01-02T10:00:00Z")).is_err());
         assert!(claude_usage(&m("claude.ai", -1.0, "2027-01-02T10:00:00Z")).is_err());
