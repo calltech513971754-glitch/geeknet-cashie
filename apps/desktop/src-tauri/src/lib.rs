@@ -1095,6 +1095,7 @@ fn claude_usage_one(store: &Store, app: &AppHandle, exe: Option<&str>, cwd: &std
 /// folder's own state file names. Saved only when every folder was asked, so an account is never dropped by a failure.
 fn save_claude_sign_ins(store: &Store, who: &[Option<claude_usage::Auth>], dirs: &[Option<geeknet_collector::claude_dirs::ClaudeDir>]) -> CmdResult<()> {
     let now = chrono::Utc::now();
+    let before = store.sign_ins("anthropic", now).map_err(err)?.unwrap_or_default();
     let mut list: Vec<geeknet_core::signin::SignIn> = vec![];
     let mut asked = false;
     for (auth, dir) in who.iter().zip(dirs) {
@@ -1116,8 +1117,11 @@ fn save_claude_sign_ins(store: &Store, who: &[Option<claude_usage::Auth>], dirs:
         if let (Some(id), Some(e)) = (&account_id, &email) {
             store.set_account_label(id, Some(e), file.organization_id.as_deref()).map_err(err)?;
         }
+        // without its limits this check can't tell Ultra from Max: what the last full check found stays
+        let known_ultra = !a.limits_read && email.is_some() && before.iter().any(|s| s.email == email && s.plan.as_deref() == Some("ultra"));
+        let plan = if a.plan.as_deref() == Some("max") && known_ultra { Some("ultra".into()) } else { a.plan };
         if !list.iter().any(|s| s.email == email && s.account_id == account_id) {
-            list.push(geeknet_core::signin::SignIn { provider: "anthropic".into(), account_id, email, plan: a.plan, seen_at: now, resets: None, month_tokens: None });
+            list.push(geeknet_core::signin::SignIn { provider: "anthropic".into(), account_id, email, plan, seen_at: now, resets: None, month_tokens: None });
         }
     }
     if asked {
@@ -1949,7 +1953,7 @@ mod sign_in_tests {
             Some(ClaudeDir { root, is_default: false })
         };
         let dirs = [folder("one", "account-1", "one@example.com"), folder("two", "account-2", "two@example.com")];
-        let auth = |email: &str, plan: &str| Some(Auth { logged_in: true, email: Some(email.into()), plan: Some(plan.into()) });
+        let auth = |email: &str, plan: &str| Some(Auth { logged_in: true, email: Some(email.into()), plan: Some(plan.into()), limits_read: false });
         let s = Store::open_in_memory().unwrap();
         let now = || s.sign_ins("anthropic", chrono::Utc::now()).unwrap().map(|l| l.into_iter().map(|a| (a.account_id.unwrap_or_default(), a.email.unwrap_or_default(), a.plan)).collect::<Vec<_>>());
         save_claude_sign_ins(&s, &[None, None], &[None, None]).unwrap();
@@ -1964,6 +1968,21 @@ mod sign_in_tests {
         assert_eq!(now().unwrap(), [(String::new(), "new@example.com".to_string(), Some("max".to_string()))]);
         save_claude_sign_ins(&s, &[Some(Auth::default()), Some(Auth::default())], &dirs).unwrap();
         assert_eq!(now(), Some(vec![]), "signed out everywhere");
+    }
+
+    #[test]
+    fn ultra_stays_until_the_limits_say_otherwise() {
+        let s = Store::open_in_memory().unwrap();
+        let check = |plan: &str, limits_read: bool| {
+            save_claude_sign_ins(&s, &[Some(Auth { logged_in: true, email: Some("one@example.com".into()), plan: Some(plan.into()), limits_read })], &[None]).unwrap();
+            s.sign_ins("anthropic", chrono::Utc::now()).unwrap().unwrap()[0].plan.clone().unwrap()
+        };
+        assert_eq!(check("max", false), "max");
+        assert_eq!(check("ultra", true), "ultra");
+        assert_eq!(check("max", false), "ultra", "the limits were not read this time");
+        assert_eq!(check("max", true), "max", "a five-hour limit is back");
+        assert_eq!(check("ultra", true), "ultra");
+        assert_eq!(check("pro", false), "pro", "another plan is another plan");
     }
 }
 

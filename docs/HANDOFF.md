@@ -1,3 +1,9 @@
+# Handoff — 2026-12-31 (Ultra, not Max)
+
+- `claude_usage.rs::plan_by_limits`: "max" + a weekly limit + no five-hour limit in the same `/usage` answer = "ultra". A check that did
+  not read the limits keeps the "ultra" found before (`save_claude_sign_ins`). An Ultra account Anthropic has not verified yet still
+  has a five-hour limit and is shown as Max until it is verified.
+
 # Handoff — 2026-12-31 (Duet's own row)
 
 - `extension/src/content.js::claudeUsage` → native kind `browser_claude_usage` → `/ingest/claude_usage` → `claudepage.rs`, which finds the

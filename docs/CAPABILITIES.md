@@ -38,6 +38,7 @@ Other:
   the reported percent and, separately, the tokens it counted itself inside the window. Codex: plan percent and reset time are read from the
   `rate_limits` block Codex writes into its own session files (fixture-tested). Gemini · Antigravity: Antigravity CLI status line (fixture-tested; Google forbids third-party calls to Antigravity endpoints, so the IDE is not covered). ChatGPT web/app, Gemini app/site, Grok Bot: no permitted source
   for subscription quota → **N**.
+- Claude plan name: Claude Code's `auth status`; it says "max" for Ultra too, so Ultra is recognised by having no five-hour limit in `/usage` (fixture-tested; an unverified Ultra account is shown as Max).
 - Claude weekly percent per model (e.g. Fable): Claude Code's own `/usage` command (`claude -p /usage --output-format stream-json`),
   every 10 minutes and on demand. Parser tested against the real output of Claude Code 2.1.345 on a Max plan (owner's PC,
   2026-12-13: zero cost, zero turns). The runner inside the app is **U** on Windows until seen in an installed build. Started

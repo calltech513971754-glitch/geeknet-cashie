@@ -182,6 +182,10 @@ describe("Antigravity quota rows", () => {
 
 describe("Duet and Dot", () => {
   const win = (window: string) => ({ window, used_percentage: 40, remaining_percentage: 60, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: "", tokens_in_window: null, requests_in_window: null, requests_without_tokens: null });
+  it("shows the Ultra plan by its name", () => {
+    render(<PlanUsage provider={null} plans={[base({ plan: "ultra", windows: [win("seven_day")] })]} />);
+    expect(screen.getByText("Ultra")).toBeTruthy();
+  });
   it("says where they are counted, and never gives them a number", () => {
     render(<PlanUsage provider={null} plans={[base({ plan: "max", windows: [win("seven_day")] }), base({ provider: "openai", plan: "plus", windows: [win("seven_day")] })]} />);
     const duet = screen.getByRole("button", { name: /Duet/ }), dot = screen.getByRole("button", { name: /Dot/ });

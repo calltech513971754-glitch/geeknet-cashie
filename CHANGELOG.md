@@ -1,6 +1,12 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-31 — Ultra is called Ultra
+### Fixed
+- A Claude Ultra account was shown as Max: Claude Code's `auth status` says "max" for both. The app now tells them apart by the
+  limits Claude Code reports: Max has a five-hour limit, a verified Ultra account has none (support.claude.com 11049741, 17728952).
+- "Ultra" can be chosen as a plan in the Subscriptions screen.
+
 ## [Unreleased] - 2026-12-31 — Duet's own row
 ### Added
 - A row for Duet's weekly credit on the Claude card (percent, dollars, reset), with the 24-hour cap in its dialog. The browser
