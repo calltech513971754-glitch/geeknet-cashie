@@ -383,9 +383,7 @@ html[dir="ltr"] .conv-cell strong { text-align: left; }
 .btn.plan-agent { display: flex; align-items: center; justify-content: flex-start; gap: 5px; width: 100%; height: 1.25rem; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text2); font-size: var(--t-small); font-weight: 400; line-height: 1.25rem; white-space: nowrap; overflow: hidden; }
 .btn.plan-agent > span { overflow: hidden; text-overflow: ellipsis; text-decoration: underline dotted; text-underline-offset: 3px; }
 .btn.plan-agent > svg { flex: none; }
-.plan-foot .btn.plan-agent, .plan-head .btn.plan-agent { width: auto; flex: 0 1 auto; min-width: 2.25rem; }
-.plan-foot .btn.plan-agent { height: 1.125rem; line-height: 1.125rem; }
-.plan-foot .btn.plan-agent > svg, .plans.narrow:not(.slim) .plan-foot .btn.plan-agent > span { display: none; }
+.btn.plan-agent.short { width: auto; flex: none; text-decoration: underline dotted; text-underline-offset: 3px; }
 .plan-week { font-size: var(--t-small); line-height: 1.25rem; height: 1.25rem; }
 .plan-account.missing { background: none; border-style: dashed; border-color: var(--line2); }
 .plan-missing { height: auto; min-height: 2.625rem; font-size: var(--t-small); line-height: 1rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
@@ -667,8 +665,7 @@ html[dir="ltr"] .conv-cell strong { text-align: left; }
 .plans.narrow .plan-foot .plan-live, .plans.narrow .plan-foot .plan-stale { flex: 0 1 auto; display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .plans.narrow .plan-foot .plan-month { flex: 0 0 auto; max-width: 7.5rem; }
 .plans.compact.slim .plan-line { grid-template-columns: minmax(0, 1fr) auto; }
-.plans.slim .plan-line .progress, .plans.slim .plan-reset, .plans.slim .plan-name, .plans.slim .plan-foot > :not(.plan-live, .plan-stale, .plan-agent) { display: none; }
-.plans.narrow .plan-foot:has(.plan-agent) :is(.plan-live, .plan-stale) { flex: none; max-width: 60%; }
+.plans.slim .plan-line .progress, .plans.slim .plan-reset, .plans.slim .plan-name, .plans.slim .plan-foot > :not(.plan-live, .plan-stale) { display: none; }
 .plans.slim .plan-status .badge { flex: 0 1 auto; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; }
 .plans:not(.narrow) .tight-words, .plans.narrow .roomy-words { display: none; }
 

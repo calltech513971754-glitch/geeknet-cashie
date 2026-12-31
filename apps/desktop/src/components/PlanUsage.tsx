@@ -292,7 +292,7 @@ function CodexAuto() {
 const roomyWords = (text: string, words: string) => { const at = text.indexOf(words); return at < 0 ? text : <>{text.slice(0, at)}<span className="roomy-words">{words}</span>{text.slice(at + words.length)}</>; };
 
 /** Read time + live state, and this month's count / money. */
-function PlanFoot({ a, now, agent, onSaved }: { a: PlanAccountUsage; agent: boolean; now: number; onSaved: () => void }) {
+function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSaved: () => void }) {
   const r = readText(a, now);
   const usd = (v: string | null | undefined, mark: string) => (v == null || Number(v) <= 0 ? null : `${mark}$${Number(v) < 10 ? Number(v).toFixed(2) : Number(v).toFixed(0)}`);
   const cost = [usd(a.month?.api_usd, ""), usd(a.month?.estimate_usd, "≈")].filter(Boolean).join(" + ");
@@ -302,7 +302,6 @@ function PlanFoot({ a, now, agent, onSaved }: { a: PlanAccountUsage; agent: bool
   return (
     <div className="hint plan-foot" data-testid="plan-foot">
       {r && <span className={r.live ? "plan-live" : "plan-stale"} title={r.text} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{roomyWords(r.text, r.live ? "נקרא בשעה " : "נקרא לאחרונה ")}</span>}
-      {agent && <AgentLine a={a} />}
       <MonthMore a={a} label={<><span className="roomy-words">{month}</span><span className="tight-words" aria-hidden>{seen != null || !cost ? month.replace("החודש: ", "").split(" · ")[0] : cost}</span></>} />
       {inTauri ? <PlanMoney a={a} onSaved={onSaved} /> : (() => { const c = monthCost(a.extra, new Date(now)); return c ? <span>{money(c.total, c.cur)} החודש</span> : null; })()}
     </div>
@@ -322,11 +321,19 @@ const AGENT_H = 20; // the Duet / Dot line
 const accountHeight = (a: PlanAccountUsage, compact: boolean, agents = false) => (agents && agentQuota(a) ? AGENT_H : 0) + (a.source === MISSING ? MISSING_H[compact ? "compact" : "roomy"]
   : (compact ? ACCOUNT_H.compact : ACCOUNT_H.roomy) + Math.max(1, a.windows.length) * (compact ? WINDOW_H.compact : WINDOW_H.roomy) + (!compact && a.requests_7d ? WEEK_H : 0));
 
+/** Height of a page of cards, `cols` in a row. */
+export function pageHeight(page: PlanAccountUsage[], cols: number, compact: boolean, agents = false): number {
+  let h = 0;
+  for (let i = 0; i < page.length; i += cols) h += (i ? GAP : 0) + Math.max(...page.slice(i, i + cols).map((a) => accountHeight(a, compact, agents)));
+  return h;
+}
+
 /** The layout never changes because of the Duet / Dot line: it gets a line of its own only where one is free,
- *  otherwise (`inline`) it shares the card's last line. */
+ *  otherwise (`inline`) its name alone stands in the card's head. */
 export function fitWithAgents(list: PlanAccountUsage[], box: { w: number; h: number } | null) {
   const plain = fitAccounts(list, box), own = fitAccounts(list, box, true);
-  return { ...plain, inline: own.compact !== plain.compact || own.cols !== plain.cols || own.pages.length !== plain.pages.length };
+  const same = own.compact === plain.compact && own.cols === plain.cols && own.pages.length === plain.pages.length && own.pages.every((p, i) => p.length === plain.pages[i].length);
+  return { ...plain, inline: !same || (box != null && own.pages.some((p) => pageHeight(p, own.cols, own.compact, true) > box.h)) };
 }
 
 /** Split accounts into pages that fit a box, filling `cols` columns row by row. `agents` = with room for the Duet / Dot line. */
@@ -410,14 +417,14 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
               <div key={`${a.provider}:${a.account_id ?? a.account_label ?? "?"}:${a.source}`} className={`plan-account ${a.source === MISSING ? "missing" : ""}`} data-testid={a.source === MISSING ? "plan-missing" : "plan-account"}>
                 <div className="plan-head" title={`הערכים נמסרו על ידי ${TOOL[a.provider] ?? a.provider} מתוך המנוי שלך; אינם הערכה של האפליקציה`}>
                   <ProviderGlyph p={a.provider} size={17} /> <strong dir="auto" title={ownerHint(a) ?? accountTitle(a)}>{accountTitle(a)}</strong>
+                  {inline && <AgentLine a={a} short />}
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
                   {a.source !== MISSING && (a.sessions > 0 || cleanName(a.last_session_name)) && <span className="hint plan-conv" title={cleanName(a.last_session_name) ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{cleanName(a.last_session_name) ? <> · אחרונה: <strong>{cleanName(a.last_session_name)}</strong></> : null}</span>}
-                  {inline && a.source === MISSING && <AgentLine a={a} />}
                 </div>
                 {a.source !== MISSING && <AccountLine a={a} onChanged={() => onChanged?.()} />}
                 {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-noquota" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA_SHORT[a.provider] ?? NO_QUOTA[a.provider]}</div> : <div className="plan-window hint plan-noquota" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: עוד לא התקבל לחשבון הזה</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
                 {!inline && <AgentLine a={a} />}
-                {a.source !== MISSING && <PlanFoot a={a} agent={inline} now={now} onSaved={() => onChanged?.()} />}
+                {a.source !== MISSING && <PlanFoot a={a} now={now} onSaved={() => onChanged?.()} />}
                 {!compact && a.requests_7d ? <div className="hint plan-week" data-testid="plan-week" title="נספר באפליקציה הזאת, לא נמסר מהספק">7 ימים אחרונים: {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d.toLocaleString("en-US")} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
               </div>
             ))}

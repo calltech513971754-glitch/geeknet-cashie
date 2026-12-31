@@ -17,21 +17,23 @@ const WITHOUT: Record<string, string[]> = { anthropic: ["free"], openai: ["free"
 export function agentQuota(a: Pick<PlanAccountUsage, "provider" | "plan" | "windows">): { name: string; text: string } | null {
   const name = a.provider === "anthropic" ? "Duet" : a.provider === "openai" ? "Dot" : null;
   if (!name) return null;
-  if (a.windows.some((w) => /:(.*[-_ ])?(duet|dots?)([-_ ]|$)/i.test(w.window))) return null;
+  if (a.windows.some((w) => w.window.includes(":") && /(^|[-_ ])(duet|dots?)([-_ ]|$)/i.test(w.window.slice(w.window.indexOf(":") + 1)))) return null;
   const plan = a.plan?.toLowerCase();
   if (plan && WITHOUT[a.provider].includes(plan)) return { name, text: "לא כלול בתוכנית הזאת" };
+  if (name === "Duet" && plan === "enterprise") return { name, text: "לא ידוע אם פעיל בארגון" };
   if (name === "Dot") return { name, text: "מכסה נפרדת: לא ידוע" };
   return { name, text: a.windows.length ? "כלול באחוזים שלמעלה" : "כלול במכסת Claude" };
 }
 
-export function AgentLine({ a }: { a: PlanAccountUsage }) {
+/** `short` = the name alone, for a card with no free line; the full words are in the tooltip and the dialog. */
+export function AgentLine({ a, short = false }: { a: PlanAccountUsage; short?: boolean }) {
   const [msg, setMsg] = useState<string | null>(null);
   const q = agentQuota(a);
   if (!q) return null;
   const duet = q.name === "Duet";
   const open = () => biz.openSafeUrl(duet ? CLAUDE_USAGE_URL : CHATGPT_USAGE_URL).then(() => setMsg("הדף נפתח בדפדפן")).catch((e) => setMsg(String(e)));
   return (
-    <More title={`${q.name} · איך המכסה נספרת`} className="plan-agent" label={<><Bot size={13} aria-hidden /> <strong>{q.name}</strong> <span>{q.text}</span></>}>
+    <More title={`${q.name} · ${q.text}`} className={`plan-agent ${short ? "short" : ""}`} label={short ? q.name : <><Bot size={13} aria-hidden /> <strong>{q.name}</strong> <span>{q.text}</span></>}>
       <div dir="rtl">
       {duet ? <>
         <p>ל־Duet אין מכסה משלו. הוא משתמש באותה מכסה של מנוי Claude, ולכן השימוש בו כבר נמצא באחוזים שבכרטיס.</p>
@@ -40,7 +42,7 @@ export function AgentLine({ a }: { a: PlanAccountUsage }) {
           <li>עבודה שהוא יוזם, כמו תקציר הבוקר: נספרת רק בשבועי. כשהשבועי נגמר היא נעצרת עד האיפוס.</li>
         </ul>
         <p>Anthropic לא מוסרת לתוכנות אחרות כמה מהאחוזים הלך ל־Duet, ולכן החלק שלו לא ידוע.</p>
-        <p className="hint">Duet כלול ב־Pro, Max, Ultra ו־Team, במדינות שבהן הוא זמין.</p>
+        <p className="hint">Duet כלול ב־Pro, Max, Ultra ו־Team, במדינות שבהן הוא זמין. ב־Enterprise רק לפי בקשה של הארגון.</p>
       </> : <>
         <p>ל־Dot יש מכסה נפרדת לעבודה שהוא עושה בעצמו. OpenAI לא מפרסמת את הגודל שלה ולא מוסרת לתוכנות אחרות כמה נשאר, ולכן היא מופיעה כאן כ"לא ידוע".</p>
         <ul className="plain-list">

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { agentQuota } from "../components/AgentQuota";
-import { accountTitle, fitAccounts, fitWithAgents, ModelUsageLine, PlanUsage, tidyPlan, untilText, windowLabel } from "../components/PlanUsage";
+import { accountTitle, fitAccounts, fitWithAgents, pageHeight, ModelUsageLine, PlanUsage, tidyPlan, untilText, windowLabel } from "../components/PlanUsage";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(cleanup);
@@ -195,15 +195,18 @@ describe("Duet and Dot", () => {
     expect(agentQuota(base({ provider: "openai", plan: "free" }))?.text).toContain("לא כלול");
     expect(agentQuota(base({ provider: "openai", plan: null }))?.text).toContain("לא ידוע");
     expect(agentQuota(base({ provider: "openai", windows: [win("codex_primary:dots")] }))).toBeNull();
+    expect(agentQuota(base({ plan: "enterprise" }))?.text).toContain("לא ידוע");
     expect(agentQuota(base({ provider: "google" }))).toBeNull();
   });
-  it("never changes pages, columns or size of the cards: with no free line it shares the last one", () => {
-    const list = ["a", "b", "c"].map((id) => base({ account_id: id, windows: [win("five_hour"), win("seven_day")] }));
+  it("never changes pages, columns or size of the cards: with no free line only the name shows", () => {
+    const two = ["a", "b", "c"].map((id) => base({ account_id: id, windows: [win("five_hour"), win("seven_day")] }));
+    const list = [...two, base({ provider: "openai", windows: [win("seven_day")] })];
     let shared = 0;
-    for (let w = 200; w <= 1400; w += 60) for (let h = 120; h <= 900; h += 20) {
+    for (let w = 200; w <= 1400; w += 60) for (let h = 120; h <= 900; h += 10) {
       const { inline, ...rest } = fitWithAgents(list, { w, h });
       expect(rest).toEqual(fitAccounts(list, { w, h }));
       if (inline) shared++;
+      else for (const p of rest.pages) expect(pageHeight(p, rest.cols, rest.compact, true)).toBeLessThanOrEqual(h);
     }
     expect(shared).toBeGreaterThan(0);
     expect(fitWithAgents(list, { w: 1400, h: 900 }).inline).toBe(false);
