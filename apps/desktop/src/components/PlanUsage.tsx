@@ -5,6 +5,7 @@ import { cleanName, tokens } from "../format";
 import type { PlanAccountUsage, PlanExtra, PlanWindow } from "../types";
 import { ClaudeAccountsButton } from "./ClaudeAccounts";
 import { AccountLine, MonthMore } from "./AccountLine";
+import { AgentLine, agentQuota } from "./AgentQuota";
 import { resetsApi } from "../resets";
 import { Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "./common";
 
@@ -291,7 +292,7 @@ function CodexAuto() {
 const roomyWords = (text: string, words: string) => { const at = text.indexOf(words); return at < 0 ? text : <>{text.slice(0, at)}<span className="roomy-words">{words}</span>{text.slice(at + words.length)}</>; };
 
 /** Read time + live state, and this month's count / money. */
-function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSaved: () => void }) {
+function PlanFoot({ a, now, agent, onSaved }: { a: PlanAccountUsage; agent: boolean; now: number; onSaved: () => void }) {
   const r = readText(a, now);
   const usd = (v: string | null | undefined, mark: string) => (v == null || Number(v) <= 0 ? null : `${mark}$${Number(v) < 10 ? Number(v).toFixed(2) : Number(v).toFixed(0)}`);
   const cost = [usd(a.month?.api_usd, ""), usd(a.month?.estimate_usd, "≈")].filter(Boolean).join(" + ");
@@ -301,6 +302,7 @@ function PlanFoot({ a, now, onSaved }: { a: PlanAccountUsage; now: number; onSav
   return (
     <div className="hint plan-foot" data-testid="plan-foot">
       {r && <span className={r.live ? "plan-live" : "plan-stale"} title={r.text} data-testid="plan-read">{r.live && <span className="live-dot" aria-hidden />}{roomyWords(r.text, r.live ? "נקרא בשעה " : "נקרא לאחרונה ")}</span>}
+      {agent && <AgentLine a={a} />}
       <MonthMore a={a} label={<><span className="roomy-words">{month}</span><span className="tight-words" aria-hidden>{seen != null || !cost ? month.replace("החודש: ", "").split(" · ")[0] : cost}</span></>} />
       {inTauri ? <PlanMoney a={a} onSaved={onSaved} /> : (() => { const c = monthCost(a.extra, new Date(now)); return c ? <span>{money(c.total, c.cur)} החודש</span> : null; })()}
     </div>
@@ -316,11 +318,19 @@ const COL_NARROW = 272;
 const COL_SLIM = 196;
 const MISSING_H = { roomy: 106, compact: 84 };
 const WEEK_H = 20; // the "7 days" line; in a compact card it moves into the foot
-const accountHeight = (a: PlanAccountUsage, compact: boolean) => a.source === MISSING ? MISSING_H[compact ? "compact" : "roomy"]
-  : (compact ? ACCOUNT_H.compact : ACCOUNT_H.roomy) + Math.max(1, a.windows.length) * (compact ? WINDOW_H.compact : WINDOW_H.roomy) + (!compact && a.requests_7d ? WEEK_H : 0);
+const AGENT_H = 20; // the Duet / Dot line
+const accountHeight = (a: PlanAccountUsage, compact: boolean, agents = false) => (agents && agentQuota(a) ? AGENT_H : 0) + (a.source === MISSING ? MISSING_H[compact ? "compact" : "roomy"]
+  : (compact ? ACCOUNT_H.compact : ACCOUNT_H.roomy) + Math.max(1, a.windows.length) * (compact ? WINDOW_H.compact : WINDOW_H.roomy) + (!compact && a.requests_7d ? WEEK_H : 0));
 
-/** Split accounts into pages that fit a box, filling `cols` columns row by row. */
-export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: number } | null): { pages: PlanAccountUsage[][]; compact: boolean; cols: number } {
+/** The layout never changes because of the Duet / Dot line: it gets a line of its own only where one is free,
+ *  otherwise (`inline`) it shares the card's last line. */
+export function fitWithAgents(list: PlanAccountUsage[], box: { w: number; h: number } | null) {
+  const plain = fitAccounts(list, box), own = fitAccounts(list, box, true);
+  return { ...plain, inline: own.compact !== plain.compact || own.cols !== plain.cols || own.pages.length !== plain.pages.length };
+}
+
+/** Split accounts into pages that fit a box, filling `cols` columns row by row. `agents` = with room for the Duet / Dot line. */
+export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: number } | null, agents = false): { pages: PlanAccountUsage[][]; compact: boolean; cols: number } {
   if (!box) return { pages: [list], compact: false, cols: 1 };
   const fit = (min: number) => Math.max(1, Math.min(list.length, Math.floor((box.w + GAP) / min)));
   const cols = fit(COL_W);
@@ -330,7 +340,7 @@ export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: numbe
     let used = 0;
     for (let i = 0; i < list.length; i += cols) {
       const row = list.slice(i, i + cols);
-      const h = Math.max(...row.map((a) => accountHeight(a, compact)));
+      const h = Math.max(...row.map((a) => accountHeight(a, compact, agents)));
       if (cur.length && used + GAP + h > box.h) { pages.push(cur); cur = []; used = 0; }
       used += (cur.length ? GAP : 0) + h;
       cur.push(...row);
@@ -339,7 +349,7 @@ export function fitAccounts(list: PlanAccountUsage[], box: { w: number; h: numbe
     return pages;
   };
   const roomy = split(false, cols);
-  const fits = box.w / cols >= 430 && roomy.length <= 1 && roomy.flat().every((a) => accountHeight(a, false) <= box.h);
+  const fits = box.w / cols >= 430 && roomy.length <= 1 && roomy.flat().every((a) => accountHeight(a, false, agents) <= box.h);
   if (fits) return { pages: roomy, compact: false, cols };
   const pages = split(true, cols);
   // two accounts on two pages look like one that was forgotten: narrower columns first, pages only when that isn't enough
@@ -367,7 +377,7 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
   const missing: PlanAccountUsage[] = ALL_PROVIDERS.filter((p) => (!provider || p === provider) && !real.some((a) => a.provider === p))
     .map((p) => ({ provider: p, account_id: null, account_label: PROVIDER_NAME[p], organization_id: null, sessions: 0, last_session_name: null, windows: [], source: MISSING }));
   const list = [...real, ...missing];
-  const { pages, compact, cols } = fitAccounts(list, size);
+  const { pages, compact, cols, inline } = fitWithAgents(list, size);
   const narrow = compact && size != null && (size.w + GAP) / cols < COL_W;
   const at = Math.min(page, Math.max(0, pages.length - 1));
   return (
@@ -383,6 +393,7 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
           {inTauri && <UsageAuto />}
           {inTauri && <CodexAuto />}
           <p>מוצגים החשבונות שמחוברים במחשב הזה. "איפוס" ליד כל מנוי מראה את המועדים, וב־Codex אפשר להשתמש משם באיפוס ששמור בחשבון.</p>
+          <p>Duet משתמש במכסה של Claude ונמצא כבר באחוזים שלה. ל־Dot יש מכסה נפרדת, ש־OpenAI לא מוסרת. לחיצה על השורה שלהם בכרטיס מסבירה מה נספר איפה.</p>
           <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. מכסת Antigravity נקראת מהפקודה <span className="ltr">agy usage</span>. ב־Antigravity אפשר לבחור גם מודלים של Claude ו־GPT, ויש להם שם מכסה נפרדת. היא לא קשורה למנויי Claude ו־ChatGPT שלך, ומופיעה בכרטיס כ־Claude/GPT רק אחרי שהשתמשת בה. אחוז Grok נקרא מהדף Usage & Billing של Grok כשהוא פתוח בדפדפן עם התוסף (רק האחוז, מועד האיפוס ושם המנוי).</p>
         </More>
       </div>}>
@@ -401,10 +412,12 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
                   <ProviderGlyph p={a.provider} size={17} /> <strong dir="auto" title={ownerHint(a) ?? accountTitle(a)}>{accountTitle(a)}</strong>
                   {a.source === "demo" && <span className="badge muted nodot">הדגמה</span>}
                   {a.source !== MISSING && (a.sessions > 0 || cleanName(a.last_session_name)) && <span className="hint plan-conv" title={cleanName(a.last_session_name) ?? undefined}><MessageSquare size={12} /> {a.sessions} שיחות{cleanName(a.last_session_name) ? <> · אחרונה: <strong>{cleanName(a.last_session_name)}</strong></> : null}</span>}
+                  {inline && a.source === MISSING && <AgentLine a={a} />}
                 </div>
                 {a.source !== MISSING && <AccountLine a={a} onChanged={() => onChanged?.()} />}
                 {a.source === MISSING ? <div className="plan-window hint plan-missing" title={MISSING_WHY[a.provider]}>מכסה: לא ידוע · {MISSING_WHY[a.provider]}</div> : a.windows.length === 0 ? (NO_QUOTA[a.provider] ? <div className="plan-window hint plan-noquota" title={NO_QUOTA[a.provider]}>אחוז מכסה: לא ידוע · {NO_QUOTA_SHORT[a.provider] ?? NO_QUOTA[a.provider]}</div> : <div className="plan-window hint plan-noquota" title="Claude מדווחת אחוז מכסה רק ל־Claude Code שמחובר לחשבון הזה (שורת הסטטוס או /usage)">אחוז מכסה: עוד לא התקבל לחשבון הזה</div>) : a.windows.map((w) => <WindowRow key={w.window} w={w} now={now} tool={TOOL[a.provider] ?? a.provider} compact={compact} />)}
-                {a.source !== MISSING && <PlanFoot a={a} now={now} onSaved={() => onChanged?.()} />}
+                {!inline && <AgentLine a={a} />}
+                {a.source !== MISSING && <PlanFoot a={a} agent={inline} now={now} onSaved={() => onChanged?.()} />}
                 {!compact && a.requests_7d ? <div className="hint plan-week" data-testid="plan-week" title="נספר באפליקציה הזאת, לא נמסר מהספק">7 ימים אחרונים: {tokens(a.tokens_7d ?? 0)} טוקנים ב־{a.requests_7d.toLocaleString("en-US")} בקשות{a.requests_without_tokens_7d ? ` · ${a.requests_without_tokens_7d} בלי נתון` : ""}</div> : null}
               </div>
             ))}

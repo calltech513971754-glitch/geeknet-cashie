@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { accountTitle, fitAccounts, ModelUsageLine, PlanUsage, tidyPlan, untilText, windowLabel } from "../components/PlanUsage";
+import { agentQuota } from "../components/AgentQuota";
+import { accountTitle, fitAccounts, fitWithAgents, ModelUsageLine, PlanUsage, tidyPlan, untilText, windowLabel } from "../components/PlanUsage";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(cleanup);
@@ -176,5 +177,35 @@ describe("Antigravity quota rows", () => {
     expect(tidyPlan(plan([w("five_hour:gemini-pro-5h", 1, now), w("five_hour:gemini-flash-5h", 2, now)])).windows).toHaveLength(2);
     const codex = base({ provider: "openai", windows: [w("codex_primary", 1, now), w("codex_secondary", 2, now)] });
     expect(tidyPlan(codex)).toBe(codex);
+  });
+});
+
+describe("Duet and Dot", () => {
+  const win = (window: string) => ({ window, used_percentage: 40, remaining_percentage: 60, resets_at: null, reset_since_report: false, used_usd: null, limit_usd: null, observed_at: "", tokens_in_window: null, requests_in_window: null, requests_without_tokens: null });
+  it("says where they are counted, and never gives them a number", () => {
+    render(<PlanUsage provider={null} plans={[base({ plan: "max", windows: [win("seven_day")] }), base({ provider: "openai", plan: "plus", windows: [win("seven_day")] })]} />);
+    const duet = screen.getByRole("button", { name: /Duet/ }), dot = screen.getByRole("button", { name: /Dot/ });
+    expect(duet.textContent).toContain("כלול באחוזים שלמעלה");
+    expect(dot.textContent).toContain("לא ידוע");
+    expect(duet.textContent! + dot.textContent!).not.toMatch(/\d/);
+    fireEvent.click(dot);
+    expect(screen.getByRole("dialog").textContent).toContain("לא יורדת כרגע מהמכסה");
+  });
+  it("plans without the agent say so; an unknown plan does not; a reported quota replaces the line", () => {
+    expect(agentQuota(base({ provider: "openai", plan: "free" }))?.text).toContain("לא כלול");
+    expect(agentQuota(base({ provider: "openai", plan: null }))?.text).toContain("לא ידוע");
+    expect(agentQuota(base({ provider: "openai", windows: [win("codex_primary:dots")] }))).toBeNull();
+    expect(agentQuota(base({ provider: "google" }))).toBeNull();
+  });
+  it("never changes pages, columns or size of the cards: with no free line it shares the last one", () => {
+    const list = ["a", "b", "c"].map((id) => base({ account_id: id, windows: [win("five_hour"), win("seven_day")] }));
+    let shared = 0;
+    for (let w = 200; w <= 1400; w += 60) for (let h = 120; h <= 900; h += 20) {
+      const { inline, ...rest } = fitWithAgents(list, { w, h });
+      expect(rest).toEqual(fitAccounts(list, { w, h }));
+      if (inline) shared++;
+    }
+    expect(shared).toBeGreaterThan(0);
+    expect(fitWithAgents(list, { w: 1400, h: 900 }).inline).toBe(false);
   });
 });
