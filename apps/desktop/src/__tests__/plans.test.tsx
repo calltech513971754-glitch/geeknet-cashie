@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
-import { agentQuota } from "../components/AgentQuota";
-import { accountTitle, fitAccounts, fitWithAgents, pageHeight, ModelUsageLine, PlanUsage, tidyPlan, untilText, windowLabel } from "../components/PlanUsage";
+import { agentQuota, DUET_CREDIT_END, DUET_DAY, DUET_WEEK } from "../components/AgentQuota";
+import { accountTitle, lastRead, fitAccounts, fitWithAgents, pageHeight, ModelUsageLine, PlanUsage, tidyPlan, untilText, windowLabel } from "../components/PlanUsage";
 import type { PlanAccountUsage } from "../types";
 
 afterEach(cleanup);
@@ -185,11 +185,30 @@ describe("Duet and Dot", () => {
   it("says where they are counted, and never gives them a number", () => {
     render(<PlanUsage provider={null} plans={[base({ plan: "max", windows: [win("seven_day")] }), base({ provider: "openai", plan: "plus", windows: [win("seven_day")] })]} />);
     const duet = screen.getByRole("button", { name: /Duet/ }), dot = screen.getByRole("button", { name: /Dot/ });
-    expect(duet.textContent).toContain("כלול באחוזים שלמעלה");
+    expect(duet.textContent).toContain("לא ידוע");
     expect(dot.textContent).toContain("לא ידוע");
     expect(duet.textContent! + dot.textContent!).not.toMatch(/\d/);
     fireEvent.click(dot);
     expect(screen.getByRole("dialog").textContent).toContain("לא יורדת כרגע מהמכסה");
+  });
+  it("Duet's own meter: a row, the dollars and its own read time; a week that passed is not shown", () => {
+    const at = new Date().toISOString(), later = new Date(Date.now() + 86400_000).toISOString();
+    const duet = { ...win(DUET_WEEK), used_percentage: 60.584, used_usd: "302.92", limit_usd: "500.00", observed_at: at, resets_at: later };
+    const day = { ...duet, window: DUET_DAY, used_percentage: 6.1, used_usd: "4.55", limit_usd: "75.00" };
+    const old = { ...win("seven_day"), observed_at: "2026-12-01T10:00:00Z" };
+    const a = tidyPlan(base({ windows: [day, duet, old] }));
+    expect(a.windows.map((w) => w.window)).toEqual(["seven_day", DUET_WEEK]);
+    expect(lastRead(a)).toBe(old.observed_at); // a fresh page does not make Claude Code's old numbers look fresh
+    render(<PlanUsage provider={null} plans={[base({ windows: [day, duet, old] })]} />);
+    expect(screen.getByTestId(`plan-${DUET_WEEK}`).textContent).toContain("61%");
+    const line = screen.getByRole("button", { name: /Duet/ });
+    expect(line.textContent).toContain("$302.92 מתוך $500 · נקרא");
+    fireEvent.click(line);
+    expect(screen.getByRole("dialog").textContent).toContain("$4.55 / $75");
+    const passed = tidyPlan(base({ windows: [old, { ...duet, used_percentage: null, reset_since_report: true }] }));
+    expect(passed.windows).toHaveLength(1);
+    expect(agentQuota(passed, DUET_CREDIT_END - 1)?.text).toContain("לא ידוע");
+    expect(agentQuota(passed, DUET_CREDIT_END + 1)?.text).toBe("כלול באחוזים שלמעלה");
   });
   it("plans without the agent say so; an unknown plan does not; a reported quota replaces the line", () => {
     expect(agentQuota(base({ provider: "openai", plan: "free" }))?.text).toContain("לא כלול");

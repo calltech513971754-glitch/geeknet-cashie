@@ -472,3 +472,11 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
   is not, only the name "Duet" / "Dot" stands in the card's head. A unit test checks this over a grid of window sizes.
 - Separate QA and security reviews; what they found (overflow with uneven pages, clipped text in the card foot, Enterprise plan) is fixed.
 - Not run: the installed app on a Windows PC; a real account with Duet or Dot. No sample of a task that Dot started was available.
+
+## Duet's own row (2026-12-31, cloud Linux container)
+- The real claude.ai usage page of the owner was read by eye and as text (not through our extension): week 36%, Duet credit
+  $302.92 / $500, 24-hour limit $4.55 / $75. The extension test uses these texts in a made-up page structure.
+- Unit tests: matching to one account, no guess with none or two, numbers only through the native host, a passed week is dropped,
+  Claude Code's old numbers do not look fresh because of a fresh page.
+- Chromium, demo data, 1920x1040, 1366x728, 1093x560: the row and its line are whole, nothing scrolls.
+- Not run: the extension 0.2.7 on the live page; the installed app on a Windows PC.

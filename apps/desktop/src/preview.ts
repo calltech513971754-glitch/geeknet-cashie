@@ -38,6 +38,8 @@ const plans: PlanAccountUsage[] = [
           { model: "claude-haiku-demo", tokens: 14100, requests: 5, requests_without_tokens: 0, share_percentage: 25.5 },
         ] },
       { window: "seven_day", used_percentage: 52, remaining_percentage: 48, resets_at: inMins(3 * 1440), reset_since_report: false, used_usd: null, limit_usd: null, observed_at: iso(1), tokens_in_window: 912000, requests_in_window: 240, requests_without_tokens: 3 },
+      { window: "seven_day:Duet", used_percentage: 60.6, remaining_percentage: 39.4, resets_at: inMins(3 * 1440), reset_since_report: false, used_usd: "302.92", limit_usd: "500.00", observed_at: iso(6), tokens_in_window: null, requests_in_window: null, requests_without_tokens: null },
+      { window: "one_day:Duet", used_percentage: 6.1, remaining_percentage: 93.9, resets_at: inMins(1380), reset_since_report: false, used_usd: "4.55", limit_usd: "75.00", observed_at: iso(6), tokens_in_window: null, requests_in_window: null, requests_without_tokens: null },
     ] },
   { provider: "anthropic", account_id: "demo-account-b", account_label: "demo-b@example.com", organization_id: null, sessions: 1, last_session_name: "הדגמה: עיצוב מסך הבית", source: "demo", connected: false, plan: "pro",
     windows: [

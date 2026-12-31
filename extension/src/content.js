@@ -2,7 +2,8 @@
 // (the site puts the conversation's name there) and the conversation id in the address, and notices
 // that a message was sent (Enter in the message box or a click on the site's send button); never
 // reads prompts, responses, cookies or storage of the page. On grok.com's own "Usage & Billing" page it also
-// reads the plan card's visible numbers only (plan name, "N% used", "Resets <date> (UTC)"), nothing else. Token counts are not visible on these sites
+// reads the plan card's visible numbers only (plan name, "N% used", "Resets <date> (UTC)"), nothing else; on claude.ai's "Settings > Usage"
+// the numbers of "This week" and "Claude Duet credit" only (percent, dollars, reset times). Token counts are not visible on these sites
 // and are never guessed: each sent message is reported as one request with unknown tokens.
 (async () => {
   // Started twice in one page (manifest + late start by the background script, or a reloaded
@@ -77,10 +78,62 @@
     tell({ type: "plan_usage", host, used_percent: Number(pct[1]), resets_on: resets, plan: plan ? plan[1] : null });
   };
 
+  // claude.ai "Settings > Usage": Duet's own meter. The plan's week goes along so that the app can tell which account it is.
+  const claudeUsage = (now) => {
+    const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+    const words = (el) => { // text pieces apart: glued together, "day 6 of 7" + "36%" would read 736%
+      const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), out = [];
+      while (w.nextNode()) out.push(w.currentNode.data);
+      return out.join(" ").replace(/\s+/g, " ").trim();
+    };
+    // the smallest block around a label in which `has` is found
+    const block = (label, has) => {
+      for (const el of document.querySelectorAll("button,span,div,p,h2,h3,h4")) {
+        if ((el.textContent || "").trim() !== label) continue; // an icon inside has no text
+        for (let e = el, i = 0; e && e !== document.body && i < 8; e = e.parentElement, i++) if (has.test(words(e))) return e;
+      }
+      return null;
+    };
+    // "Resets Saturday 12:00 PM" / "Resets 3:20 PM", in this computer's time → the next such moment
+    const resets = (text) => {
+      const m = text.match(/Resets\s+(?:([A-Za-z]{3})[a-z]*\s+)?(?:at\s+)?(\d{1,2}):(\d{2})\s*([AP])\.?M/i);
+      const day = m?.[1] ? DAYS.indexOf(m[1].toLowerCase()) : null;
+      if (!m || day === -1) return null;
+      const d = new Date(now);
+      d.setHours((Number(m[2]) % 12) + (/p/i.test(m[4]) ? 12 : 0), Number(m[3]), 0, 0);
+      if (day != null) d.setDate(d.getDate() + ((day - d.getDay() + 7) % 7));
+      if (d <= now) d.setDate(d.getDate() + (day != null ? 7 : 1));
+      return d.toISOString();
+    };
+    const meter = (text) => {
+      const m = text.match(/\$\s*([\d,]+(?:\.\d+)?)\s*\/\s*\$\s*([\d,]+(?:\.\d+)?)\s*(?:USD\s*)?used/i);
+      const n = (s) => Number(s.replace(/,/g, ""));
+      return m && { used_usd: n(m[1]), limit_usd: n(m[2]), resets_at: resets(text.slice(0, m.index)) };
+    };
+    const week = block("This week", /Resets.*\d\s*%/i);
+    const small = block("Claude Duet credit", /\$[^$]+\/\s*\$[^$]+used/i);
+    if (!week || !small) return null;
+    const w = words(week), pct = w.match(/(\d{1,3})\s*%/), at = resets(w);
+    const [main, day] = words(small.closest("[role=group],fieldset") || small).split(/24-hour limit/i);
+    const duet = meter(main);
+    if (!pct || !at || !duet) return null;
+    return { week_percentage: Number(pct[1]), week_resets_at: at, duet, duet_day: day ? meter(day) : null };
+  };
+  let lastClaude = "";
+  const reportClaude = () => {
+    if (host !== "claude.ai" || !/settings\/usage/.test(location.pathname + location.hash)) return;
+    const usage = claudeUsage(new Date());
+    const key = JSON.stringify(usage);
+    if (!usage || key === lastClaude) return;
+    lastClaude = key;
+    tell({ type: "claude_usage", host, usage });
+  };
+
   let last = "";
   const report = () => {
     reportConversation();
     reportPlan();
+    reportClaude();
     const el = first(sel.model);
     const label = el ? (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 80) : null;
     const health = el ? "ok" : "selector_missing";

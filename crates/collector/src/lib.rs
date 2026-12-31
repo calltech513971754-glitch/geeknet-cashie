@@ -57,6 +57,8 @@ pub enum WriterMsg {
     /// From Claude Code's status line command: plan windows (% used, reset time) and conversation name.
     Status(Box<geeknet_core::plan::StatusReport>),
     /// Plan windows of another provider's tool, read from that tool's own local files.
+    /// Duet's meter from claude.ai's usage page; the store finds the account it belongs to.
+    ClaudePage(Box<geeknet_core::claudepage::ClaudePage>),
     ProviderStatus { report: Box<geeknet_core::plan::StatusReport>, provider: &'static str, source: &'static str },
     /// Antigravity CLI status line: quota buckets, conversation name and running token totals.
     Antigravity { report: Box<antigravity_cli::AgReport>, machine: String },
@@ -282,6 +284,17 @@ async fn grok_plan_usage(State(st): State<AppState>, h: HeaderMap, body: Bytes) 
     Ok(Json(json!({})))
 }
 
+/// Duet's meter as claude.ai's own usage page shows it, sent by the browser extension while that page is open.
+async fn claude_page_usage(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
+    authorized(&st, &h)?;
+    let p: geeknet_core::claudepage::ClaudePage = serde_json::from_slice(&body).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if !p.valid() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    enqueue_msgs(&st, [WriterMsg::ClaudePage(Box::new(p))])?;
+    Ok(Json(json!({})))
+}
+
 /// Claude Code `"type": "http"` hook endpoint. Only `SessionStart` is registered by the app; it
 /// carries no prompt content. We read `session_id` and `cwd` and drop everything else.
 async fn claude_hook(State(st): State<AppState>, h: HeaderMap, body: Bytes) -> Result<Json<Value>, StatusCode> {
@@ -396,6 +409,7 @@ pub fn router(token: String, tx: SyncSender<WriterMsg>, stats: Arc<Stats>, machi
         .route("/ingest/observation", post(observation))
         .route("/ingest/conversation", post(conversation_name))
         .route("/ingest/plan_usage", post(grok_plan_usage))
+        .route("/ingest/claude_usage", post(claude_page_usage))
         .route("/hooks/claude", post(claude_hook))
         .route("/hooks/claude/statusline", post(claude_statusline))
         .route("/hooks/claude/gate", post(claude_gate))
@@ -483,6 +497,22 @@ pub fn spawn_writer(db: PathBuf, stats: Arc<Stats>, on_ingest: Option<Box<dyn Fn
                             Err(e) => {
                                 stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
                                 tracing::warn!("status report failed: {}", geeknet_core::redact::redact(&e.to_string()));
+                            }
+                        }
+                        continue;
+                    }
+                    WriterMsg::ClaudePage(p) => {
+                        match store.record_claude_page(&p, chrono::Utc::now()) {
+                            Ok(Some(true)) => {
+                                if let Some(cb) = &on_ingest {
+                                    cb();
+                                }
+                            }
+                            Ok(Some(false)) => {}
+                            Ok(None) => tracing::info!("Claude usage page: not stored, it fits no single account known here"),
+                            Err(e) => {
+                                stats.ingest_errors.fetch_add(1, Ordering::Relaxed);
+                                tracing::warn!("Claude usage page failed: {}", geeknet_core::redact::redact(&e.to_string()));
                             }
                         }
                         continue;

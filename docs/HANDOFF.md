@@ -1,3 +1,11 @@
+# Handoff — 2026-12-31 (Duet's own row)
+
+- `extension/src/content.js::claudeUsage` → native kind `browser_claude_usage` → `/ingest/claude_usage` → `claudepage.rs`, which finds the
+  account by the week shown on the page (reset within 5 minutes, percentage within 10 points, exactly one account). Windows
+  `seven_day:Duet` and `one_day:Duet`; `PlanUsage.tsx::withDuet` shows the first as a row and drops readings whose week has passed.
+- The credit ends 2027-01-08 (`DUET_CREDIT_END`); after that the card says again that Duet is inside the plan's percentages.
+- Open: the extension on the live page (the owner has to reload it once in chrome://extensions).
+
 # Handoff — 2026-12-31 (Duet and Dot)
 
 - `AgentQuota.tsx`: one line on each Claude (Duet) and ChatGPT (Dot) card. No number: Duet is inside Claude's percentages, Dot's own

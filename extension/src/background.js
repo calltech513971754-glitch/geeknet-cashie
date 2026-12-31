@@ -60,6 +60,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     send({ kind: "browser_plan_usage", host: msg.host, used_percent: msg.used_percent, resets_on: msg.resets_on || null, plan: msg.plan || null });
     return false;
   }
+  if (msg?.type === "claude_usage" && sender.tab) {
+    send({ kind: "browser_claude_usage", host: msg.host, usage: msg.usage });
+    return false;
+  }
   if (msg?.type === "health") { reply(health); return false; }
   return false;
 });
