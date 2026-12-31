@@ -1,6 +1,13 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-31 — Duet and Dot
+### Added
+- Duet on every Claude subscription card and Dot on every ChatGPT card, with an explanation of where their use is counted.
+  Neither shows a number: Duet is inside Claude's percentages, and OpenAI does not hand out Dot's own allowance.
+### Security
+- `cargo audit`: RUSTSEC-2026-0740 and 0741 are about crate versions that are never compiled; CI fails if that changes.
+
 ## [Unreleased] - 2026-12-29 — several accounts, project summary, internal and customer reports
 ### Added
 - Several Claude Code accounts on one computer are checked in one round and stand side by side on the main screen, also in a

@@ -62,4 +62,8 @@ export const capabilities: CapRow[] = [
     note: "grok.com בלבד, דרך תוסף הדפדפן: כל הודעה שנשלחת = בקשה אחת, טוקנים לא ידועים. מכסת מנוי לא נחשפת = 'לא זמינה'." },
   { provider: "xai", channel: "Grok Bot (סוכנים בענן)", measure: "unsupported", actualModel: "unsupported", billing: "unsupported", subscription: "fixture", history: "unsupported", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
     note: "סוכנים שרצים במחשב ענן של xAI, לא כלולים ב־Free או Plus. האחוז השבועי ומועד האיפוס נקראים מקובץ המטמון המקומי של אפליקציית Grok Bot עצמה (weekly-usage.cache ב־%APPDATA%\\Grok Bot), בלי שיחות ובלי פרטי כניסה. הפורמט לא מתועד; נבדק מול קובץ אמיתי אחד במחשב הלקוחה (מנוי Super). אין ספירת הודעות או טוקנים, אין שליטה ואין ON/OFF." },
+  { provider: "anthropic", channel: "Claude Duet", measure: "unsupported", actualModel: "unsupported", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
+    note: "אין מכסה נפרדת: לפי Anthropic הוא משתמש במכסה של מנוי Claude, והעבודה היזומה שלו נספרת רק בשבועי. האחוזים של Claude בכרטיס כבר כוללים אותו; החלק שלו לבד לא נמסר." },
+  { provider: "openai", channel: "ChatGPT Dot", measure: "unsupported", actualModel: "unsupported", billing: "unsupported", subscription: "unsupported", history: "unsupported", destination: "unsupported", stop: "unsupported", hardBudget: "unsupported",
+    note: "לפי OpenAI יש לו מכסה נפרדת, שהגודל שלה לא מפורסם ואין דרך רשמית לקרוא כמה נשאר. משימות שהוא פותח ב־Work או ב־Codex נספרות במכסה הרגילה. עוד לא ראינו קובץ של משימה כזאת, ולכן לא ידוע אם אפשר לזהות אותה." },
 ];

@@ -6,6 +6,7 @@ import { api, onDataChanged } from "../api";
 import { tokens } from "../format";
 import { providerName } from "../i18n";
 import type { ManagedRun, PlanAccountUsage, Summary } from "../types";
+import { agentQuota } from "./AgentQuota";
 import { ProviderGlyph } from "./common";
 import { FableWatch } from "./FableWatch";
 import { accountTitle, tidyPlan, untilText, windowLabel } from "./PlanUsage";
@@ -35,6 +36,7 @@ function Accounts({ list, now }: { list: PlanAccountUsage[]; now: number }) {
                 <span className="hint">{w.resets_at ? (w.reset_since_report ? "התאפס" : `${resetAt(w.resets_at)} · ${untilText(w.resets_at, now)}`) : ""}</span>
               </div>
             ))}
+            {(() => { const q = agentQuota(a); return q && <div className="hint" data-testid="mini-agent">{q.name} · {q.text}</div>; })()}
           </div>
         ))}
     </>

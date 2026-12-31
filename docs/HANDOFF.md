@@ -1,3 +1,10 @@
+# Handoff — 2026-12-31 (Duet and Dot)
+
+- `AgentQuota.tsx`: one line on each Claude (Duet) and ChatGPT (Dot) card. No number: Duet is inside Claude's percentages, Dot's own
+  allowance can't be read. `PlanUsage.tsx::fitWithAgents` keeps the layout as it was. If Codex ever reports a limit named "dot", it gets
+  a normal row and the line goes away.
+- Open: a real card on Windows; a session file of a task that Dot started (`thread_source` in `session_meta` may name it).
+
 # Handoff — 2026-12-29 (several accounts, disconnected accounts)
 
 - `claude_dirs.rs` finds the folders (the owner's own settings only, no other computer's paths). `claude_usage_run` asks every folder

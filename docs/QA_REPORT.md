@@ -464,3 +464,11 @@ Owner report (15:00 UTC): "פתח שיחה מקורית" on a Claude desktop-app
 - Chromium, demo data, Hebrew and Arabic, windows from 1920x1040 down to 1000x480, display size 100, 125 and 160%: all 17
   buttons inside the window, nothing scrolls.
 - Not run: the installed app on a Windows PC.
+
+## Duet and Dot on the subscription cards (2026-12-31, cloud Linux container)
+- UI only: no change in the Rust code, the database or what is stored, so sessions, names and project links are not touched.
+- Chromium, demo data, Hebrew, 1920x1040, 1536x824, 1366x728, 1280x720 and 1093x560, tabs All / Claude / ChatGPT: the same
+  columns and pages as before the change, nothing scrolls (passed). A card grows by one 20px line where that room is free; where it
+  is not, only the name "Duet" / "Dot" stands in the card's head. A unit test checks this over a grid of window sizes.
+- Separate QA and security reviews; what they found (overflow with uneven pages, clipped text in the card foot, Enterprise plan) is fixed.
+- Not run: the installed app on a Windows PC; a real account with Duet or Dot. No sample of a task that Dot started was available.

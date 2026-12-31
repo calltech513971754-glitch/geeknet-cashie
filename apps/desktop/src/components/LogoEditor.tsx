@@ -2,7 +2,7 @@
 // can also be done with the keyboard and in number fields. The pictures are not changed: only their place is saved, and a
 // report gets a new picture of the part that is seen (logoCut.ts).
 import { Crop as CropIcon, ImagePlus, RotateCcw, RotateCw, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent } from "react";
 import { biz, type LogoInfo, type ReportLogos } from "../bizApi";
 import { auto, bounds, collisions, fit, frameStyle, HEAD_H, HEAD_W, NAME_W, pictureStyle, recrop, type Collision, type Crop, type LogoPair, type LogoPlacement, type Which } from "../logoMath";
 import { MAX_BYTES, openPicture, redraw } from "../logoCut";
@@ -120,9 +120,10 @@ export function LogoEditor({ clientId, start, onSaved, onClose }: { clientId: nu
 
   const zoom = (k: number) => { if (p) change({ ...p, zoom: p.zoom * k }, "zoom"); };
   const wheel = useRef(zoom);
-  useEffect(() => { wheel.current = zoom; });
+  // layout effects: the wheel works from the moment the strip is seen, not a moment later on a busy computer
+  useLayoutEffect(() => { wheel.current = zoom; });
   const ready = info != null && !cropping;
-  useEffect(() => {
+  useLayoutEffect(() => {
     // React's own wheel listener can't stop the window from scrolling
     const el = strip.current;
     const on = (e: WheelEvent) => { e.preventDefault(); wheel.current(e.deltaY < 0 ? 1.06 : 1 / 1.06); };
