@@ -88,6 +88,27 @@ pub fn is_metered(up: Upstream, method: &Method, path: &str) -> bool {
     }
 }
 
+/// Calls that cost money but whose price we cannot tell in advance. They are forwarded as they are,
+/// unless a hard budget applies: then they are refused, because the budget could not be kept.
+pub fn is_paid_unpriced(up: Upstream, method: &Method, path: &str) -> bool {
+    if method != Method::POST {
+        return false;
+    }
+    let p = path.trim_end_matches('/');
+    match up {
+        Upstream::Anthropic => p == "v1/messages/batches" || p == "v1/complete",
+        Upstream::OpenAi | Upstream::Xai => {
+            ["v1/completions", "v1/embeddings", "v1/batches"].contains(&p) || ["v1/images/", "v1/audio/", "v1/videos", "v1/fine_tuning/jobs"].iter().any(|x| p.starts_with(x))
+        }
+        Upstream::Gemini => {
+            [":embedContent", ":batchEmbedContents", ":batchGenerateContent", ":asyncBatchEmbedContent", ":predict", ":predictLongRunning"].iter().any(|x| p.ends_with(x))
+                || p.ends_with("/openai/chat/completions")
+                || p.ends_with("/openai/embeddings")
+                || p.ends_with("/openai/images/generations")
+        }
+    }
+}
+
 /// What we can learn from the request before sending it.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct RequestInfo {
@@ -254,10 +275,38 @@ fn blocked_response(status: StatusCode, kind: &str, message: &str) -> Response {
 
 const HOP_HEADERS: &[&str] = &["host", "connection", "content-length", "transfer-encoding", "keep-alive", "upgrade", "te", "trailer", "proxy-authorization", "proxy-connection", "accept-encoding"];
 
+/// Budget held for a request that has no answer yet. When the client goes away before the provider
+/// answers, axum drops the handler: without this the amount stayed reserved for ever.
+struct Held {
+    store: Arc<Mutex<Store>>,
+    ids: Vec<i64>,
+}
+
+impl Held {
+    /// The answer has begun: `Meter` settles them from here.
+    fn take(&mut self) -> Vec<i64> {
+        std::mem::take(&mut self.ids)
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if self.ids.is_empty() {
+            return;
+        }
+        if let Ok(s) = self.store.lock() {
+            for r in self.ids.drain(..) {
+                let _ = s.settle_reservation(r, false);
+            }
+        }
+    }
+}
+
 struct Meter {
     st: GwState,
     up: Upstream,
     info: RequestInfo,
+    account_id: Option<String>,
     project: Option<String>,
     agent: Option<String>,
     started: Instant,
@@ -307,6 +356,7 @@ impl Meter {
             provider_request_id: self.header_request_id.clone().or_else(|| self.acc.id.clone()),
             channel: Some("api".into()),
             machine: Some(self.st.machine.to_string()),
+            account_id: self.account_id.clone(),
             project: self.project.clone(),
             agent: self.agent.clone(),
             model_requested: self.info.model.clone(),
@@ -338,6 +388,15 @@ impl Drop for Meter {
         // the client went away before the stream ended
         self.finish("client_disconnected");
     }
+}
+
+/// The provider key a client sent (x-api-key, Authorization: Bearer, x-goog-api-key or `key=`).
+fn request_key(headers: &HeaderMap, query: Option<&str>) -> Option<String> {
+    let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    h("x-api-key")
+        .or_else(|| h("authorization").and_then(|a| a.strip_prefix("Bearer ").map(|k| k.trim().to_string())))
+        .or_else(|| h("x-goog-api-key"))
+        .or_else(|| query.and_then(|q| q.split('&').find_map(|kv| kv.strip_prefix("key=").map(str::to_string))))
 }
 
 async fn forward(State(st): State<GwState>, method: Method, Path((seg, rest)): Path<(String, String)>, RawQuery(query): RawQuery, headers: HeaderMap, body: Bytes) -> Response {
@@ -376,15 +435,29 @@ async fn forward(State(st): State<GwState>, method: Method, Path((seg, rest)): P
     let info = if metered { request_info(up, &rest, query.as_deref(), &body) } else { RequestInfo::default() };
     let request_ref = uuid::Uuid::new_v4().to_string();
 
-    let mut reservations = vec![];
+    let mut held = Held { store: st.store.clone(), ids: vec![] };
+    let mut account_id = None;
     if method != Method::GET && method != Method::HEAD {
         let pre = {
             let Ok(mut s) = st.store.lock() else {
                 return blocked_response(StatusCode::INTERNAL_SERVER_ERROR, "geeknet_internal", "store unavailable");
             };
-            if metered {
-                let estimate = s.price_catalog().ok().and_then(|cat| preflight_estimate(&cat, up, &info, body.len()));
-                let ctx = PreflightCtx { provider: up.provider().into(), model: info.model.clone(), machine: Some(st.machine.to_string()), project: project.clone(), account_id: None, agent: agent.clone() };
+            // Which stored API connection this key belongs to (by its hash; the key is never stored).
+            let account = request_key(&headers, query.as_deref()).and_then(|k| s.account_by_key(&k).ok().flatten());
+            account_id = account.clone();
+            if let Ok(Some(sub)) = s.blocked_by_power(account.as_deref()) {
+                drop(s);
+                st.stats.blocked.fetch_add(1, Ordering::Relaxed);
+                if let Ok(s2) = st.store.lock() {
+                    let _ = s2.record_power_result(&sub, "gateway", up.provider(), "blocked_new", None);
+                }
+                return blocked_response(StatusCode::FORBIDDEN, "geeknet_subscription_off", "this subscription is switched OFF in GeekNet_Cashier: request not sent");
+            }
+            let unpriced = is_paid_unpriced(up, &method, &rest);
+            if metered || unpriced {
+                let info = if unpriced { request_info(up, &rest, query.as_deref(), &body) } else { info.clone() };
+                let estimate = if unpriced { None } else { s.price_catalog().ok().and_then(|cat| preflight_estimate(&cat, up, &info, body.len())) };
+                let ctx = PreflightCtx { provider: up.provider().into(), model: info.model.clone(), machine: Some(st.machine.to_string()), project: project.clone(), account_id: account.clone(), agent: agent.clone() };
                 s.preflight(&ctx, &request_ref, estimate)
             } else if s.kill_switch().unwrap_or(true) {
                 Err(StoreError::KillSwitch)
@@ -393,7 +466,7 @@ async fn forward(State(st): State<GwState>, method: Method, Path((seg, rest)): P
             }
         };
         match pre {
-            Ok(ids) => reservations = ids,
+            Ok(ids) => held.ids = ids,
             Err(StoreError::KillSwitch) => {
                 st.stats.blocked.fetch_add(1, Ordering::Relaxed);
                 return blocked_response(StatusCode::FORBIDDEN, "geeknet_kill_switch", "GeekNet_Cashier kill switch is on: request not sent");
@@ -419,17 +492,10 @@ async fn forward(State(st): State<GwState>, method: Method, Path((seg, rest)): P
 
     let started = Instant::now();
     let started_at = chrono::Utc::now().to_rfc3339();
-    let settle = |ids: &[i64]| {
-        if let Ok(s) = st.store.lock() {
-            for r in ids {
-                let _ = s.settle_reservation(*r, false);
-            }
-        }
-    };
     let resp = match out.send().await {
         Ok(r) => r,
         Err(e) => {
-            settle(&reservations);
+            drop(held);
             st.stats.upstream_errors.fetch_add(1, Ordering::Relaxed);
             let msg = geeknet_core::redact::redact(&e.to_string());
             return blocked_response(StatusCode::BAD_GATEWAY, "geeknet_upstream_unreachable", &msg);
@@ -461,13 +527,14 @@ async fn forward(State(st): State<GwState>, method: Method, Path((seg, rest)): P
         st: st.clone(),
         up,
         info,
+        account_id,
         project,
         agent,
         started,
         started_at,
         header_request_id,
         status,
-        reservations,
+        reservations: held.take(),
         acc: UsageAcc::default(),
         scanner: SseScanner::default(),
         body: vec![],

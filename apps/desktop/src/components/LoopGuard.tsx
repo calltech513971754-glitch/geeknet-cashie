@@ -1,10 +1,13 @@
-// Loop guard: when a managed agent shows loop evidence (same request repeated, retry storm, or a
-// token burn above the threshold) a popup appears with a siren and a countdown. When the countdown
-// ends with no answer the agent is stopped automatically. "It's fine" lets it continue.
+// Loop guard popup. Detection, the 60-second deadline and the automatic stop all run in the
+// background service (they keep working when this window is hidden or closed to the tray). This
+// popup only shows the stored alert with its full context and sends the owner's decision; the
+// backend decides atomically, so a click that races the deadline cannot both continue and stop.
 import { Siren, Square } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import { LangCtx } from "../i18n";
+import { biz, type GuardAlert } from "../bizApi";
+import { LangCtx, useT, type Key } from "../i18n";
+import { useDialog } from "./common";
 
 export type LoopSettings = {
   enabled: boolean;
@@ -53,6 +56,28 @@ export function saveLoopSettings(s: LoopSettings) {
 export type LoopHit = { run_id: string; label: string; provider: string | null; project: string | null; signals: { rule: string; evidence_he: string; evidence_en: string }[] };
 
 /** Synthesised siren (no audio file): a tone sweeping up and down, for `secs` seconds. */
+/** Soft two-note reminder (about one second, quiet). Returns a function that stops it. */
+export function playSoftChime(): () => void {
+  const AC = (window as unknown as { AudioContext?: typeof AudioContext }).AudioContext
+    ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return () => {};
+  try {
+    const ctx = new AC();
+    [660, 880].forEach((f, i) => {
+      const o = ctx.createOscillator(); const g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+      const t0 = ctx.currentTime + i * 0.28;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.08, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.6);
+      o.start(t0); o.stop(t0 + 0.62);
+    });
+    const close = () => { ctx.close().catch(() => {}); };
+    window.setTimeout(close, 1300);
+    return close;
+  } catch {
+    return () => {};
+  }
+}
+
 export function playSiren(secs: number): () => void {
   if (secs <= 0) return () => {};
   const AC = (window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext
@@ -82,38 +107,16 @@ export function playSiren(secs: number): () => void {
   }
 }
 
-const txt = {
-  he: {
-    title: "נראה שסוכן נתקע בלולאה ושורף טוקנים",
-    auto: (n: number) => `הסוכן ייעצר אוטומטית בעוד ${n} שניות`,
-    noAuto: "עצירה אוטומטית כבויה בהגדרות",
-    stopNow: "עצור מייד",
-    ok: "זה בסדר, שימשיך",
-    mute: "השתק סירנה",
-    stopped: "הסוכן נעצר",
-    note: "העצירה מקומית: בקשה שכבר נשלחה לספק עשויה להיות מחויבת.",
-  },
-  en: {
-    title: "An agent looks stuck in a loop and is burning tokens",
-    auto: (n: number) => `The agent will be stopped automatically in ${n} s`,
-    noAuto: "Automatic stop is off in settings",
-    stopNow: "Stop now",
-    ok: "It's fine, let it continue",
-    mute: "Mute siren",
-    stopped: "Agent stopped",
-    note: "Local stop: a request already sent to the provider may still be billed.",
-  },
-};
-
-export function LoopGuard({ pollMs = 10000 }: { pollMs?: number }) {
+export function LoopGuard({ pollMs = 2000 }: { pollMs?: number }) {
+  const t = useT();
   const lang = useContext(LangCtx);
-  const L = lang === "he" ? txt.he : txt.en;
   const [settings, setSettings] = useState<LoopSettings>(loadLoopSettings);
-  const [hit, setHit] = useState<LoopHit | null>(null);
-  const [left, setLeft] = useState<number>(0);
-  const snoozed = useRef<Record<string, number>>({});
+  const [alert, setAlert] = useState<GuardAlert | null>(null);
+  const [left, setLeft] = useState(0);
+  const [details, setDetails] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
   const stopSiren = useRef<() => void>(() => {});
-  const busy = useRef(false);
+  const shown = useRef<number | null>(null);
 
   useEffect(() => {
     const f = () => setSettings(loadLoopSettings());
@@ -121,73 +124,83 @@ export function LoopGuard({ pollMs = 10000 }: { pollMs?: number }) {
     return () => window.removeEventListener("loop-settings-changed", f);
   }, []);
 
-  // poll for loop evidence on running managed agents
+  const poll = useCallback(async () => {
+    try {
+      const list = await biz.guardAlerts(true);
+      const next = list.find((a) => a.state === "pending") ?? null;
+      setAlert(next);
+      if (next) setLeft(next.seconds_left);
+    } catch { /* backend not ready; next tick */ }
+  }, []);
   useEffect(() => {
-    if (!settings.enabled) return;
-    let alive = true;
-    const tick = async () => {
-      if (hit) return;
-      try {
-        const hits = await api.loopCheck(settings.burnTokens);
-        const now = Date.now();
-        const next = hits.find((h) => (snoozed.current[h.run_id] ?? 0) < now);
-        if (alive && next) setHit(next);
-      } catch { /* backend not ready; try again next tick */ }
-    };
-    tick();
-    const iv = window.setInterval(tick, pollMs);
-    return () => { alive = false; window.clearInterval(iv); };
-  }, [settings.enabled, settings.burnTokens, pollMs, hit]);
+    poll();
+    const iv = window.setInterval(poll, pollMs);
+    return () => window.clearInterval(iv);
+  }, [poll, pollMs]);
 
-  // new alert: bring window to front, siren (unless DND), start countdown
+  // a new alert: bring the window up, siren unless DND / quiet hours / sound off
   useEffect(() => {
-    if (!hit) return;
+    if (!alert || shown.current === alert.id) return;
+    shown.current = alert.id;
+    setDetails(false);
+    setResult(null);
     api.focusMainWindow().catch(() => {});
-    stopSiren.current = settings.dnd ? () => {} : playSiren(settings.sirenSecs);
-    setLeft(settings.autoStopSecs);
-    return () => stopSiren.current();
-  }, [hit]); // eslint-disable-line react-hooks/exhaustive-deps
+    const silent = settings.dnd || alert.evidence.quiet || alert.evidence.sound === false;
+    stopSiren.current = silent ? () => {} : playSiren(settings.sirenSecs);
+  }, [alert, settings.dnd, settings.sirenSecs]);
+  useEffect(() => () => stopSiren.current(), []);
 
-  const stop = useCallback(async (decision: "stop_now" | "auto_stop") => {
-    if (!hit || busy.current) return;
-    busy.current = true;
-    stopSiren.current();
-    try { await api.stopRunNow(hit.run_id); } catch { /* already gone */ }
-    api.loopDecision(hit.run_id, decision).catch(() => {});
-    busy.current = false;
-    setHit(null);
-  }, [hit]);
-
-  const keepGoing = () => {
-    if (!hit) return;
-    stopSiren.current();
-    snoozed.current[hit.run_id] = Date.now() + settings.snoozeMins * 60_000;
-    api.loopDecision(hit.run_id, "continue").catch(() => {});
-    setHit(null);
-  };
-
-  // countdown → automatic stop
+  // local countdown between polls (display only; the deadline itself is stored in the backend)
   useEffect(() => {
-    if (!hit || settings.autoStopSecs <= 0) return;
-    if (left <= 0) { stop("auto_stop"); return; }
+    if (!alert || left <= 0) return;
     const t = window.setTimeout(() => setLeft((n) => n - 1), 1000);
     return () => window.clearTimeout(t);
-  }, [hit, left, settings.autoStopSecs, stop]);
+  }, [alert, left]);
 
-  if (!hit) return null;
+  const decide = async (d: "continue" | "stop_now") => {
+    if (!alert) return;
+    stopSiren.current();
+    try {
+      const state = await biz.guardDecide(alert.id, d);
+      setResult(state === "continued" ? t("lg_continued") : state === "stop_requested" ? t("lg_stop_sent") : t("lg_handled", state));
+    } catch (e) { setResult(String(e)); }
+    setAlert(null);
+    window.setTimeout(() => setResult(null), 6000);
+  };
+
+  // waits for a decision: Esc doesn't answer, and the focus stays on the window so that a key typed elsewhere doesn't either
+  const box = useDialog(null);
+  if (!alert) return result ? <div className="toast" role="status">{result}</div> : null;
+  const ev = alert.evidence;
+  const enforce = ev.expected_action !== "notify_only" && alert.mode !== "monitor";
+  const tokens = ev.tokens_in_window == null ? t("unknown") : ev.tokens_in_window.toLocaleString("he-IL");
   return (
     <div className="drawer-bg loop-bg">
-      <div className="card drawer loop-alert" role="alertdialog" aria-modal="true" aria-labelledby="loop-title">
-        <h3 id="loop-title" className="row" style={{ gap: 8 }}><Siren size={22} className="siren-icon" /> {L.title}</h3>
-        <p><strong>{hit.label}</strong>{hit.project ? ` · ${hit.project}` : ""}</p>
-        <ul>{hit.signals.map((s) => <li key={s.rule}>{lang === "he" ? s.evidence_he : s.evidence_en}</li>)}</ul>
-        <p className="loop-countdown" aria-live="polite">{settings.autoStopSecs > 0 ? L.auto(Math.max(0, left)) : L.noAuto}</p>
+      <div ref={box} className="card drawer loop-alert" role="alertdialog" aria-modal="true" aria-labelledby="loop-title">
+        <h3 id="loop-title" className="row" style={{ gap: 8 }}><Siren size={22} className="siren-icon" aria-hidden /> {t("lg_title")}</h3>
+        <dl className="guard-ctx">
+          <dt>{t("lg_agent")}</dt><dd>{ev.label ?? alert.run_id}{ev.tool ? ` · ${ev.tool}` : ""}</dd>
+          <dt>{t("lg_sub")}</dt><dd>{ev.subscription_label ?? t("lg_no_sub")}{ev.account_email ? <> · <bdi className="ltr">{ev.account_email}</bdi></> : null}</dd>
+          <dt>{t("lg_chat")}</dt><dd>{ev.conversation ?? t("unknown")}</dd>
+          <dt>{t("lg_client")}</dt><dd>{[ev.client, ev.project, ev.work_item].filter(Boolean).join(" · ") || t("lg_no_sub")}</dd>
+          <dt>{t("lg_models")}</dt><dd className="ltr">{ev.models?.length ? ev.models.join(", ") : t("unknown")}</dd>
+          <dt>{t("lg_window")}</dt><dd>{t("lg_counts", ev.requests_in_window ?? "?", tokens)}{ev.cost_usd_in_window ? ` · $${ev.cost_usd_in_window}` : ""}</dd>
+        </dl>
+        <ul style={{ margin: "4px 0" }}>{(ev.signals ?? []).map((s) => <li key={s.rule}>{lang === "en" ? s.evidence_en : lang === "he" ? s.evidence_he : t(`lg_r_${s.rule}` as Key) ?? s.evidence_en}</li>)}</ul>
+        <p className="loop-countdown">{enforce ? t("lg_stop_in", Math.max(0, left)) : t("lg_monitor")}</p>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn danger" onClick={() => stop("stop_now")}><Square size={15} /> {L.stopNow}</button>
-          <button className="btn primary" onClick={keepGoing}>{L.ok}</button>
-          {!settings.dnd && <button className="btn" onClick={() => stopSiren.current()}>{L.mute}</button>}
+          <button className="btn danger" onClick={() => decide("stop_now")}><Square size={16} aria-hidden /> {t("stop_now")}</button>
+          <button className="btn primary" onClick={() => decide("continue")}>{t("lg_go_on")}</button>
+          <button className="btn" onClick={() => setDetails(!details)} aria-expanded={details}>{t("lg_details")}</button>
+          {!settings.dnd && <button className="btn" onClick={() => stopSiren.current()}>{t("lg_mute")}</button>}
         </div>
-        <p className="hint">{L.note}</p>
+        {details && (
+          <p className="hint">
+            {t("lg_rule", alert.reason.split(",").map((r) => t(`lg_r_${r}` as Key) ?? r).join(", "))} · {t("lg_sources", (ev.sources ?? []).join(", ") || t("unknown"))} · {t("lg_accuracy", ev.accuracy ?? t("unknown"))}
+            {ev.thresholds ? ` · ${t("lg_thresholds", Object.entries(ev.thresholds).map(([k, v]) => `${k}=${v}`).join(", "))}` : ""} · {t("lg_raised")} <bdi className="ltr">{alert.created_at.slice(11, 19)}</bdi>
+          </p>
+        )}
+        <p className="hint">{t("lg_note")}</p>
       </div>
     </div>
   );

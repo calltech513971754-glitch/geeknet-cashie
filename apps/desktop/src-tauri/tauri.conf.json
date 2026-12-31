@@ -16,13 +16,14 @@
         "title": "GeekNet_Cashier",
         "width": 1440,
         "height": 900,
-        "minWidth": 1024,
-        "minHeight": 680,
-        "center": true
+        "minWidth": 360,
+        "minHeight": 480,
+        "center": true,
+        "preventOverflow": true
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+      "csp": "default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
     }
   },
   "bundle": {

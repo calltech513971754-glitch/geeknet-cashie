@@ -36,3 +36,35 @@ export function time(iso: string): string {
     return iso;
   }
 }
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Local time with its day: "09:04" today, "אתמול 17:30", else "18.12 14:02" (with the year when it is not this one). */
+export function stamp(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return hm;
+  const y = new Date(now);
+  y.setDate(y.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return `אתמול ${hm}`;
+  return `${d.getDate()}.${d.getMonth() + 1}${d.getFullYear() === now.getFullYear() ? "" : `.${d.getFullYear()}`} ${hm}`;
+}
+
+/** A conversation name people can read. A name taken from the first message may be only the path of an attached
+ *  file (`@"C:\\...\\image.png"`): that part is dropped, and null means there is no real name. */
+export function cleanName(name: string | null | undefined): string | null {
+  const t = (name ?? "").replace(/@"[^"]*(?:"|$)/g, " ").replace(/\s+/g, " ").trim();
+  return t === "" || t === "…" ? null : t;
+}
+
+/** "claude-opus-5-5" → "Opus 5.5", "grok-4.7" → "Grok 4.7". Anything else stays exactly as reported. */
+export function niceModel(m: string): string {
+  const c = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(m);
+  if (c) return `${c[1][0].toUpperCase()}${c[1].slice(1)} ${c[2]}${c[3] ? `.${c[3]}` : ""}`;
+  const g = /^grok-(\d+(?:\.\d+)?)$/.exec(m);
+  return g ? `Grok ${g[1]}` : m;
+}
+
+const AGENT: Record<string, string> = { "workflow-subagent": "סוכן משנה", "general-purpose": "סוכן משנה", "web-fetch": "סוכן משנה · קריאת אתרים" };
+export const agentName = (a: string | null | undefined): string | null => (a ? AGENT[a] ?? a : null);
