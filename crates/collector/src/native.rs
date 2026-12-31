@@ -136,6 +136,19 @@ pub fn plan_usage(msg: &Value) -> Result<Value, &'static str> {
     Ok(json!({"used_percentage": pct, "resets_on": resets, "plan": plan}))
 }
 
+/// claude.ai "Settings > Usage": Duet's own meter and the plan's week (to find the account). Only claude.ai; numbers and times only.
+pub fn claude_usage(msg: &Value) -> Result<Value, &'static str> {
+    if msg.get("host").and_then(|v| v.as_str()) != Some("claude.ai") {
+        return Err("host not allowed");
+    }
+    // the struct drops every field it does not know
+    let p: geeknet_core::claudepage::ClaudePage = serde_json::from_value(msg.get("usage").cloned().unwrap_or_default()).map_err(|_| "bad usage")?;
+    if !p.valid() {
+        return Err("bad usage");
+    }
+    serde_json::to_value(p).map_err(|_| "encode")
+}
+
 fn post(port: u16, token: &str, body: &[u8]) -> std::io::Result<u16> {
     post_to(port, token, "/ingest/observation", body)
 }
@@ -170,6 +183,18 @@ pub fn handle_message(msg: &Value, token: Option<&str>, machine: &str, port: u16
         };
         let Some(token) = token else { return json!({"ok": false, "error": "app_token_unavailable"}) };
         return match post_to(port, token, "/ingest/plan_usage", body.to_string().as_bytes()) {
+            Ok(200) => json!({"ok": true, "ingested": true}),
+            Ok(c) => json!({"ok": false, "error": format!("collector_http_{c}")}),
+            Err(_) => json!({"ok": false, "error": "app_not_running"}),
+        };
+    }
+    if msg.get("kind").and_then(|v| v.as_str()) == Some("browser_claude_usage") {
+        let body = match claude_usage(msg) {
+            Ok(b) => b,
+            Err(e) => return json!({"ok": false, "error": e}),
+        };
+        let Some(token) = token else { return json!({"ok": false, "error": "app_token_unavailable"}) };
+        return match post_to(port, token, "/ingest/claude_usage", body.to_string().as_bytes()) {
             Ok(200) => json!({"ok": true, "ingested": true}),
             Ok(c) => json!({"ok": false, "error": format!("collector_http_{c}")}),
             Err(_) => json!({"ok": false, "error": "app_not_running"}),
@@ -266,4 +291,16 @@ mod tests {
         assert_eq!(b["plan"], Value::Null);
     }
 
+    #[test]
+    fn claude_usage_numbers_and_times_only() {
+        let m = |host: &str, used: f64, reset: &str| json!({"host": host, "usage": {"week_percentage": 36, "week_resets_at": "2027-01-02T10:00:00Z", "email": "x@example.com",
+            "duet": {"used_usd": used, "limit_usd": 500, "resets_at": reset}, "duet_day": null}});
+        let b = claude_usage(&m("claude.ai", 305.50, "2027-01-02T10:00:00Z")).unwrap();
+        assert_eq!(b["duet"]["used_usd"], json!(305.5));
+        assert!(b.get("email").is_none(), "unknown fields are dropped");
+        assert!(claude_usage(&m("grok.com", 1.0, "2027-01-02T10:00:00Z")).is_err());
+        assert!(claude_usage(&m("claude.ai", -1.0, "2027-01-02T10:00:00Z")).is_err());
+        assert!(claude_usage(&m("claude.ai", 1.0, "soon")).is_err());
+        assert!(claude_usage(&json!({"host": "claude.ai"})).is_err());
+    }
 }

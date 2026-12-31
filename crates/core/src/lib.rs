@@ -5,6 +5,7 @@ pub mod bankalert;
 pub mod biz;
 pub mod brand;
 pub mod convsum;
+pub mod claudepage;
 pub mod convtimer;
 pub mod export;
 pub mod fx;

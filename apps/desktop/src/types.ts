@@ -76,6 +76,8 @@ export interface PlanAccountUsage {
   sessions: number;
   last_session_name: string | null;
   windows: PlanWindow[];
+  /** Duet's own meter, read from claude.ai's usage page (set by `tidyPlan`): this week, and the 24-hour cap if there is one. */
+  duet?: { week: PlanWindow; day: PlanWindow | null };
   /** Whose subscription it is, from what the user entered in Subscriptions (not reported by the provider). */
   owner_name?: string | null;
   owner_email?: string | null;

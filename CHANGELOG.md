@@ -1,6 +1,14 @@
 # Changelog
 All notable changes. Format: Keep a Changelog; versions: SemVer.
 
+## [Unreleased] - 2026-12-31 — Duet's own row
+### Added
+- A row for Duet's weekly credit on the Claude card (percent, dollars, reset), with the 24-hour cap in its dialog. The browser
+  extension (0.2.7) reads it from claude.ai's usage page when that page is open. No new browser permission. New authenticated
+  loopback route `/ingest/claude_usage`; a reading that fits no single known account is dropped.
+### Fixed
+- The card said that Duet is inside Claude's percentages. While Anthropic's Duet credit runs (until 2027-01-08) it is not.
+
 ## [Unreleased] - 2026-12-31 — Duet and Dot
 ### Added
 - Duet on every Claude subscription card and Dot on every ChatGPT card, with an explanation of where their use is counted.

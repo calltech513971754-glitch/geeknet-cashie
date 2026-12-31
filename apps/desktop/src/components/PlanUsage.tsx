@@ -5,7 +5,7 @@ import { cleanName, tokens } from "../format";
 import type { PlanAccountUsage, PlanExtra, PlanWindow } from "../types";
 import { ClaudeAccountsButton } from "./ClaudeAccounts";
 import { AccountLine, MonthMore } from "./AccountLine";
-import { AgentLine, agentQuota } from "./AgentQuota";
+import { AgentLine, agentQuota, DUET_CREDIT_END, DUET_DAY, DUET_WEEK } from "./AgentQuota";
 import { resetsApi } from "../resets";
 import { Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "./common";
 
@@ -35,9 +35,9 @@ const NO_QUOTA_SHORT: Record<string, string> = { xai: "פתח בדפדפן את 
 /** A quota read in the last 15 minutes counts as live. */
 export const LIVE_MS = 15 * 60_000;
 
-/** Latest time any window of the account was read. */
+/** Latest time any window of the account was read. Duet's comes from another place and has a read time of its own. */
 export function lastRead(a: PlanAccountUsage): string | null {
-  return a.windows.reduce<string | null>((m, w) => (!m || w.observed_at > m ? w.observed_at : m), null);
+  return a.windows.filter((w) => w.window !== DUET_WEEK && w.window !== DUET_DAY).reduce<string | null>((m, w) => (!m || w.observed_at > m ? w.observed_at : m), null);
 }
 
 /** "חי · נקרא בשעה 20:22" / "נקרא לאחרונה ב׳ 16.12 09:10". */
@@ -123,9 +123,20 @@ export function quotaGroup(id: string): string {
 /** Antigravity also sells Claude and GPT models, with a quota of their own. Until it is used there is nothing to show. */
 const unusedThirdParty = (w: PlanWindow) => /:3p/i.test(w.window) && w.used_percentage === 0 && !w.resets_at;
 
+/** Duet's row stands last. A reading whose week has passed says nothing about the new one (the credit may be over), so it is dropped.
+ *  The 24-hour cap has no row; the Duet dialog shows it. */
+function withDuet(a: PlanAccountUsage): PlanAccountUsage {
+  const live = (name: string) => a.windows.find((w) => w.window === name && !w.reset_since_report) ?? null;
+  const rest = a.windows.filter((w) => w.window !== DUET_WEEK && w.window !== DUET_DAY);
+  if (rest.length === a.windows.length) return a;
+  const week = Date.now() < DUET_CREDIT_END ? live(DUET_WEEK) : null;
+  return week ? { ...a, windows: [...rest, week], duet: { week, day: live(DUET_DAY) } } : { ...a, windows: rest };
+}
+
 /** Antigravity windows for display: Gemini first, 5 hours before weekly; the Claude/GPT quota only once it was used. The status line and `agy usage` may spell one
  *  bucket differently ("gemini_5h" / "gemini-5h"): only the newest reading is shown. Other providers: unchanged. */
 export function tidyPlan(a: PlanAccountUsage): PlanAccountUsage {
+  if (a.provider === "anthropic") return withDuet(a);
   if (a.provider !== "google") return a;
   const newest = new Map<string, PlanWindow>();
   for (const w of a.windows) {
@@ -400,7 +411,7 @@ export function PlanUsage({ plans, provider, loading = false, onChanged }: { pla
           {inTauri && <UsageAuto />}
           {inTauri && <CodexAuto />}
           <p>מוצגים החשבונות שמחוברים במחשב הזה. "איפוס" ליד כל מנוי מראה את המועדים, וב־Codex אפשר להשתמש משם באיפוס ששמור בחשבון.</p>
-          <p>Duet משתמש במכסה של Claude ונמצא כבר באחוזים שלה. ל־Dot יש מכסה נפרדת, ש־OpenAI לא מוסרת. לחיצה על השורה שלהם בכרטיס מסבירה מה נספר איפה.</p>
+          <p>ל־Duet יש כרגע קרדיט נפרד, שנקרא מדף השימוש של Claude כשהוא פתוח בדפדפן עם התוסף (רק סכומים, אחוז שבועי ומועדי איפוס). ל־Dot יש מכסה נפרדת, ש־OpenAI לא מוסרת. לחיצה על השורה שלהם בכרטיס מסבירה מה נספר איפה.</p>
           <p>מכסת Codex מופיעה לבד אחרי הבקשה הראשונה ב־Codex. מכסת Antigravity נקראת מהפקודה <span className="ltr">agy usage</span>. ב־Antigravity אפשר לבחור גם מודלים של Claude ו־GPT, ויש להם שם מכסה נפרדת. היא לא קשורה למנויי Claude ו־ChatGPT שלך, ומופיעה בכרטיס כ־Claude/GPT רק אחרי שהשתמשת בה. אחוז Grok נקרא מהדף Usage & Billing של Grok כשהוא פתוח בדפדפן עם התוסף (רק האחוז, מועד האיפוס ושם המנוי).</p>
         </More>
       </div>}>

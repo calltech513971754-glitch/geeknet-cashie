@@ -596,7 +596,7 @@ impl Store {
                 account_id: account,
                 account_label: label,
                 organization_id: org,
-                sessions: sess.iter().filter(|s| !s.starts_with(USAGE_SESSION_PREFIX) && !s.starts_with(CODEX_ACCOUNT_PREFIX)).count() as i64,
+                sessions: sess.iter().filter(|s| !s.starts_with(USAGE_SESSION_PREFIX) && !s.starts_with(CODEX_ACCOUNT_PREFIX) && !s.starts_with(crate::claudepage::PAGE_SESSION_PREFIX)).count() as i64,
                 last_session_name: last_name,
                 windows,
                 source: sources.join(","),

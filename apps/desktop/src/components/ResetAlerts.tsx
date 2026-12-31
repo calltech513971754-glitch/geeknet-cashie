@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { DUET_DAY, DUET_WEEK } from "./AgentQuota";
 import { api, inTauri } from "../api";
 import type { PlanAccountUsage } from "../types";
 import { accountTitle, windowLabel } from "./PlanUsage";
@@ -23,6 +24,7 @@ export function dueAlerts(plans: PlanAccountUsage[], now: number, seen: Seen): R
   for (const a of plans) {
     if (a.connected === false) continue;
     for (const w of a.windows) {
+      if (w.window === DUET_DAY || w.window === DUET_WEEK) continue; // read only when the page is open: may be days old
       const used = w.used_percentage;
       if (used == null || w.reset_since_report) continue; // no reading since the reset: nothing is known yet
       const id = `${a.provider}:${a.account_id ?? a.account_label ?? "?"}:${w.window}`;
