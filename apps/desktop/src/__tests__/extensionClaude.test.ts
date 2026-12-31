@@ -1,4 +1,4 @@
-// The extension on claude.ai's "Settings > Usage" window, with the texts of the real page (seen 2026-12-31): only Duet's meter and
+// The extension on claude.ai's "Settings > Usage" window, with the wording of the real page (seen 2026-12-31; the $1,500 is made up, to test the comma): only Duet's meter and
 // the plan's week leave the page.
 import { expect, it, vi } from "vitest";
 
@@ -19,7 +19,7 @@ it("reads Duet's meter and the week, and nothing else", async () => {
   document.title = "Claude";
   document.body.innerHTML = PAGE;
   (globalThis as unknown as { chrome: unknown }).chrome = {
-    runtime: { getURL: () => "./sites.js", sendMessage: (m: Record<string, unknown>) => { sent.push(m); }, onMessage: { addListener: () => {} } },
+    runtime: { getURL: () => "./sites.js", sendMessage: (m: Record<string, unknown>, cb?: (a: unknown) => void) => { sent.push(m); cb?.({ ok: true }); }, onMessage: { addListener: () => {} } },
     storage: { local: { get: async () => ({}) } },
   };
   await import("../../../../extension/src/content.js");
@@ -32,6 +32,11 @@ it("reads Duet's meter and the week, and nothing else", async () => {
     duet_day: { used_usd: 4.55, limit_usd: 75, resets_at: new Date(2027, 0, 1, 12, 20).toISOString() },
   } }]);
   expect(JSON.stringify(sent)).not.toMatch(/JOSEPH|private|92\.28/);
+  // the page stays open past the reset: the same words are not a new reading
+  vi.setSystemTime(new Date(2027, 0, 2, 12, 5));
+  document.querySelector("nav")!.append(document.createElement("i"));
+  await new Promise((r) => { setTimeout(r, 2500); vi.advanceTimersByTime(2500); });
+  expect(got()).toHaveLength(1);
   // the credit is gone from the page: nothing is sent, nothing is made up
   document.querySelector("[role=group]")!.remove();
   await new Promise((r) => { setTimeout(r, 2500); vi.advanceTimersByTime(2500); });

@@ -17,7 +17,7 @@ See `docs/CAPABILITIES.md` for exactly what is implemented and how it was tested
 - Deterministic anomaly rules (retry storms, repeated requests, low cache on big context, rate spikes).
 - Managed launcher: start a tool, stop exactly its process tree (Windows Job Object / Unix process group); kill switch.
 - Hebrew RTL UI matching the approved mockup, English LTR, Arabic prepared. Tray icon. Demo mode in a separate DB.
-- Chrome MV3 extension + native messaging host: reads only the *visible model name* on allowlisted sites.
+- Chrome MV3 extension + native messaging host: reads only the *visible model name* on allowlisted sites, and the quota numbers on the owner's own Grok and Claude usage pages.
 - CSV export with formula-injection protection, backups, retention purge, audit log.
 
 ## Not done yet (honest list)

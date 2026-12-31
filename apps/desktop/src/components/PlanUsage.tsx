@@ -5,7 +5,7 @@ import { cleanName, tokens } from "../format";
 import type { PlanAccountUsage, PlanExtra, PlanWindow } from "../types";
 import { ClaudeAccountsButton } from "./ClaudeAccounts";
 import { AccountLine, MonthMore } from "./AccountLine";
-import { AgentLine, agentQuota, DUET_DAY, DUET_WEEK } from "./AgentQuota";
+import { AgentLine, agentQuota, DUET_CREDIT_END, DUET_DAY, DUET_WEEK } from "./AgentQuota";
 import { resetsApi } from "../resets";
 import { Card, Empty, Loading, More, Pager, ProviderGlyph, useSize } from "./common";
 
@@ -129,7 +129,7 @@ function withDuet(a: PlanAccountUsage): PlanAccountUsage {
   const live = (name: string) => a.windows.find((w) => w.window === name && !w.reset_since_report) ?? null;
   const rest = a.windows.filter((w) => w.window !== DUET_WEEK && w.window !== DUET_DAY);
   if (rest.length === a.windows.length) return a;
-  const week = live(DUET_WEEK);
+  const week = Date.now() < DUET_CREDIT_END ? live(DUET_WEEK) : null;
   return week ? { ...a, windows: [...rest, week], duet: { week, day: live(DUET_DAY) } } : { ...a, windows: rest };
 }
 

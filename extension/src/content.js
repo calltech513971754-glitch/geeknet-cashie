@@ -113,20 +113,25 @@
     const week = block("This week", /Resets.*\d\s*%/i);
     const small = block("Claude Duet credit", /\$[^$]+\/\s*\$[^$]+used/i);
     if (!week || !small) return null;
-    const w = words(week), pct = w.match(/(\d{1,3})\s*%/), at = resets(w);
-    const [main, day] = words(small.closest("[role=group],fieldset") || small).split(/24-hour limit/i);
+    const w = words(week), texts = words(small.closest("[role=group],fieldset") || small);
+    const pct = [...w.matchAll(/(\d{1,3})\s*%/g)].pop(), at = resets(w);
+    const [main, day] = texts.split(/24-hour limit/i);
     const duet = meter(main);
     if (!pct || !at || !duet) return null;
-    return { week_percentage: Number(pct[1]), week_resets_at: at, duet, duet_day: day ? meter(day) : null };
+    return { texts: `${w}|${texts}`, usage: { week_percentage: Number(pct[1]), week_resets_at: at, duet, duet_day: day ? meter(day) : null } };
   };
-  let lastClaude = "";
+  // The words on the page decide what is new: "Saturday 12:00 PM" on a page left open past that time is an old reading, not next week's.
+  let seen = { texts: "", at: 0, usage: null };
   const reportClaude = () => {
     if (host !== "claude.ai" || !/settings\/usage/.test(location.pathname + location.hash)) return;
-    const usage = claudeUsage(new Date());
-    const key = JSON.stringify(usage);
-    if (!usage || key === lastClaude) return;
-    lastClaude = key;
-    tell({ type: "claude_usage", host, usage });
+    const r = claudeUsage(new Date());
+    if (!r || r.texts === seen.texts) return;
+    const mine = (seen = { texts: r.texts, at: Date.now(), usage: r.usage });
+    const push = () => {
+      if (!active() || seen !== mine || Date.now() - mine.at > 600_000) return;
+      try { chrome.runtime.sendMessage({ type: "claude_usage", host, usage: mine.usage }, (a) => { void chrome.runtime.lastError; if (!a?.ok) setTimeout(push, 60_000); }); } catch { /* extension was reloaded */ }
+    };
+    push(); // again each minute for ten minutes while the app is closed
   };
 
   let last = "";
@@ -144,7 +149,7 @@
   };
 
   let t;
-  new MutationObserver(() => { clearTimeout(t); t = setTimeout(report, 1500); }).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver(() => { clearTimeout(t); t = setTimeout(report, 1500); }).observe(document.body, { childList: true, subtree: true, characterData: host === "claude.ai" });
   setTimeout(report, 2000);
 
   // A message was sent: Enter (no Shift) in an editable message box, or a click on a send button.

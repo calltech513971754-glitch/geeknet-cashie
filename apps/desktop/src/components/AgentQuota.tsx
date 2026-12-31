@@ -49,7 +49,7 @@ export function AgentLine({ a, short = false }: { a: PlanAccountUsage; short?: b
   const duet = q.name === "Duet";
   const open = () => biz.openSafeUrl(duet ? CLAUDE_USAGE_URL : CHATGPT_USAGE_URL).then(() => setMsg("הדף נפתח בדפדפן")).catch((e) => setMsg(String(e)));
   return (
-    <More title={`${q.name}\u200F · ${q.text}`} className={`plan-agent ${short ? "short" : ""}`} label={short ? q.name : <><Bot size={13} aria-hidden /> <strong>{q.name}</strong> <span>{q.text}</span></>}>
+    <More title={`${q.name}\u200F · ${q.text}`} className={`plan-agent ${short ? "short" : ""}`} label={short ? (a.duet ? `${q.name} ${clock(a.duet.week.observed_at)}` : q.name) : <><Bot size={13} aria-hidden /> <strong>{q.name}</strong> <span>{q.text}</span></>}>
       <div dir="rtl">
       {duet ? <>
         {a.duet ? <ul className="plain-list">

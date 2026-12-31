@@ -61,8 +61,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return false;
   }
   if (msg?.type === "claude_usage" && sender.tab) {
-    send({ kind: "browser_claude_usage", host: msg.host, usage: msg.usage });
-    return false;
+    send({ kind: "browser_claude_usage", host: msg.host, usage: msg.usage }).then((r) => reply({ ok: r?.ok === true }));
+    return true; // the answer comes later
   }
   if (msg?.type === "health") { reply(health); return false; }
   return false;

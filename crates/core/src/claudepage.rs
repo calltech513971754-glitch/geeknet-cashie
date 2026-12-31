@@ -67,18 +67,22 @@ impl Store {
     /// `Some(true)` = something new was stored.
     pub fn record_claude_page(&self, p: &ClaudePage, at: DateTime<Utc>) -> Result<Option<bool>> {
         let Some(reset) = time(&p.week_resets_at).filter(|_| p.valid()) else { return Ok(None) };
-        let fits = |w: &crate::plan::PlanWindow| {
-            w.window == "seven_day"
-                && w.used_percentage.is_some_and(|u| (u - p.week_percentage).abs() <= 10.0)
-                && w.resets_at.as_deref().and_then(time).is_some_and(|r| (r - reset).abs() <= Duration::minutes(5))
-        };
+        let same_week = |w: &&crate::plan::PlanWindow| w.window == "seven_day" && w.resets_at.as_deref().and_then(time).is_some_and(|r| (r - reset).abs() <= Duration::minutes(5));
         let plans = self.plan_usage(at)?;
-        let mut mine = plans.iter().filter(|a| a.provider == "anthropic" && a.windows.iter().any(fits));
-        let (Some(a), None) = (mine.next(), mine.next()) else { return Ok(None) };
-        let Some(email) = a.account_label.as_deref() else { return Ok(None) };
+        // Another account with the same reset time makes it unclear, whatever its percentage: that one may be an old reading.
+        // A card without an e-mail is a conversation whose account is not known yet, usually one of these same accounts.
+        let mut mine = plans.iter().filter(|a| a.provider == "anthropic").filter_map(|a| Some((a.account_label.as_deref()?, a.windows.iter().find(same_week)?)));
+        let (Some((email, week)), None) = (mine.next(), mine.next()) else { return Ok(None) };
+        if week.used_percentage.is_none_or(|u| (u - p.week_percentage).abs() > 10.0) {
+            return Ok(None);
+        }
         let id = crate::plan::usage_session_id(Some(email)).replacen(crate::plan::USAGE_SESSION_PREFIX, PAGE_SESSION_PREFIX, 1);
-        let mut windows = vec![p.duet.window(WEEK)];
-        windows.extend(p.duet_day.as_ref().map(|d| d.window(DAY)));
+        // A reading without an end would never go away. The credit's week is the plan's week (18709048); a day cap without a time is left out.
+        let mut duet = p.duet.clone();
+        duet.resets_at.get_or_insert_with(|| p.week_resets_at.clone());
+        let day = p.duet_day.as_ref().filter(|d| d.resets_at.as_deref().and_then(time).is_some_and(|t| t - at <= Duration::hours(25)));
+        let mut windows = vec![duet.window(WEEK)];
+        windows.extend(day.map(|d| d.window(DAY)));
         self.set_session_email(&id, email)?;
         self.record_status(&StatusReport { session_id: id, session_name: None, model: None, client_version: None, windows, observed_at: None }, "anthropic", SOURCE).map(Some)
     }
@@ -101,7 +105,7 @@ mod tests {
             week_percentage: pct,
             week_resets_at: reset.to_rfc3339(),
             duet: Meter { used_usd: 302.92, limit_usd: 500.0, resets_at: Some(reset.to_rfc3339()) },
-            duet_day: Some(Meter { used_usd: 4.55, limit_usd: 75.0, resets_at: Some((reset - Duration::hours(24)).to_rfc3339()) }),
+            duet_day: Some(Meter { used_usd: 4.55, limit_usd: 75.0, resets_at: Some((reset - Duration::hours(30)).to_rfc3339()) }),
         }
     }
 
@@ -142,8 +146,27 @@ mod tests {
         assert_eq!(s.record_claude_page(&page(80.0, r), now).unwrap(), None, "another percentage");
         account(&s, "two@example.com", 38.0, r);
         assert_eq!(s.record_claude_page(&page(36.0, r), now).unwrap(), None, "two accounts fit");
+        account(&s, "two@example.com", 70.0, r);
+        assert_eq!(s.record_claude_page(&page(36.0, r), now).unwrap(), None, "the same reset time is enough to be unclear");
         let mut bad = page(36.0, r);
         bad.duet.limit_usd = 0.0;
         assert!(!bad.valid());
+    }
+
+    #[test]
+    fn a_reading_always_ends_and_an_unnamed_conversation_does_not_block_it() {
+        let s = Store::open_in_memory().unwrap();
+        let now = Utc::now();
+        let r = now + Duration::days(2);
+        account(&s, "one@example.com", 36.0, r);
+        let w = WindowReport { window: "seven_day".into(), used_percentage: 36.0, resets_at: Some(r.to_rfc3339()), used_usd: None, limit_usd: None, observed_at: None };
+        s.record_status(&StatusReport { session_id: "chat".into(), session_name: None, model: None, client_version: None, windows: vec![w], observed_at: None }, "anthropic", "claude_statusline").unwrap();
+        let mut p = page(36.0, r);
+        p.duet.resets_at = None;
+        p.duet_day.as_mut().unwrap().resets_at = Some((now + Duration::days(6)).to_rfc3339());
+        assert_eq!(s.record_claude_page(&p, now).unwrap(), Some(true));
+        let duet = |at| s.plan_usage(at).unwrap().into_iter().flat_map(|a| a.windows).filter(|w| w.window.ends_with(":Duet")).collect::<Vec<_>>();
+        assert_eq!(duet(now).len(), 1, "a 24-hour cap that ends in six days is a page left open");
+        assert!(duet(now + Duration::days(3))[0].reset_since_report);
     }
 }
